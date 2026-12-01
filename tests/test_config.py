@@ -1,0 +1,54 @@
+import pytest
+from pydantic import ValidationError
+
+from layover.config import Mode, Settings, get_settings
+
+ENV_VARS = ("LAYOVER_MODE", "LAYOVER_REFUND_APPROVAL_LIMIT_CENTS")
+
+
+@pytest.fixture(autouse=True)
+def clean_env(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
+    """Start every test with no LAYOVER_* variables and no stray .env file in reach."""
+    for name in ENV_VARS:
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.chdir(tmp_path)
+
+
+def test_defaults_load_without_any_environment_variable() -> None:
+    settings = Settings()
+
+    assert settings.mode is Mode.SCRIPTED
+    assert settings.refund_approval_limit_cents == 50_000
+
+
+def test_environment_variables_override_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("LAYOVER_MODE", "live")
+    monkeypatch.setenv("LAYOVER_REFUND_APPROVAL_LIMIT_CENTS", "1000")
+
+    settings = Settings()
+
+    assert settings.mode is Mode.LIVE
+    assert settings.refund_approval_limit_cents == 1000
+
+
+def test_invalid_mode_is_rejected(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("LAYOVER_MODE", "turbo")
+
+    with pytest.raises(ValidationError):
+        Settings()
+
+
+def test_dotenv_file_in_working_directory_is_read(tmp_path) -> None:
+    (tmp_path / ".env").write_text("LAYOVER_MODE=live\n")
+
+    assert Settings().mode is Mode.LIVE
+
+
+def test_unknown_entries_in_dotenv_file_are_ignored(tmp_path) -> None:
+    (tmp_path / ".env").write_text("LAYOVER_SOMETHING_ELSE=x\nOPENAI_API_KEY=y\n")
+
+    assert Settings().mode is Mode.SCRIPTED
+
+
+def test_get_settings_returns_settings() -> None:
+    assert isinstance(get_settings(), Settings)
