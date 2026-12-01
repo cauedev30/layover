@@ -1,0 +1,63 @@
+# Architecture
+
+layover is an agent for a fictional airline ("Layover Linhas Aéreas"). It answers passengers based on
+ANAC Resolution 400, rebooks on its own, and waits for a human to approve refunds above a limit.
+
+The web UI is deployed to Cloudflare Pages. The host for the API is decided in stage 9 of the
+implementation plan; until then everything runs locally with `docker compose`.
+
+## System overview
+
+```
+Passenger ──► web (Next.js) ──► API (FastAPI) ──► LangGraph graph ──► OpenAI
+Agent     ──► web /approvals ─┘        │                 │
+(human)                                │                 ├─► tools ─► fictional data (bookings, flights)
+                                       │                 └─► rules search ─► pgvector
+                                       ▼
+                        PostgreSQL (Neon): checkpoints, rule excerpts, refund requests
+                                       │
+                             Langfuse Cloud: one session per conversation, cost and latency
+```
+
+## Pieces
+
+| Piece | Responsibility | Depends on |
+|---|---|---|
+| `domain` | Bookings, flights and the policy in code: who is entitled to what and how much | Data only |
+| `rag` | Ingest Resolution 400 by article and search excerpts with the article number | PostgreSQL, embeddings |
+| `agent` | The graph, the state, the tools and the prompts | `domain`, `rag`, model |
+| `storage` | Everything that speaks SQL: refund requests, conversations, rule excerpts | PostgreSQL |
+| `service` | The single entry point to the graph: start a conversation, send a message, read, list approvals, decide | `agent`, `storage` |
+| `api` | HTTP: conversation, conversation state, approvals | `service` |
+| `web` | Passenger chat and the human agent's approvals inbox | `api` |
+| `evals` | Case set, scores and the CI gate | `agent`, Langfuse |
+| `infra` | Deployment walkthrough and the GitHub Actions workflows | None |
+
+Each piece can be tested on its own: `domain` knows nothing about LLMs, `agent` receives the model and
+the retriever as parameters (which is how the fake model gets into the tests), and `api` only translates
+HTTP into calls to `service`.
+
+## The agent graph
+
+The graph is built by hand with LangGraph's `StateGraph`, not with a prebuilt agent, because the
+project is meant to show what a prebuilt agent hides.
+
+```
+START ─► agent ─┬─► tools ─────────────────────────────► agent   (loop: the model calls a tool and comes back)
+                ├─► check_refund ─┬─► (denied) ─────────► agent
+                │                 ├─► (up to limit) ────► execute_refund ─► agent
+                │                 └─► human_approval ─┬─► execute_refund ─► agent
+                │                                     └─► (rejected) ─────► agent
+                └─► END
+```
+
+There are five nodes. `check_refund` verifies the entitlement, computes the amount and records the
+request; `human_approval` only pauses; `execute_refund` is the only node with a side effect.
+
+## Three layers of decision
+
+1. The **model proposes**, in the `agent` node: it understands the request, searches the rule and picks
+   a tool.
+2. The **code verifies**, in the `check_refund` node: the policy in `domain` checks the entitlement
+   against the booking data and computes the amount. The model never chooses a refund amount.
+3. A **human approves** above the limit, in the `human_approval` node, through `interrupt()`.
