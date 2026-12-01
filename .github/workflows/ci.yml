@@ -15,7 +15,7 @@ jobs:
       - uses: actions/checkout@v7
 
       # Installs uv; the Python version comes from .python-version (3.12).
-      - uses: astral-sh/setup-uv@v10
+      - uses: astral-sh/setup-uv@v10.4.0
 
       # --locked fails if uv.lock is out of date with pyproject.toml.
       - name: Install dependencies
