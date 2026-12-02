@@ -322,7 +322,11 @@ def test_assess_refund(case: RefundCase):
 
 @pytest.mark.parametrize(
     ("scenario_id", "basis"),
-    [("delay-5h", RefundBasis.DELAY), ("cancelled", RefundBasis.CANCELLATION)],
+    [
+        ("delay-5h", RefundBasis.DELAY),
+        ("cancelled", RefundBasis.CANCELLATION),
+        ("withdrawal-24h", RefundBasis.WITHDRAWAL),
+    ],
 )
 def test_a_plain_string_basis_gives_the_same_assessment_as_the_enum(
     scenario_id: str, basis: RefundBasis
