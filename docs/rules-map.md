@@ -65,10 +65,12 @@ All answers come from the literal text above.
    7 (sete) dias em relação à data de embarque". "Igual ou superior" (equal or greater) means exactly 7 days is allowed.
    **Ambiguous:** the text says "data de embarque" (boarding **date**), not departure time, and does not say whether
    "7 dias" are 168 hours or 7 calendar days. ANAC's page repeats the same wording ("com 7 dias ou mais de antecedência
-   da data do voo"). Decision for the code (`domain/policy.py`): compare **calendar dates in UTC**,
-   `(departure UTC date - purchased_at UTC date) >= 7 days`. Exactly 7 calendar days passes, 6 fails, even if fewer
-   than 168 hours separate the two moments. The code comment states that this is the project's reading of "data de
-   embarque"; the tests cover a purchase late in one day and a departure early in the day 7 days later.
+   da data do voo"). Decision for the code (`domain/policy.py`): compare **calendar dates in Brasília time**
+   (`America/Sao_Paulo`; the passenger's date is the local one, and all scenario airports are UTC−3),
+   `(departure local date - purchased_at local date) >= 7 days`. Exactly 7 calendar days passes, 6 fails, even if
+   fewer than 168 hours separate the two moments. The code comment states that this is the project's reading of "data de
+   embarque"; the tests cover a purchase late in one day and a departure early in the day 7 days later, and a pair that is
+   7 days apart in Brasília time but 6 in UTC.
 
 4. **Material assistance is "superior a" (more than), too.** Art. 27, inciso II: "espera superior a 2 (duas) horas".
    Inciso III: "espera superior a 4 (quatro) horas". **Discrepancy:** ANAC's passenger page words the tiers as "A partir de

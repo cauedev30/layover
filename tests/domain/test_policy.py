@@ -1,5 +1,5 @@
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
 
@@ -11,6 +11,7 @@ from layover.domain.policy import (
     ART_REBOOKING,
     ART_WITHDRAWAL,
     ART_WITHDRAWAL_ADVANCE,
+    WITHDRAWAL_WINDOW,
     Denial,
     RebookingAssessment,
     RefundAssessment,
@@ -23,8 +24,12 @@ from layover.domain.policy import (
 from layover.domain.scenarios import alternative_flights, build_booking, make_booking
 
 NOW = datetime(2026, 12, 2, 12, 0, tzinfo=UTC)
-# Midnight UTC, so a purchase one hour earlier falls late on the previous UTC day.
-NOW_MIDNIGHT = datetime(2026, 12, 2, 0, 0, tzinfo=UTC)
+# Brasília is UTC-3 all year (no daylight saving since 2019); an explicit offset keeps the
+# tests independent of the tz database.
+BRT = timezone(timedelta(hours=-3))
+# Midnight in Brasília (03:00 UTC), so a purchase one hour earlier falls late on the previous
+# local day.
+NOW_MIDNIGHT = datetime(2026, 12, 2, 0, 0, tzinfo=BRT)
 LIMIT = 50_000
 
 
@@ -67,7 +72,7 @@ def _withdrawal(purchased_hours_ago: float, departs_in_days: float = 15) -> Book
 
 
 def _calendar_booking(departs_in_hours: float) -> Booking:
-    """Bought 23:00 UTC on 1 Dec (one hour before `NOW_MIDNIGHT`), inside the 24 h window."""
+    """Bought 23:00 Brasília on 1 Dec (one hour before `NOW_MIDNIGHT`), inside the 24 h window."""
     return make_booking(
         NOW_MIDNIGHT,
         fare_cents=38_000,
@@ -80,11 +85,19 @@ def _with_status(booking: Booking, status: BookingStatus) -> Booking:
     return booking.model_copy(update={"status": status})
 
 
-# Departure 8 Dec 01:00 UTC: 7 calendar days after the 1 Dec purchase, yet only 146 h later.
+# Departure 8 Dec 00:30 Brasília: 7 local days after the 1 Dec purchase, yet only 145.5 h later.
 # A 168-hour rule would deny this row, so it proves calendar dates are compared.
-_SEVEN_CALENDAR_DAYS = _calendar_booking(departs_in_hours=145)
-# Departure 7 Dec 23:30 UTC: 6 calendar days after the purchase.
+_SEVEN_CALENDAR_DAYS = _calendar_booking(departs_in_hours=144.5)
+# Departure 7 Dec 23:30 Brasília: 6 local days after the purchase.
 _SIX_CALENDAR_DAYS = _calendar_booking(departs_in_hours=143.5)
+# Bought 1 Dec 22:00 Brasília (2 Dec 01:00 UTC), departs 8 Dec 10:00 Brasília (13:00 UTC): 7
+# local days, but only 6 UTC dates apart. Eligible only if dates are read in Brasília time.
+_SEVEN_LOCAL_DAYS_SIX_UTC_DAYS = make_booking(
+    NOW_MIDNIGHT,
+    fare_cents=38_000,
+    purchased_hours_ago=2,
+    departs_in_days=154 / 24,
+)
 
 REFUND_CASES = [
     RefundCase(
@@ -166,6 +179,15 @@ REFUND_CASES = [
         "withdrawal-7-calendar-days-eligible",
         RefundBasis.WITHDRAWAL,
         _SEVEN_CALENDAR_DAYS,
+        eligible=True,
+        article=ART_WITHDRAWAL,
+        amount_cents=38_000,
+        now=NOW_MIDNIGHT,
+    ),
+    RefundCase(
+        "withdrawal-7-local-days-but-6-utc-days-eligible",
+        RefundBasis.WITHDRAWAL,
+        _SEVEN_LOCAL_DAYS_SIX_UTC_DAYS,
         eligible=True,
         article=ART_WITHDRAWAL,
         amount_cents=38_000,
@@ -315,13 +337,29 @@ def test_article_constants_follow_the_rules_map():
     assert ART_REBOOKING == "Art. 28"
 
 
+def _local_date(moment: datetime):
+    return moment.astimezone(BRT).date()
+
+
 def test_calendar_rows_really_disagree_with_a_168_hour_rule():
     purchased_at = _SEVEN_CALENDAR_DAYS.purchased_at
     departure = _SEVEN_CALENDAR_DAYS.flight.departure
 
-    assert departure.date() - purchased_at.date() == timedelta(days=7)
+    assert _local_date(departure) - _local_date(purchased_at) == timedelta(days=7)
     assert departure - purchased_at < timedelta(days=7)
-    assert _SIX_CALENDAR_DAYS.flight.departure.date() - purchased_at.date() == timedelta(days=6)
+    six_departure = _SIX_CALENDAR_DAYS.flight.departure
+    assert _local_date(six_departure) - _local_date(purchased_at) == timedelta(days=6)
+
+
+def test_timezone_row_really_disagrees_between_brasilia_and_utc_dates():
+    purchased_at = _SEVEN_LOCAL_DAYS_SIX_UTC_DAYS.purchased_at
+    departure = _SEVEN_LOCAL_DAYS_SIX_UTC_DAYS.flight.departure
+
+    assert _local_date(departure) - _local_date(purchased_at) == timedelta(days=7)
+    assert departure.astimezone(UTC).date() - purchased_at.astimezone(UTC).date() == timedelta(
+        days=6
+    )
+    assert NOW_MIDNIGHT - purchased_at < WITHDRAWAL_WINDOW
 
 
 @dataclass(frozen=True)

@@ -4,9 +4,10 @@ Pure functions over `Booking`; no model, no database, no clock (`now` is a param
 Article numbers come from `docs/rules-map.md` (ANAC Resolution 400).
 """
 
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from enum import StrEnum
 from typing import assert_never
+from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, ConfigDict
 
@@ -25,6 +26,9 @@ DELAY_RIGHT_THRESHOLD_MINUTES = 240
 WITHDRAWAL_WINDOW = timedelta(hours=24)
 # Art. 11, parágrafo único: "antecedência igual ou superior a 7 dias".
 WITHDRAWAL_MIN_ADVANCE_DAYS = 7
+# Art. 11 says "data de embarque": the passenger's date is the local one. Every scenario
+# airport is UTC-3, so the project reads it as the calendar date in Brasília time.
+BOARDING_DATE_TZ = ZoneInfo("America/Sao_Paulo")
 
 
 class RefundBasis(StrEnum):
@@ -116,9 +120,12 @@ def _refund_denial(
         if now - booking.purchased_at > WITHDRAWAL_WINDOW:
             return Denial.WITHDRAWAL_WINDOW_EXPIRED, ART_WITHDRAWAL
         # Art. 11, parágrafo único says "data de embarque". The project reads "7 dias" as
-        # calendar days: the UTC date of departure minus the UTC date of purchase.
+        # calendar days in Brasília time (all scenario airports are UTC-3): the local date of
+        # departure minus the local date of purchase. Stored datetimes stay as they are; only
+        # this comparison converts. See decisions/2026-12-01-resolucao-400-conferida.md.
         advance = (
-            flight.departure.astimezone(UTC).date() - booking.purchased_at.astimezone(UTC).date()
+            flight.departure.astimezone(BOARDING_DATE_TZ).date()
+            - booking.purchased_at.astimezone(BOARDING_DATE_TZ).date()
         )
         if advance.days < WITHDRAWAL_MIN_ADVANCE_DAYS:
             return Denial.WITHDRAWAL_TOO_CLOSE_TO_DEPARTURE, ART_WITHDRAWAL_ADVANCE

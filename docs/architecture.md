@@ -79,6 +79,6 @@ Boundaries (details in `docs/rules-map.md`):
 
 - A delay gives a right only when it is strictly above 240 minutes.
 - Withdrawal is allowed up to 24 hours inclusive after purchase, and only when the departure date is at
-  least 7 calendar days (UTC dates) after the purchase date.
+  least 7 calendar days (dates in Brasília time, `America/Sao_Paulo`) after the purchase date.
 - The approval limit is a **project rule**, not an ANAC rule: a refund needs approval only when the
   amount is strictly above the limit.
