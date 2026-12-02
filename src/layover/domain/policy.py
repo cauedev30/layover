@@ -6,6 +6,7 @@ Article numbers come from `docs/rules-map.md` (ANAC Resolution 400).
 
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
+from typing import assert_never
 
 from pydantic import BaseModel, ConfigDict
 
@@ -91,15 +92,15 @@ def _refund_denial(
 ) -> tuple[Denial, str] | None:
     """The first check that fails, with the article behind it; None when the claim holds."""
     flight = booking.flight
-    if basis is RefundBasis.DELAY:
-        if flight.status is not FlightStatus.DELAYED:
+    if basis == RefundBasis.DELAY:
+        if flight.status != FlightStatus.DELAYED:
             return Denial.FLIGHT_NOT_DISRUPTED, ART_DELAY
         if flight.delay_minutes <= DELAY_RIGHT_THRESHOLD_MINUTES:
             return Denial.DELAY_NOT_OVER_4H, ART_DELAY
-    elif basis is RefundBasis.CANCELLATION:
-        if flight.status is not FlightStatus.CANCELLED:
+    elif basis == RefundBasis.CANCELLATION:
+        if flight.status != FlightStatus.CANCELLED:
             return Denial.FLIGHT_NOT_DISRUPTED, ART_CANCELLATION
-    else:
+    elif basis == RefundBasis.WITHDRAWAL:
         # Art. 11 counts from the passenger receiving the receipt. The fictional airline
         # issues it at purchase, so `purchased_at` stands in for it.
         if now - booking.purchased_at > WITHDRAWAL_WINDOW:
@@ -111,22 +112,26 @@ def _refund_denial(
         )
         if advance.days < WITHDRAWAL_MIN_ADVANCE_DAYS:
             return Denial.WITHDRAWAL_TOO_CLOSE_TO_DEPARTURE, ART_WITHDRAWAL_ADVANCE
+    else:
+        assert_never(basis)
     return None
 
 
 def assess_refund(
-    booking: Booking, basis: RefundBasis, now: datetime, approval_limit_cents: int
+    booking: Booking, basis: RefundBasis | str, now: datetime, approval_limit_cents: int
 ) -> RefundAssessment:
     """Decide whether the claimed `basis` entitles the booking to a refund, and how much.
 
     The refund is always the full fare: the scenarios are single-leg, so the proportional
     refund of art. 30 is not modelled. Needing human approval is a project rule (above
-    `approval_limit_cents`), not an ANAC rule.
+    `approval_limit_cents`), not an ANAC rule. `basis` may be the plain string the model
+    sends as a tool argument; an unknown one raises `ValueError`.
     """
+    basis = RefundBasis(basis)
     article = _BASIS_ARTICLE[basis]
-    if booking.status is BookingStatus.REFUNDED:
+    if booking.status == BookingStatus.REFUNDED:
         return _refund_denied(basis, Denial.ALREADY_REFUNDED, article)
-    if booking.status is BookingStatus.REBOOKED:
+    if booking.status == BookingStatus.REBOOKED:
         return _refund_denied(basis, Denial.ALREADY_REBOOKED, article)
 
     failure = _refund_denial(booking, basis, now)
@@ -151,19 +156,19 @@ def assess_rebooking(booking: Booking, now: datetime) -> RebookingAssessment:
     Same trigger as the refund: a cancellation, or a delay over 4 hours (art. 21).
     `now` is accepted for symmetry with `assess_refund` and is not used.
     """
-    if booking.status is BookingStatus.REFUNDED:
+    if booking.status == BookingStatus.REFUNDED:
         return RebookingAssessment(
             eligible=False, denial=Denial.ALREADY_REFUNDED, article=ART_REBOOKING
         )
-    if booking.status is BookingStatus.REBOOKED:
+    if booking.status == BookingStatus.REBOOKED:
         return RebookingAssessment(
             eligible=False, denial=Denial.ALREADY_REBOOKED, article=ART_REBOOKING
         )
 
     flight = booking.flight
-    if flight.status is FlightStatus.CANCELLED:
+    if flight.status == FlightStatus.CANCELLED:
         return RebookingAssessment(eligible=True, denial=None, article=ART_REBOOKING)
-    if flight.status is FlightStatus.DELAYED:
+    if flight.status == FlightStatus.DELAYED:
         if flight.delay_minutes > DELAY_RIGHT_THRESHOLD_MINUTES:
             return RebookingAssessment(eligible=True, denial=None, article=ART_REBOOKING)
         return RebookingAssessment(
@@ -175,7 +180,7 @@ def assess_rebooking(booking: Booking, now: datetime) -> RebookingAssessment:
 
 
 def _require_confirmed(booking: Booking) -> None:
-    if booking.status is not BookingStatus.CONFIRMED:
+    if booking.status != BookingStatus.CONFIRMED:
         raise ValueError(f"booking {booking.code} is {booking.status}, expected CONFIRMED")
 
 

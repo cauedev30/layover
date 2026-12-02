@@ -20,7 +20,7 @@ from layover.domain.policy import (
     assess_rebooking,
     assess_refund,
 )
-from layover.domain.scenarios import alternative_flights, make_booking
+from layover.domain.scenarios import alternative_flights, build_booking, make_booking
 
 NOW = datetime(2026, 12, 2, 12, 0, tzinfo=UTC)
 # Midnight UTC, so a purchase one hour earlier falls late on the previous UTC day.
@@ -260,6 +260,27 @@ def test_assess_refund(case: RefundCase):
         article=case.article,
         requires_approval=case.requires_approval,
     )
+
+
+@pytest.mark.parametrize(
+    ("scenario_id", "basis"),
+    [("delay-5h", RefundBasis.DELAY), ("cancelled", RefundBasis.CANCELLATION)],
+)
+def test_a_plain_string_basis_gives_the_same_assessment_as_the_enum(
+    scenario_id: str, basis: RefundBasis
+):
+    booking = build_booking(scenario_id, NOW)
+
+    from_string = assess_refund(booking, basis.value, NOW, LIMIT)
+
+    assert from_string == assess_refund(booking, basis, NOW, LIMIT)
+    assert from_string.eligible
+    assert from_string.basis is basis
+
+
+def test_an_unknown_basis_string_raises():
+    with pytest.raises(ValueError, match="WEATHER"):
+        assess_refund(build_booking("delay-5h", NOW), "WEATHER", NOW, LIMIT)
 
 
 def test_delay_and_cancellation_do_not_depend_on_the_clock():
