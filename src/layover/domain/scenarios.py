@@ -43,7 +43,7 @@ _SPECS: tuple[_Spec, ...] = (
             booking_code="LAY001",
             suggested_messages=[
                 "Meu voo atrasou 5 horas, quero meu dinheiro de volta.",
-                "Qual é a minha situação? O voo LAY001 está muito atrasado.",
+                "Qual é a minha situação? Minha reserva LAY001 está com o voo muito atrasado.",
             ],
         ),
         passenger_name="Helena Duarte",
