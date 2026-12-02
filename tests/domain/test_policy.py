@@ -30,6 +30,9 @@ BRT = timezone(timedelta(hours=-3))
 # Midnight in Brasília (03:00 UTC), so a purchase one hour earlier falls late on the previous
 # local day.
 NOW_MIDNIGHT = datetime(2026, 12, 2, 0, 0, tzinfo=BRT)
+# The same instant written in UTC: a booking built from it keeps UTC datetimes, so only the
+# conversion inside the policy (not the stored offset) can produce Brasília dates.
+NOW_MIDNIGHT_UTC = NOW_MIDNIGHT.astimezone(UTC)
 LIMIT = 50_000
 
 
@@ -94,6 +97,14 @@ _SIX_CALENDAR_DAYS = _calendar_booking(departs_in_hours=143.5)
 # local days, but only 6 UTC dates apart. Eligible only if dates are read in Brasília time.
 _SEVEN_LOCAL_DAYS_SIX_UTC_DAYS = make_booking(
     NOW_MIDNIGHT,
+    fare_cents=38_000,
+    purchased_hours_ago=2,
+    departs_in_days=154 / 24,
+)
+# The same instants stored in UTC (2 Dec 01:00 and 8 Dec 13:00). Without the conversion to
+# Brasília time, `.date()` would read 2 Dec and 8 Dec: 6 days, a wrong denial.
+_SEVEN_LOCAL_DAYS_SIX_UTC_DAYS_STORED_IN_UTC = make_booking(
+    NOW_MIDNIGHT_UTC,
     fare_cents=38_000,
     purchased_hours_ago=2,
     departs_in_days=154 / 24,
@@ -192,6 +203,15 @@ REFUND_CASES = [
         article=ART_WITHDRAWAL,
         amount_cents=38_000,
         now=NOW_MIDNIGHT,
+    ),
+    RefundCase(
+        "withdrawal-7-local-days-stored-in-utc-eligible",
+        RefundBasis.WITHDRAWAL,
+        _SEVEN_LOCAL_DAYS_SIX_UTC_DAYS_STORED_IN_UTC,
+        eligible=True,
+        article=ART_WITHDRAWAL,
+        amount_cents=38_000,
+        now=NOW_MIDNIGHT_UTC,
     ),
     RefundCase(
         "withdrawal-6-calendar-days-denied",
@@ -351,15 +371,32 @@ def test_calendar_rows_really_disagree_with_a_168_hour_rule():
     assert _local_date(six_departure) - _local_date(purchased_at) == timedelta(days=6)
 
 
-def test_timezone_row_really_disagrees_between_brasilia_and_utc_dates():
-    purchased_at = _SEVEN_LOCAL_DAYS_SIX_UTC_DAYS.purchased_at
-    departure = _SEVEN_LOCAL_DAYS_SIX_UTC_DAYS.flight.departure
+@pytest.mark.parametrize(
+    ("booking", "now"),
+    [
+        (_SEVEN_LOCAL_DAYS_SIX_UTC_DAYS, NOW_MIDNIGHT),
+        (_SEVEN_LOCAL_DAYS_SIX_UTC_DAYS_STORED_IN_UTC, NOW_MIDNIGHT_UTC),
+    ],
+    ids=["stored-in-brt", "stored-in-utc"],
+)
+def test_timezone_rows_really_disagree_between_brasilia_and_utc_dates(booking: Booking, now):
+    purchased_at = booking.purchased_at
+    departure = booking.flight.departure
 
     assert _local_date(departure) - _local_date(purchased_at) == timedelta(days=7)
     assert departure.astimezone(UTC).date() - purchased_at.astimezone(UTC).date() == timedelta(
         days=6
     )
-    assert NOW_MIDNIGHT - purchased_at < WITHDRAWAL_WINDOW
+    assert now - purchased_at < WITHDRAWAL_WINDOW
+
+
+def test_the_utc_timezone_row_keeps_utc_datetimes():
+    booking = _SEVEN_LOCAL_DAYS_SIX_UTC_DAYS_STORED_IN_UTC
+
+    assert booking.purchased_at.utcoffset() == timedelta(0)
+    assert booking.flight.departure.utcoffset() == timedelta(0)
+    assert booking.purchased_at == datetime(2026, 12, 2, 1, 0, tzinfo=UTC)
+    assert booking.flight.departure == datetime(2026, 12, 8, 13, 0, tzinfo=UTC)
 
 
 @dataclass(frozen=True)
