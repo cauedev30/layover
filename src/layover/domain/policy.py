@@ -36,10 +36,16 @@ class RefundBasis(StrEnum):
 
 
 class Denial(StrEnum):
-    """Why a refund or rebooking was refused."""
+    """Why a refund or rebooking was refused.
+
+    `FLIGHT_NOT_DISRUPTED`: the flight ran on time. `BASIS_MISMATCH`: the flight was
+    disrupted, but not in the way the passenger claimed (a delay claimed on a cancelled
+    flight, or a cancellation claimed on a delayed one).
+    """
 
     DELAY_NOT_OVER_4H = "DELAY_NOT_OVER_4H"
     FLIGHT_NOT_DISRUPTED = "FLIGHT_NOT_DISRUPTED"
+    BASIS_MISMATCH = "BASIS_MISMATCH"
     WITHDRAWAL_WINDOW_EXPIRED = "WITHDRAWAL_WINDOW_EXPIRED"
     WITHDRAWAL_TOO_CLOSE_TO_DEPARTURE = "WITHDRAWAL_TOO_CLOSE_TO_DEPARTURE"
     ALREADY_REFUNDED = "ALREADY_REFUNDED"
@@ -93,13 +99,17 @@ def _refund_denial(
     """The first check that fails, with the article behind it; None when the claim holds."""
     flight = booking.flight
     if basis == RefundBasis.DELAY:
-        if flight.status != FlightStatus.DELAYED:
+        if flight.status == FlightStatus.ON_TIME:
             return Denial.FLIGHT_NOT_DISRUPTED, ART_DELAY
+        if flight.status == FlightStatus.CANCELLED:
+            return Denial.BASIS_MISMATCH, ART_DELAY
         if flight.delay_minutes <= DELAY_RIGHT_THRESHOLD_MINUTES:
             return Denial.DELAY_NOT_OVER_4H, ART_DELAY
     elif basis == RefundBasis.CANCELLATION:
-        if flight.status != FlightStatus.CANCELLED:
+        if flight.status == FlightStatus.ON_TIME:
             return Denial.FLIGHT_NOT_DISRUPTED, ART_CANCELLATION
+        if flight.status == FlightStatus.DELAYED:
+            return Denial.BASIS_MISMATCH, ART_CANCELLATION
     elif basis == RefundBasis.WITHDRAWAL:
         # Art. 11 counts from the passenger receiving the receipt. The fictional airline
         # issues it at purchase, so `purchased_at` stands in for it.
