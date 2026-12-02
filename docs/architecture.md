@@ -61,3 +61,24 @@ request; `human_approval` only pauses; `execute_refund` is the only node with a 
 2. The **code verifies**, in the `check_refund` node: the policy in `domain` checks the entitlement
    against the booking data and computes the amount. The model never chooses a refund amount.
 3. A **human approves** above the limit, in the `human_approval` node, through `interrupt()`.
+
+## Policy
+
+`domain/policy.py` holds the business rules as pure functions: no model, no database, no clock (`now` is
+a parameter). Every verdict carries the ANAC article that justifies it, also when it is a denial.
+
+- `assess_refund(booking, basis, now, approval_limit_cents)` checks the claimed basis (`DELAY`,
+  `CANCELLATION` or `WITHDRAWAL`) against the booking and returns the eligibility, the denial reason, the
+  article, the amount (always the full fare) and whether a human must approve. An already refunded or
+  rebooked booking is denied first.
+- `assess_rebooking(booking, now)` allows a free rebooking after a cancellation or a delay over 4 hours.
+- `apply_refund` and `apply_rebooking` return a changed copy of a `CONFIRMED` booking and raise
+  `ValueError` otherwise.
+
+Boundaries (details in `docs/rules-map.md`):
+
+- A delay gives a right only when it is strictly above 240 minutes.
+- Withdrawal is allowed up to 24 hours inclusive after purchase, and only when the departure date is at
+  least 7 calendar days (UTC dates) after the purchase date.
+- The approval limit is a **project rule**, not an ANAC rule: a refund needs approval only when the
+  amount is strictly above the limit.
