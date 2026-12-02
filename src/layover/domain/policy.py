@@ -86,6 +86,15 @@ _BASIS_ARTICLE = {
 }
 
 
+def _status_denial(booking: Booking) -> Denial | None:
+    """The denial for a booking already refunded or rebooked; None when it is CONFIRMED."""
+    if booking.status == BookingStatus.REFUNDED:
+        return Denial.ALREADY_REFUNDED
+    if booking.status == BookingStatus.REBOOKED:
+        return Denial.ALREADY_REBOOKED
+    return None
+
+
 def _refund_denied(basis: RefundBasis, denial: Denial, article: str) -> RefundAssessment:
     return RefundAssessment(
         eligible=False,
@@ -146,10 +155,9 @@ def assess_refund(
     """
     basis = RefundBasis(basis)
     article = _BASIS_ARTICLE[basis]
-    if booking.status == BookingStatus.REFUNDED:
-        return _refund_denied(basis, Denial.ALREADY_REFUNDED, article)
-    if booking.status == BookingStatus.REBOOKED:
-        return _refund_denied(basis, Denial.ALREADY_REBOOKED, article)
+    status_denial = _status_denial(booking)
+    if status_denial is not None:
+        return _refund_denied(basis, status_denial, article)
 
     failure = _refund_denial(booking, basis, now)
     if failure is not None:
@@ -173,14 +181,9 @@ def assess_rebooking(booking: Booking, now: datetime) -> RebookingAssessment:
     Same trigger as the refund: a cancellation, or a delay over 4 hours (art. 21).
     `now` is accepted for symmetry with `assess_refund` and is not used.
     """
-    if booking.status == BookingStatus.REFUNDED:
-        return RebookingAssessment(
-            eligible=False, denial=Denial.ALREADY_REFUNDED, article=ART_REBOOKING
-        )
-    if booking.status == BookingStatus.REBOOKED:
-        return RebookingAssessment(
-            eligible=False, denial=Denial.ALREADY_REBOOKED, article=ART_REBOOKING
-        )
+    status_denial = _status_denial(booking)
+    if status_denial is not None:
+        return RebookingAssessment(eligible=False, denial=status_denial, article=ART_REBOOKING)
 
     flight = booking.flight
     if flight.status == FlightStatus.CANCELLED:
