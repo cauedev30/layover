@@ -7,6 +7,7 @@ license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.12"
 dependencies = [
+    "pydantic>=2.14.4",
     "pydantic-settings>=2.16.3",
 ]
 
@@ -23,6 +24,7 @@ select = ["E", "F", "I", "UP", "B"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+addopts = ["--import-mode=importlib"]
 markers = [
     "integration: needs the PostgreSQL started by `docker compose up -d db`",
     "live: needs API keys and calls real services; never runs in regular CI",
