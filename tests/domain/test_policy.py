@@ -1,0 +1,382 @@
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+
+import pytest
+
+from layover.domain.models import Booking, BookingStatus, FlightStatus
+from layover.domain.policy import (
+    ART_CANCELLATION,
+    ART_DELAY,
+    ART_DISRUPTION,
+    ART_REBOOKING,
+    ART_WITHDRAWAL,
+    ART_WITHDRAWAL_ADVANCE,
+    Denial,
+    RebookingAssessment,
+    RefundAssessment,
+    RefundBasis,
+    apply_rebooking,
+    apply_refund,
+    assess_rebooking,
+    assess_refund,
+)
+from layover.domain.scenarios import alternative_flights, make_booking
+
+NOW = datetime(2026, 12, 2, 12, 0, tzinfo=UTC)
+# Midnight UTC, so a purchase one hour earlier falls late on the previous UTC day.
+NOW_MIDNIGHT = datetime(2026, 12, 2, 0, 0, tzinfo=UTC)
+LIMIT = 50_000
+
+
+@dataclass(frozen=True)
+class RefundCase:
+    id: str
+    basis: RefundBasis
+    booking: Booking
+    eligible: bool
+    article: str
+    amount_cents: int = 0
+    requires_approval: bool = False
+    denial: Denial | None = None
+    now: datetime = NOW
+
+
+def _delay(minutes: int, fare_cents: int = 124_000) -> Booking:
+    return make_booking(
+        NOW,
+        delay_minutes=minutes,
+        fare_cents=fare_cents,
+        purchased_hours_ago=720,
+        departs_in_days=1,
+    )
+
+
+def _cancelled() -> Booking:
+    return make_booking(
+        NOW, cancelled=True, fare_cents=89_000, purchased_hours_ago=720, departs_in_days=1
+    )
+
+
+def _withdrawal(purchased_hours_ago: float, departs_in_days: float = 15) -> Booking:
+    return make_booking(
+        NOW,
+        fare_cents=38_000,
+        purchased_hours_ago=purchased_hours_ago,
+        departs_in_days=departs_in_days,
+    )
+
+
+def _calendar_booking(departs_in_hours: float) -> Booking:
+    """Bought 23:00 UTC on 1 Dec (one hour before `NOW_MIDNIGHT`), inside the 24 h window."""
+    return make_booking(
+        NOW_MIDNIGHT,
+        fare_cents=38_000,
+        purchased_hours_ago=1,
+        departs_in_days=departs_in_hours / 24,
+    )
+
+
+def _with_status(booking: Booking, status: BookingStatus) -> Booking:
+    return booking.model_copy(update={"status": status})
+
+
+# Departure 8 Dec 01:00 UTC: 7 calendar days after the 1 Dec purchase, yet only 146 h later.
+# A 168-hour rule would deny this row, so it proves calendar dates are compared.
+_SEVEN_CALENDAR_DAYS = _calendar_booking(departs_in_hours=145)
+# Departure 7 Dec 23:30 UTC: 6 calendar days after the purchase.
+_SIX_CALENDAR_DAYS = _calendar_booking(departs_in_hours=143.5)
+
+REFUND_CASES = [
+    RefundCase(
+        "delay-300-min-needs-approval",
+        RefundBasis.DELAY,
+        _delay(300),
+        eligible=True,
+        article=ART_DELAY,
+        amount_cents=124_000,
+        requires_approval=True,
+    ),
+    RefundCase(
+        "delay-exactly-240-min-denied",
+        RefundBasis.DELAY,
+        _delay(240),
+        eligible=False,
+        denial=Denial.DELAY_NOT_OVER_4H,
+        article=ART_DELAY,
+    ),
+    RefundCase(
+        "delay-241-min-eligible",
+        RefundBasis.DELAY,
+        _delay(241),
+        eligible=True,
+        article=ART_DELAY,
+        amount_cents=124_000,
+        requires_approval=True,
+    ),
+    RefundCase(
+        "delay-40-min-denied",
+        RefundBasis.DELAY,
+        _delay(40, fare_cents=64_000),
+        eligible=False,
+        denial=Denial.DELAY_NOT_OVER_4H,
+        article=ART_DELAY,
+    ),
+    RefundCase(
+        "cancelled-flight-eligible",
+        RefundBasis.CANCELLATION,
+        _cancelled(),
+        eligible=True,
+        article=ART_CANCELLATION,
+        amount_cents=89_000,
+        requires_approval=True,
+    ),
+    RefundCase(
+        "withdrawal-20h-small-fare-no-approval",
+        RefundBasis.WITHDRAWAL,
+        _withdrawal(20),
+        eligible=True,
+        article=ART_WITHDRAWAL,
+        amount_cents=38_000,
+    ),
+    RefundCase(
+        "withdrawal-exactly-24h-eligible",
+        RefundBasis.WITHDRAWAL,
+        _withdrawal(24),
+        eligible=True,
+        article=ART_WITHDRAWAL,
+        amount_cents=38_000,
+    ),
+    RefundCase(
+        "withdrawal-24h-1min-denied",
+        RefundBasis.WITHDRAWAL,
+        _withdrawal(24 + 1 / 60),
+        eligible=False,
+        denial=Denial.WITHDRAWAL_WINDOW_EXPIRED,
+        article=ART_WITHDRAWAL,
+    ),
+    RefundCase(
+        "withdrawal-25h-denied",
+        RefundBasis.WITHDRAWAL,
+        _withdrawal(25),
+        eligible=False,
+        denial=Denial.WITHDRAWAL_WINDOW_EXPIRED,
+        article=ART_WITHDRAWAL,
+    ),
+    RefundCase(
+        "withdrawal-7-calendar-days-eligible",
+        RefundBasis.WITHDRAWAL,
+        _SEVEN_CALENDAR_DAYS,
+        eligible=True,
+        article=ART_WITHDRAWAL,
+        amount_cents=38_000,
+        now=NOW_MIDNIGHT,
+    ),
+    RefundCase(
+        "withdrawal-6-calendar-days-denied",
+        RefundBasis.WITHDRAWAL,
+        _SIX_CALENDAR_DAYS,
+        eligible=False,
+        denial=Denial.WITHDRAWAL_TOO_CLOSE_TO_DEPARTURE,
+        article=ART_WITHDRAWAL_ADVANCE,
+        now=NOW_MIDNIGHT,
+    ),
+    RefundCase(
+        "amount-exactly-at-limit-no-approval",
+        RefundBasis.DELAY,
+        _delay(300, fare_cents=LIMIT),
+        eligible=True,
+        article=ART_DELAY,
+        amount_cents=LIMIT,
+    ),
+    RefundCase(
+        "amount-one-cent-over-limit-needs-approval",
+        RefundBasis.DELAY,
+        _delay(300, fare_cents=LIMIT + 1),
+        eligible=True,
+        article=ART_DELAY,
+        amount_cents=LIMIT + 1,
+        requires_approval=True,
+    ),
+    RefundCase(
+        "delay-claimed-on-time-flight-denied",
+        RefundBasis.DELAY,
+        _delay(0),
+        eligible=False,
+        denial=Denial.FLIGHT_NOT_DISRUPTED,
+        article=ART_DELAY,
+    ),
+    RefundCase(
+        "delay-claimed-on-cancelled-flight-denied",
+        RefundBasis.DELAY,
+        _cancelled(),
+        eligible=False,
+        denial=Denial.FLIGHT_NOT_DISRUPTED,
+        article=ART_DELAY,
+    ),
+    RefundCase(
+        "cancellation-claimed-on-delayed-flight-denied",
+        RefundBasis.CANCELLATION,
+        _delay(300),
+        eligible=False,
+        denial=Denial.FLIGHT_NOT_DISRUPTED,
+        article=ART_CANCELLATION,
+    ),
+    RefundCase(
+        "already-refunded-denied",
+        RefundBasis.DELAY,
+        _with_status(_delay(300), BookingStatus.REFUNDED),
+        eligible=False,
+        denial=Denial.ALREADY_REFUNDED,
+        article=ART_DELAY,
+    ),
+    RefundCase(
+        "already-rebooked-denied",
+        RefundBasis.CANCELLATION,
+        _with_status(_cancelled(), BookingStatus.REBOOKED),
+        eligible=False,
+        denial=Denial.ALREADY_REBOOKED,
+        article=ART_CANCELLATION,
+    ),
+    RefundCase(
+        "already-refunded-wins-over-expired-window",
+        RefundBasis.WITHDRAWAL,
+        _with_status(_withdrawal(25), BookingStatus.REFUNDED),
+        eligible=False,
+        denial=Denial.ALREADY_REFUNDED,
+        article=ART_WITHDRAWAL,
+    ),
+]
+
+
+@pytest.mark.parametrize("case", REFUND_CASES, ids=lambda case: case.id)
+def test_assess_refund(case: RefundCase):
+    result = assess_refund(case.booking, case.basis, case.now, LIMIT)
+
+    assert result == RefundAssessment(
+        eligible=case.eligible,
+        basis=case.basis,
+        denial=case.denial,
+        amount_cents=case.amount_cents,
+        article=case.article,
+        requires_approval=case.requires_approval,
+    )
+
+
+def test_delay_and_cancellation_do_not_depend_on_the_clock():
+    far_future = datetime(2030, 1, 1, tzinfo=UTC)
+
+    assert assess_refund(_delay(300), RefundBasis.DELAY, far_future, LIMIT).eligible
+    assert assess_refund(_cancelled(), RefundBasis.CANCELLATION, far_future, LIMIT).eligible
+
+
+def test_article_constants_follow_the_rules_map():
+    assert ART_DELAY == "Art. 21, I"
+    assert ART_CANCELLATION == "Art. 21, II"
+    assert ART_DISRUPTION == "Art. 21"
+    assert ART_WITHDRAWAL == "Art. 11"
+    assert ART_WITHDRAWAL_ADVANCE == "Art. 11, parágrafo único"
+    assert ART_REBOOKING == "Art. 28"
+
+
+def test_calendar_rows_really_disagree_with_a_168_hour_rule():
+    purchased_at = _SEVEN_CALENDAR_DAYS.purchased_at
+    departure = _SEVEN_CALENDAR_DAYS.flight.departure
+
+    assert departure.date() - purchased_at.date() == timedelta(days=7)
+    assert departure - purchased_at < timedelta(days=7)
+    assert _SIX_CALENDAR_DAYS.flight.departure.date() - purchased_at.date() == timedelta(days=6)
+
+
+@dataclass(frozen=True)
+class RebookingCase:
+    id: str
+    booking: Booking
+    eligible: bool
+    article: str
+    denial: Denial | None = None
+
+
+REBOOKING_CASES = [
+    RebookingCase(
+        "delay-40-min-denied",
+        _delay(40, fare_cents=64_000),
+        eligible=False,
+        denial=Denial.DELAY_NOT_OVER_4H,
+        article=ART_DELAY,
+    ),
+    RebookingCase(
+        "delay-exactly-240-min-denied",
+        _delay(240),
+        eligible=False,
+        denial=Denial.DELAY_NOT_OVER_4H,
+        article=ART_DELAY,
+    ),
+    RebookingCase("delay-241-min-eligible", _delay(241), eligible=True, article=ART_REBOOKING),
+    RebookingCase("delay-300-min-eligible", _delay(300), eligible=True, article=ART_REBOOKING),
+    RebookingCase("cancelled-eligible", _cancelled(), eligible=True, article=ART_REBOOKING),
+    RebookingCase(
+        "on-time-flight-denied",
+        _delay(0),
+        eligible=False,
+        denial=Denial.FLIGHT_NOT_DISRUPTED,
+        article=ART_DISRUPTION,
+    ),
+    RebookingCase(
+        "already-refunded-denied",
+        _with_status(_cancelled(), BookingStatus.REFUNDED),
+        eligible=False,
+        denial=Denial.ALREADY_REFUNDED,
+        article=ART_REBOOKING,
+    ),
+    RebookingCase(
+        "already-rebooked-denied",
+        _with_status(_cancelled(), BookingStatus.REBOOKED),
+        eligible=False,
+        denial=Denial.ALREADY_REBOOKED,
+        article=ART_REBOOKING,
+    ),
+]
+
+
+@pytest.mark.parametrize("case", REBOOKING_CASES, ids=lambda case: case.id)
+def test_assess_rebooking(case: RebookingCase):
+    result = assess_rebooking(case.booking, NOW)
+
+    assert result == RebookingAssessment(
+        eligible=case.eligible, denial=case.denial, article=case.article
+    )
+
+
+def test_apply_rebooking_returns_a_rebooked_copy_on_the_new_flight():
+    booking = _cancelled()
+    new_flight = alternative_flights(booking, NOW)[0]
+
+    rebooked = apply_rebooking(booking, new_flight)
+
+    assert rebooked.status == BookingStatus.REBOOKED
+    assert rebooked.flight == new_flight
+    assert rebooked.code == booking.code
+    assert rebooked.fare_cents == booking.fare_cents
+    assert booking.status == BookingStatus.CONFIRMED
+    assert booking.flight.status == FlightStatus.CANCELLED
+
+
+def test_apply_refund_returns_a_refunded_copy():
+    booking = _delay(300)
+
+    refunded = apply_refund(booking)
+
+    assert refunded.status == BookingStatus.REFUNDED
+    assert refunded.flight == booking.flight
+    assert booking.status == BookingStatus.CONFIRMED
+
+
+@pytest.mark.parametrize("status", [BookingStatus.REBOOKED, BookingStatus.REFUNDED])
+def test_apply_functions_refuse_a_booking_that_is_not_confirmed(status: BookingStatus):
+    booking = _with_status(_cancelled(), status)
+    new_flight = alternative_flights(booking, NOW)[0]
+
+    with pytest.raises(ValueError, match="CONFIRMED"):
+        apply_refund(booking)
+    with pytest.raises(ValueError, match="CONFIRMED"):
+        apply_rebooking(booking, new_flight)

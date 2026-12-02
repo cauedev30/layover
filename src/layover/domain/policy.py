@@ -1,0 +1,191 @@
+"""Refund and rebooking policy: the code decides, the model only proposes.
+
+Pure functions over `Booking`; no model, no database, no clock (`now` is a parameter).
+Article numbers come from `docs/rules-map.md` (ANAC Resolution 400).
+"""
+
+from datetime import UTC, datetime, timedelta
+from enum import StrEnum
+
+from pydantic import BaseModel, ConfigDict
+
+from layover.domain.models import Booking, BookingStatus, Flight, FlightStatus
+
+ART_DELAY = "Art. 21, I"
+ART_CANCELLATION = "Art. 21, II"
+ART_DISRUPTION = "Art. 21"
+ART_WITHDRAWAL = "Art. 11"
+ART_WITHDRAWAL_ADVANCE = "Art. 11, parágrafo único"
+ART_REBOOKING = "Art. 28"
+
+# Art. 21, I: "mais de quatro horas", so exactly 240 minutes gives no right.
+DELAY_RIGHT_THRESHOLD_MINUTES = 240
+# Art. 11: "até 24 horas", so exactly 24 h is still inside the window.
+WITHDRAWAL_WINDOW = timedelta(hours=24)
+# Art. 11, parágrafo único: "antecedência igual ou superior a 7 dias".
+WITHDRAWAL_MIN_ADVANCE_DAYS = 7
+
+
+class RefundBasis(StrEnum):
+    """The reason the passenger (or the model) claims for a refund."""
+
+    DELAY = "DELAY"
+    CANCELLATION = "CANCELLATION"
+    WITHDRAWAL = "WITHDRAWAL"
+
+
+class Denial(StrEnum):
+    """Why a refund or rebooking was refused."""
+
+    DELAY_NOT_OVER_4H = "DELAY_NOT_OVER_4H"
+    FLIGHT_NOT_DISRUPTED = "FLIGHT_NOT_DISRUPTED"
+    WITHDRAWAL_WINDOW_EXPIRED = "WITHDRAWAL_WINDOW_EXPIRED"
+    WITHDRAWAL_TOO_CLOSE_TO_DEPARTURE = "WITHDRAWAL_TOO_CLOSE_TO_DEPARTURE"
+    ALREADY_REFUNDED = "ALREADY_REFUNDED"
+    ALREADY_REBOOKED = "ALREADY_REBOOKED"
+
+
+class RefundAssessment(BaseModel):
+    """The verdict on a refund request; `amount_cents` is 0 when denied."""
+
+    model_config = ConfigDict(frozen=True)
+
+    eligible: bool
+    basis: RefundBasis
+    denial: Denial | None
+    amount_cents: int
+    article: str
+    requires_approval: bool
+
+
+class RebookingAssessment(BaseModel):
+    """The verdict on a rebooking request."""
+
+    model_config = ConfigDict(frozen=True)
+
+    eligible: bool
+    denial: Denial | None
+    article: str
+
+
+_BASIS_ARTICLE = {
+    RefundBasis.DELAY: ART_DELAY,
+    RefundBasis.CANCELLATION: ART_CANCELLATION,
+    RefundBasis.WITHDRAWAL: ART_WITHDRAWAL,
+}
+
+
+def _refund_denied(basis: RefundBasis, denial: Denial, article: str) -> RefundAssessment:
+    return RefundAssessment(
+        eligible=False,
+        basis=basis,
+        denial=denial,
+        amount_cents=0,
+        article=article,
+        requires_approval=False,
+    )
+
+
+def _refund_denial(
+    booking: Booking, basis: RefundBasis, now: datetime
+) -> tuple[Denial, str] | None:
+    """The first check that fails, with the article behind it; None when the claim holds."""
+    flight = booking.flight
+    if basis is RefundBasis.DELAY:
+        if flight.status is not FlightStatus.DELAYED:
+            return Denial.FLIGHT_NOT_DISRUPTED, ART_DELAY
+        if flight.delay_minutes <= DELAY_RIGHT_THRESHOLD_MINUTES:
+            return Denial.DELAY_NOT_OVER_4H, ART_DELAY
+    elif basis is RefundBasis.CANCELLATION:
+        if flight.status is not FlightStatus.CANCELLED:
+            return Denial.FLIGHT_NOT_DISRUPTED, ART_CANCELLATION
+    else:
+        # Art. 11 counts from the passenger receiving the receipt. The fictional airline
+        # issues it at purchase, so `purchased_at` stands in for it.
+        if now - booking.purchased_at > WITHDRAWAL_WINDOW:
+            return Denial.WITHDRAWAL_WINDOW_EXPIRED, ART_WITHDRAWAL
+        # Art. 11, parágrafo único says "data de embarque". The project reads "7 dias" as
+        # calendar days: the UTC date of departure minus the UTC date of purchase.
+        advance = (
+            flight.departure.astimezone(UTC).date() - booking.purchased_at.astimezone(UTC).date()
+        )
+        if advance.days < WITHDRAWAL_MIN_ADVANCE_DAYS:
+            return Denial.WITHDRAWAL_TOO_CLOSE_TO_DEPARTURE, ART_WITHDRAWAL_ADVANCE
+    return None
+
+
+def assess_refund(
+    booking: Booking, basis: RefundBasis, now: datetime, approval_limit_cents: int
+) -> RefundAssessment:
+    """Decide whether the claimed `basis` entitles the booking to a refund, and how much.
+
+    The refund is always the full fare: the scenarios are single-leg, so the proportional
+    refund of art. 30 is not modelled. Needing human approval is a project rule (above
+    `approval_limit_cents`), not an ANAC rule.
+    """
+    article = _BASIS_ARTICLE[basis]
+    if booking.status is BookingStatus.REFUNDED:
+        return _refund_denied(basis, Denial.ALREADY_REFUNDED, article)
+    if booking.status is BookingStatus.REBOOKED:
+        return _refund_denied(basis, Denial.ALREADY_REBOOKED, article)
+
+    failure = _refund_denial(booking, basis, now)
+    if failure is not None:
+        denial, denial_article = failure
+        return _refund_denied(basis, denial, denial_article)
+
+    amount_cents = booking.fare_cents
+    return RefundAssessment(
+        eligible=True,
+        basis=basis,
+        denial=None,
+        amount_cents=amount_cents,
+        article=article,
+        requires_approval=amount_cents > approval_limit_cents,
+    )
+
+
+def assess_rebooking(booking: Booking, now: datetime) -> RebookingAssessment:
+    """Decide whether the booking may be moved to another flight at no cost (art. 28).
+
+    Same trigger as the refund: a cancellation, or a delay over 4 hours (art. 21).
+    `now` is accepted for symmetry with `assess_refund` and is not used.
+    """
+    if booking.status is BookingStatus.REFUNDED:
+        return RebookingAssessment(
+            eligible=False, denial=Denial.ALREADY_REFUNDED, article=ART_REBOOKING
+        )
+    if booking.status is BookingStatus.REBOOKED:
+        return RebookingAssessment(
+            eligible=False, denial=Denial.ALREADY_REBOOKED, article=ART_REBOOKING
+        )
+
+    flight = booking.flight
+    if flight.status is FlightStatus.CANCELLED:
+        return RebookingAssessment(eligible=True, denial=None, article=ART_REBOOKING)
+    if flight.status is FlightStatus.DELAYED:
+        if flight.delay_minutes > DELAY_RIGHT_THRESHOLD_MINUTES:
+            return RebookingAssessment(eligible=True, denial=None, article=ART_REBOOKING)
+        return RebookingAssessment(
+            eligible=False, denial=Denial.DELAY_NOT_OVER_4H, article=ART_DELAY
+        )
+    return RebookingAssessment(
+        eligible=False, denial=Denial.FLIGHT_NOT_DISRUPTED, article=ART_DISRUPTION
+    )
+
+
+def _require_confirmed(booking: Booking) -> None:
+    if booking.status is not BookingStatus.CONFIRMED:
+        raise ValueError(f"booking {booking.code} is {booking.status}, expected CONFIRMED")
+
+
+def apply_rebooking(booking: Booking, new_flight: Flight) -> Booking:
+    """A copy of the booking moved to `new_flight`; raises if it is not CONFIRMED."""
+    _require_confirmed(booking)
+    return booking.model_copy(update={"flight": new_flight, "status": BookingStatus.REBOOKED})
+
+
+def apply_refund(booking: Booking) -> Booking:
+    """A copy of the booking marked REFUNDED; raises if it is not CONFIRMED."""
+    _require_confirmed(booking)
+    return booking.model_copy(update={"status": BookingStatus.REFUNDED})
