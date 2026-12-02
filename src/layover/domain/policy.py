@@ -131,7 +131,8 @@ def _refund_denial(
         # Art. 11, parágrafo único says "data de embarque". The project reads "7 dias" as
         # calendar days in Brasília time (all scenario airports are UTC-3): the local date of
         # departure minus the local date of purchase. Stored datetimes stay as they are; only
-        # this comparison converts. See decisions/2026-12-01-resolucao-400-conferida.md.
+        # this comparison converts. Why Brasília time: the passenger's "data de embarque" is
+        # the local date. See boundary 3 in `docs/rules-map.md`.
         advance = (
             flight.departure.astimezone(BOARDING_DATE_TZ).date()
             - booking.purchased_at.astimezone(BOARDING_DATE_TZ).date()
