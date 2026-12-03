@@ -27,12 +27,13 @@ def test_list_scenarios_in_table_order():
     assert [s.booking_code for s in scenarios] == ["LAY001", "LAY002", "LAY003", "LAY004"]
 
 
-def test_scenarios_have_portuguese_texts_and_suggested_messages():
+def test_scenarios_have_portuguese_texts_and_two_passenger_lines():
     for scenario in list_scenarios():
         assert isinstance(scenario, Scenario)
         assert scenario.title
         assert scenario.description
-        assert 2 <= len(scenario.suggested_messages) <= 3
+        assert isinstance(scenario.suggested_messages, tuple)
+        assert len(scenario.suggested_messages) == 2
 
 
 @pytest.mark.parametrize(

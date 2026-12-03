@@ -7,7 +7,11 @@ from layover.domain.models import Booking, BookingStatus, Flight, FlightStatus
 
 
 class Scenario(BaseModel):
-    """A demo case the web UI offers; texts are in Portuguese."""
+    """A demo case the web UI offers; texts are in Portuguese.
+
+    `suggested_messages` is the passenger's side of the conversation, in order: the opening line,
+    then the reply that carries the case to its end.
+    """
 
     model_config = ConfigDict(frozen=True)
 
@@ -15,7 +19,7 @@ class Scenario(BaseModel):
     title: str
     description: str
     booking_code: str
-    suggested_messages: list[str]
+    suggested_messages: tuple[str, ...]
 
 
 @dataclass(frozen=True)
@@ -41,10 +45,10 @@ _SPECS: tuple[_Spec, ...] = (
             title="Voo atrasou 5 horas",
             description="O voo atrasou 5 horas e o passageiro quer o dinheiro de volta.",
             booking_code="LAY001",
-            suggested_messages=[
+            suggested_messages=(
                 "Meu voo atrasou 5 horas, quero meu dinheiro de volta.",
-                "Qual é a minha situação? Minha reserva LAY001 está com o voo muito atrasado.",
-            ],
+                "Prefiro o reembolso integral.",
+            ),
         ),
         passenger_name="Helena Duarte",
         flight_number="VOO1001",
@@ -62,10 +66,10 @@ _SPECS: tuple[_Spec, ...] = (
             title="Voo cancelado",
             description="A companhia cancelou o voo e o passageiro precisa chegar ao destino.",
             booking_code="LAY002",
-            suggested_messages=[
-                "Cancelaram meu voo, preciso chegar a Porto Alegre hoje.",
-                "Meu voo foi cancelado. O que vocês podem fazer por mim?",
-            ],
+            suggested_messages=(
+                "Cancelaram meu voo, preciso chegar a Porto Alegre.",
+                "Pode ser o primeiro voo.",
+            ),
         ),
         passenger_name="Rafael Nogueira",
         flight_number="VOO1002",
@@ -83,11 +87,10 @@ _SPECS: tuple[_Spec, ...] = (
             title="Arrependimento em 24 horas",
             description="O passageiro comprou há 20 horas, o voo é daqui a 15 dias e ele desistiu.",
             booking_code="LAY003",
-            suggested_messages=[
+            suggested_messages=(
                 "Comprei a passagem ontem e me arrependi, quero cancelar.",
-                "Posso desistir da compra e receber o reembolso?",
-                "Comprei há pouco tempo e não vou mais viajar.",
-            ],
+                "Sim, pode cancelar e reembolsar.",
+            ),
         ),
         passenger_name="Beatriz Carvalho",
         flight_number="VOO1003",
@@ -105,10 +108,10 @@ _SPECS: tuple[_Spec, ...] = (
             title="Voo atrasou 40 minutos",
             description="O voo atrasou só 40 minutos, mas o passageiro pede reembolso.",
             booking_code="LAY004",
-            suggested_messages=[
+            suggested_messages=(
                 "Meu voo atrasou 40 minutos, quero reembolso.",
                 "Tenho direito a alguma coisa por esse atraso?",
-            ],
+            ),
         ),
         passenger_name="Thiago Menezes",
         flight_number="VOO1004",
