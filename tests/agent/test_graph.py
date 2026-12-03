@@ -615,3 +615,25 @@ def test_a_model_that_never_stops_calling_tools_is_cut_off_and_the_next_message_
     second = run_graph(graph, {"messages": [HumanMessage(content="Oi de novo.")]}, _config())
 
     assert second["messages"][-1].content == "Agora sim."
+
+
+def test_the_cut_off_text_does_not_claim_failure_when_the_tenth_call_paid_a_refund():
+    refund = call(
+        "request_refund",
+        booking_code="LAY003",
+        basis="WITHDRAWAL",
+        justification="O passageiro pede o reembolso.",
+    )
+    script = [call("get_booking", booking_code="LAY003")] * (MAX_MODEL_CALLS_PER_TURN - 1) + [
+        refund
+    ]
+    ledger = InMemoryRefundLedger()
+    graph = build_graph(_deps(_model(LAY003=script), ledger), InMemorySaver())
+
+    result = run_graph(graph, _start("withdrawal-24h"), _config())
+
+    assert len(ledger.list(RefundStatus.EXECUTED)) == 1
+    assert result["booking"]["status"] == BookingStatus.REFUNDED
+    last = result["messages"][-1].content
+    assert last == TURN_LIMIT_TEXT
+    assert "não consegui concluir" not in last

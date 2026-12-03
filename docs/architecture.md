@@ -64,10 +64,11 @@ That is why `human_approval` does nothing but call `interrupt()` and read the an
 
 The refund itself has the mirror problem. If the process dies after the money moved and before the
 checkpoint was saved, resuming runs `execute_refund` again. The ledger makes `execute` a one-shot gate
-(true only on the call that moves the request to `EXECUTED`), and the node reads a `False` from an
-already-`EXECUTED` request as a replay: the money moved once, and the booking still ends `REFUNDED`.
-A `False` from a request nobody approved is a failure, so the resume value alone never releases money:
-whoever decides writes the decision to the ledger before resuming.
+(true only on the call that moves the request to `EXECUTED`). When it returns `False`, the node asks
+`ledger.executed_for(thread_id, booking code)` whether this conversation already paid this booking: if so
+it is a replay (the money moved once, and the booking still ends `REFUNDED`); if not, nobody approved the
+request and it is a failure, so the resume value alone never releases money: whoever decides writes the
+decision to the ledger before resuming.
 
 One more rule closes a gap the replay cannot reach: **a conversation refunds a booking at most once**
 (scope: `thread_id` plus booking code, because bookings are copies per conversation). If the process
@@ -77,23 +78,11 @@ second request of the same pair, and a single helper in `nodes.py` answers "what
 when the state says `CONFIRMED` and `ledger.executed_for(thread_id, code)` finds a payment, the booking
 is `REFUNDED`.
 
-Both nodes that read the booking ask that helper. `check_refund` answers "already refunded" without
-opening a request when the model asks for the refund again (with a new call id). `tools` applies it once,
-before running the tools, and writes the corrected booking to the state: otherwise a passenger who
-writes again after the crash could be **rebooked on a refunded booking**, because `rebook` would still
-see `CONFIRMED`.
-
-### Limits on the model
-
-One passenger message may cost at most `MAX_MODEL_CALLS_PER_TURN` (10) model calls. The `agent` node
-counts the `AIMessage`s since the last `HumanMessage`; at the limit it does not call the model and
-answers with a fixed Portuguese sentence that apologizes and asks the passenger to rephrase, with no
-tool call, so the run ends normally and the next message starts a new count. A model that keeps calling
-tools therefore cannot loop (or spend) forever.
-
-The `get_booking` result also gives the model the current time (from `Deps.clock`, in Brasília time)
-and, for a delayed flight, both the scheduled and the expected departure, so it never has to guess
-what "now" is.
+`check_refund` and `tools` ask that helper (`execute_refund` also reads the booking, with the check
+above). `check_refund` answers "already refunded" without opening a request when the model asks for the
+refund again (with a new call id). `tools` applies it once, before running the tools, and writes the
+corrected booking to the state: otherwise a passenger who writes again after the crash could be
+**rebooked on a refunded booking**, because `rebook` would still see `CONFIRMED`.
 
 By default LangGraph saves a checkpoint in the background while the next node already runs, so a crash
 could also lose the checkpoint that precedes the payment. `run_graph` invokes the graph with
@@ -104,6 +93,19 @@ The double-resume test proves the replay: it runs the graph to the end, goes bac
 node is `execute_refund`, runs it again, and checks that the ledger holds one execution and the booking
 is `REFUNDED`. Other tests kill the process right after the payment (automatic and approved), let the
 passenger write again, and check that no second refund opens and that no rebooking goes through.
+
+### Limits on the model
+
+One passenger message may cost at most `MAX_MODEL_CALLS_PER_TURN` (10) model calls. The `agent` node
+counts the `AIMessage`s since the last `HumanMessage`; at the limit it does not call the model and
+answers with a fixed Portuguese sentence, with no tool call, so the run ends normally and the next
+message starts a new count. A model that keeps calling tools therefore cannot loop (or spend) forever.
+The sentence apologizes, says the service was interrupted and asks the passenger to write again; it
+never says the request failed, because the tenth call may have been a refund that was paid.
+
+The `get_booking` result also gives the model the current time (from `Deps.clock`, in Brasília time)
+and, for a delayed flight, both the scheduled and the expected departure, so it never has to guess
+what "now" is.
 
 ## The scripted model and the terminal demo
 

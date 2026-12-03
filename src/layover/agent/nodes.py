@@ -42,9 +42,11 @@ REQUEST_REFUND = "request_refund"
 # A model that keeps calling tools would loop (and cost) forever: one passenger message gets
 # this many model calls.
 MAX_MODEL_CALLS_PER_TURN = 10
+# Written for the worst case: the tenth call may have been a refund that was paid, so the text must
+# not say the request failed.
 TURN_LIMIT_TEXT = (
-    "Peço desculpas, não consegui concluir o seu pedido. "
-    "Pode reescrever a sua mensagem com outras palavras?"
+    "Peço desculpas, precisei interromper o atendimento antes de terminar a resposta. "
+    "Pode me escrever de novo para eu conferir a situação da sua reserva?"
 )
 
 _SCHEMAS: dict[str, type[BaseModel]] = {
@@ -81,7 +83,8 @@ def _real_booking(deps: Deps, thread_id: str, booking: Booking) -> Booking:
     """The booking as it really is: `REFUNDED` when this conversation already paid it.
 
     The state may still say `CONFIRMED` after a crash between the payment and the checkpoint;
-    the ledger has not forgotten. Every node that reads the booking asks through here.
+    the ledger has not forgotten. `check_refund` and `tools` ask through here; `execute_refund`
+    reads the booking too, and makes its own check against the ledger.
     """
     if booking.status == BookingStatus.CONFIRMED:
         if deps.ledger.executed_for(thread_id, booking.code) is not None:
