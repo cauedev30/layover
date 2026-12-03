@@ -132,7 +132,7 @@ def _describe_flight(flight: Flight) -> str:
     return f"{text}, {flight.status}"
 
 
-def _booking_for(state: AgentState, code: str) -> Booking | None:
+def booking_for(state: AgentState, code: str) -> Booking | None:
     """The state's booking when `code` is its code; the state holds one booking only."""
     data = state.get("booking")
     if data is None:
@@ -141,7 +141,7 @@ def _booking_for(state: AgentState, code: str) -> Booking | None:
     return booking if _normalize(code) == _normalize(booking.code) else None
 
 
-def _not_found(code: str) -> ToolOutcome:
+def not_found(code: str) -> ToolOutcome:
     return ToolOutcome(f"Booking not found: {code}.")
 
 
@@ -154,9 +154,9 @@ def _rebooking_denial(booking: Booking, now: datetime) -> ToolOutcome | None:
 
 
 def get_booking(state: AgentState, args: GetBookingArgs, deps: Deps) -> ToolOutcome:
-    booking = _booking_for(state, args.booking_code)
+    booking = booking_for(state, args.booking_code)
     if booking is None:
-        return _not_found(args.booking_code)
+        return not_found(args.booking_code)
     return ToolOutcome(
         f"Booking {booking.code}, passenger {booking.passenger_name}, status {booking.status}. "
         f"Flight {_describe_flight(booking.flight)}. "
@@ -182,9 +182,9 @@ def search_rules(state: AgentState, args: SearchRulesArgs, deps: Deps) -> ToolOu
 def list_rebooking_options(
     state: AgentState, args: ListRebookingOptionsArgs, deps: Deps
 ) -> ToolOutcome:
-    booking = _booking_for(state, args.booking_code)
+    booking = booking_for(state, args.booking_code)
     if booking is None:
-        return _not_found(args.booking_code)
+        return not_found(args.booking_code)
     now = deps.clock()
     denial = _rebooking_denial(booking, now)
     if denial is not None:
@@ -203,9 +203,9 @@ _LIST_AGAIN = "Call list_rebooking_options again to get the current flights."
 
 
 def rebook(state: AgentState, args: RebookArgs, deps: Deps) -> ToolOutcome:
-    booking = _booking_for(state, args.booking_code)
+    booking = booking_for(state, args.booking_code)
     if booking is None:
-        return _not_found(args.booking_code)
+        return not_found(args.booking_code)
     now = deps.clock()
     denial = _rebooking_denial(booking, now)
     if denial is not None:
