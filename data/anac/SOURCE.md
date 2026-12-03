@@ -68,5 +68,8 @@ ANAC page. Marked **to confirm** against the Diário Oficial da União. Res. 819
 - `resolucao-400.md` has **49** articles: 1 to 45, plus 25-A, 25-B, 27-A and 27-B (a test checks the count).
 - Amendment annotations such as "(Redação dada pela Resolução nº 813, de 23.09.2026)" are kept in the text, because they
   show which parts are recent.
-- The text was not checked character by character against a second copy. If an exact quote matters (for example in a
-  test), compare it with the live page.
+- **Checked on 2026-12-03:** every paragraph of `resolucao-400.md` was compared with the live ANAC page (spacing aside)
+  and the wording is identical. The only lines not on the page are the added `## Art. N` and `# ANEXO` titles; the table of
+  fines was not part of the comparison.
+- `passenger-rights.md` was not checked against a second copy. If an exact quote from it matters, compare it with the
+  live pages.
