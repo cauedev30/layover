@@ -1,0 +1,77 @@
+"""The rules in PostgreSQL: one row per chunk, searched by cosine distance with pgvector."""
+
+from psycopg_pool import ConnectionPool
+
+from layover.rag.chunking import SourceChunk
+from layover.rag.types import RuleChunk
+
+
+def _as_vector_text(vector: list[float]) -> str:
+    """pgvector reads a vector from text like '[0.1,0.2]', so no extra Python package is needed."""
+    return "[" + ",".join(repr(value) for value in vector) + "]"
+
+
+class RuleStore:
+    """Saves embedded chunks and finds the ones closest to a question vector.
+
+    There is no index: with a few dozen rows, an exact scan is fast and always right.
+    """
+
+    def __init__(self, pool: ConnectionPool) -> None:
+        self._pool = pool
+
+    def replace_all(
+        self, chunks: list[SourceChunk], vectors: list[list[float]], embedder_name: str
+    ) -> int:
+        """Swap every stored chunk for these, all or nothing. Returns how many were saved."""
+        if len(chunks) != len(vectors):
+            raise ValueError(f"{len(chunks)} chunks but {len(vectors)} vectors")
+        rows = [
+            (c.source, c.article, c.heading, c.text, _as_vector_text(v), embedder_name)
+            for c, v in zip(chunks, vectors, strict=True)
+        ]
+        with self._pool.connection() as conn, conn.transaction():
+            conn.execute("DELETE FROM rule_chunks")
+            with conn.cursor() as cursor:
+                cursor.executemany(
+                    "INSERT INTO rule_chunks"
+                    " (source, article, heading, content, embedding, embedder_name)"
+                    " VALUES (%s, %s, %s, %s, %s::vector, %s)",
+                    rows,
+                )
+        return len(rows)
+
+    def search(self, vector: list[float], k: int) -> list[RuleChunk]:
+        """Up to `k` chunks, closest first; the score is 1 minus the cosine distance."""
+        if k <= 0 or not any(vector):
+            # A vector of zeros (a question with no words) has no direction: its cosine
+            # distance is NaN, so there is nothing meaningful to rank.
+            return []
+        with self._pool.connection() as conn:
+            rows = conn.execute(
+                "SELECT source, article, heading, content,"
+                " 1 - (embedding <=> %(v)s::vector) AS score"
+                " FROM rule_chunks ORDER BY embedding <=> %(v)s::vector, id LIMIT %(k)s",
+                {"v": _as_vector_text(vector), "k": k},
+            ).fetchall()
+        return [
+            RuleChunk(
+                source=row["source"],
+                article=row["article"],
+                heading=row["heading"],
+                text=row["content"],
+                score=row["score"],
+            )
+            for row in rows
+        ]
+
+    def embedder_name(self) -> str | None:
+        """Which embedder made the stored vectors, or None when the table is empty."""
+        with self._pool.connection() as conn:
+            row = conn.execute("SELECT embedder_name FROM rule_chunks LIMIT 1").fetchone()
+        return row["embedder_name"] if row else None
+
+    def count(self) -> int:
+        with self._pool.connection() as conn:
+            row = conn.execute("SELECT count(*) AS n FROM rule_chunks").fetchone()
+        return row["n"]
