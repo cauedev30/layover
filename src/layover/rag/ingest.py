@@ -37,7 +37,7 @@ def ingest(pool: ConnectionPool, embedder: Embedder, data_dir: Path) -> int:
 
 def main() -> None:
     settings = get_settings()
-    if settings.database_url is None:
+    if not settings.database_url:
         raise SystemExit("DATABASE_URL is not set: point it at a PostgreSQL with pgvector.")
     embedder = build_embedder(settings)
     pool = create_pool(settings.database_url.get_secret_value())

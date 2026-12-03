@@ -1,5 +1,4 @@
--- Safe to run many times. Loaded by `layover.storage.db.init_schema`, which runs it one
--- statement at a time: keep every semicolon at the end of a statement, none in a comment.
+-- Safe to run many times. Loaded by `layover.storage.db.init_schema`.
 CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA public;
 
 -- One row per passage of the rules. `article` is null for passages that are not an article.

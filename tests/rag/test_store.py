@@ -1,7 +1,7 @@
-from importlib import resources
 from pathlib import Path
 
 import pytest
+from psycopg.errors import DataError
 from psycopg_pool import ConnectionPool
 
 from layover.rag.chunking import SourceChunk, split_articles
@@ -47,10 +47,13 @@ def test_embedding_text_is_only_the_text_when_there_is_no_heading() -> None:
     assert embedding_text(_chunk("3", "body", heading="")) == "body"
 
 
+@pytest.mark.parametrize("value", [None, ""])
 def test_the_command_without_database_url_names_the_variable(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, value: str | None
 ) -> None:
     monkeypatch.delenv("DATABASE_URL", raising=False)
+    if value is not None:
+        monkeypatch.setenv("DATABASE_URL", value)
     monkeypatch.chdir(tmp_path)
 
     with pytest.raises(SystemExit) as stopped:
@@ -132,7 +135,7 @@ def test_a_replace_that_fails_halfway_keeps_the_old_rows(pool: ConnectionPool) -
     store.replace_all([_chunk("1", "old")], [_unit(0)], "old-embedder")
     too_short = [1.0, 2.0, 3.0]  # the column holds exactly 1536 numbers
 
-    with pytest.raises(Exception):  # noqa: B017 - psycopg's DataError; the type is not the point
+    with pytest.raises(DataError):
         store.replace_all([_chunk("2", "new"), _chunk("3", "new")], [_unit(1), too_short], "new")
 
     assert store.count() == 1
@@ -165,13 +168,3 @@ def test_embedder_name_is_none_before_ingesting_and_set_after(pool: ConnectionPo
     ingest(pool, HashingEmbedder(), DATA)
 
     assert store.embedder_name() == "hashing-v1"
-
-
-def test_schema_file_is_two_statements_because_it_is_run_one_by_one() -> None:
-    sql = resources.files("layover.storage").joinpath("schema.sql").read_text(encoding="utf-8")
-
-    statements = [s.strip() for s in sql.split(";") if s.strip()]
-
-    assert len(statements) == 2
-    assert statements[0].startswith("-- ") and "CREATE EXTENSION" in statements[0]
-    assert "CREATE TABLE" in statements[1]

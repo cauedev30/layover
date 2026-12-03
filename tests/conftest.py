@@ -31,7 +31,7 @@ def pool() -> Iterator[ConnectionPool]:
     `public.rule_chunks`, and it cannot touch the schema of another test.
     """
     database_url = get_settings().database_url
-    if database_url is None:
+    if not database_url:
         pytest.skip("DATABASE_URL is not set")
     url = database_url.get_secret_value()
     schema = f"test_{secrets.token_hex(8)}"

@@ -27,9 +27,6 @@ def create_pool(database_url: str) -> ConnectionPool:
 def init_schema(pool: ConnectionPool) -> None:
     """Create the extension and the tables if they are missing; safe to run many times."""
     sql = resources.files("layover.storage").joinpath("schema.sql").read_text(encoding="utf-8")
-    # `prepare_threshold=0` makes psycopg send each query on its own, so run one statement at a
-    # time. That is why schema.sql must not use a semicolon anywhere but at the end of a statement.
-    statements = [statement for statement in sql.split(";") if statement.strip()]
     with pool.connection() as conn:
-        for statement in statements:
-            conn.execute(statement)
+        # A prepared query holds a single statement, and the pool prepares every query by default.
+        conn.execute(sql, prepare=False)
