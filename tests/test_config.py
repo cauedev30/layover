@@ -3,7 +3,12 @@ from pydantic import ValidationError
 
 from layover.config import Mode, Settings, get_settings
 
-ENV_VARS = ("LAYOVER_MODE", "LAYOVER_REFUND_APPROVAL_LIMIT_CENTS")
+ENV_VARS = (
+    "LAYOVER_MODE",
+    "LAYOVER_REFUND_APPROVAL_LIMIT_CENTS",
+    "LAYOVER_EMBEDDING_MODEL",
+    "OPENAI_API_KEY",
+)
 
 
 @pytest.fixture(autouse=True)
@@ -19,6 +24,8 @@ def test_defaults_load_without_any_environment_variable() -> None:
 
     assert settings.mode is Mode.SCRIPTED
     assert settings.refund_approval_limit_cents == 50_000
+    assert settings.openai_api_key is None
+    assert settings.embedding_model == "text-embedding-3-small"
 
 
 def test_environment_variables_override_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -48,6 +55,39 @@ def test_unknown_entries_in_dotenv_file_are_ignored(tmp_path) -> None:
     (tmp_path / ".env").write_text("LAYOVER_SOMETHING_ELSE=x\nOPENAI_API_KEY=y\n")
 
     assert Settings().mode is Mode.SCRIPTED
+
+
+def test_openai_key_is_read_without_the_layover_prefix(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-very-secret")
+
+    settings = Settings()
+
+    assert settings.openai_api_key is not None
+    assert settings.openai_api_key.get_secret_value() == "sk-very-secret"
+
+
+def test_openai_key_is_read_from_the_dotenv_file(tmp_path) -> None:
+    (tmp_path / ".env").write_text("OPENAI_API_KEY=sk-from-file\n")
+
+    key = Settings().openai_api_key
+
+    assert key is not None
+    assert key.get_secret_value() == "sk-from-file"
+
+
+def test_openai_key_is_hidden_from_repr_and_str(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-very-secret")
+
+    settings = Settings()
+
+    assert "sk-very-secret" not in repr(settings)
+    assert "sk-very-secret" not in str(settings)
+
+
+def test_embedding_model_can_be_overridden(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("LAYOVER_EMBEDDING_MODEL", "text-embedding-3-large")
+
+    assert Settings().embedding_model == "text-embedding-3-large"
 
 
 def test_get_settings_returns_settings() -> None:

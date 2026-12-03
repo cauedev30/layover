@@ -6,6 +6,7 @@ Every environment variable goes through ``Settings``; nothing else in the projec
 
 from enum import StrEnum
 
+from pydantic import AliasChoices, Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -23,11 +24,19 @@ class Settings(BaseSettings):
         env_prefix="LAYOVER_",
         env_file=".env",
         extra="ignore",
+        validate_by_name=True,
+        validate_by_alias=True,
     )
 
     mode: Mode = Mode.SCRIPTED
     # Money is always integer cents. Refunds above this amount wait for a human.
     refund_approval_limit_cents: int = 50_000
+    # OpenAI's own variable name, so it has no LAYOVER_ prefix. Needed only in `live` mode.
+    openai_api_key: SecretStr | None = Field(
+        default=None, validation_alias=AliasChoices("OPENAI_API_KEY", "openai_api_key")
+    )
+    # Which model makes the embeddings in `live` mode (always sent with 1536 dimensions).
+    embedding_model: str = "text-embedding-3-small"
 
 
 def get_settings() -> Settings:
