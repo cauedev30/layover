@@ -2,8 +2,6 @@ from typing import Annotated, TypedDict
 
 from langgraph.graph.message import add_messages
 
-USAGE_KEYS = ("input_tokens", "output_tokens", "model_ms")
-
 
 def add_usage(left: dict[str, int], right: dict[str, int]) -> dict[str, int]:
     """Reducer for `AgentState.usage`: sums each counter; either side may be empty."""

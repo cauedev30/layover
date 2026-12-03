@@ -430,6 +430,7 @@ def test_the_system_prompt_names_the_booking_and_the_ground_rules():
     assert "Resolução 400" in prompt
     assert "search_rules" in prompt
     assert "confirme" in prompt.lower()
+    assert "já vale como confirmação" in prompt
 
 
 def _refund_twice_script(booking_code: str, basis: str) -> list:
