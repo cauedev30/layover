@@ -29,3 +29,8 @@ uv run python -m layover.agent.demo --scenario delay-40min
 
 The output shows the passenger's lines, each tool the agent calls and what the system answered, and, in
 `delay-5h`, the pause, the human's decision and the resume.
+
+## Limits
+
+- **The booking data is fictional.** The agent checks a claim against the booking (flight status, delay, fare, purchase date), not against what the passenger says. Here those bookings are four fixed scenarios in `src/layover/domain/scenarios.py`; a real airline would read them from its reservation and flight-status systems.
+- **No identity check and no fraud detection.** The code decides whether the booking gives the right to a refund. It does not check who is asking.
