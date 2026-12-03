@@ -37,6 +37,11 @@ class Settings(BaseSettings):
     )
     # Which model makes the embeddings in `live` mode (always sent with 1536 dimensions).
     embedding_model: str = "text-embedding-3-small"
+    # PostgreSQL address (a secret: it carries the password). No LAYOVER_ prefix, like the key.
+    # Without it everything runs in memory; the vector store and the ingest command need it.
+    database_url: SecretStr | None = Field(
+        default=None, validation_alias=AliasChoices("DATABASE_URL", "database_url")
+    )
 
 
 def get_settings() -> Settings:

@@ -8,6 +8,7 @@ ENV_VARS = (
     "LAYOVER_REFUND_APPROVAL_LIMIT_CENTS",
     "LAYOVER_EMBEDDING_MODEL",
     "OPENAI_API_KEY",
+    "DATABASE_URL",
 )
 
 
@@ -88,6 +89,30 @@ def test_embedding_model_can_be_overridden(monkeypatch: pytest.MonkeyPatch) -> N
     monkeypatch.setenv("LAYOVER_EMBEDDING_MODEL", "text-embedding-3-large")
 
     assert Settings().embedding_model == "text-embedding-3-large"
+
+
+def test_database_url_defaults_to_none() -> None:
+    assert Settings().database_url is None
+
+
+def test_database_url_is_read_without_the_layover_prefix(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("DATABASE_URL", "postgresql://user:hunter2@host/db")
+
+    url = Settings().database_url
+
+    assert url is not None
+    assert url.get_secret_value() == "postgresql://user:hunter2@host/db"
+
+
+def test_database_url_is_hidden_from_repr_and_str(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DATABASE_URL", "postgresql://user:hunter2@host/db")
+
+    settings = Settings()
+
+    assert "hunter2" not in repr(settings)
+    assert "hunter2" not in str(settings)
 
 
 def test_get_settings_returns_settings() -> None:
