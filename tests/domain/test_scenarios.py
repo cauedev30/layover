@@ -54,7 +54,7 @@ def test_scenarios_have_portuguese_texts_and_two_passenger_lines():
             FlightStatus.CANCELLED,
             0,
             89_000,
-            timedelta(hours=3),
+            timedelta(hours=1),
             timedelta(days=30),
         ),
         (
@@ -184,3 +184,11 @@ def test_alternative_flights_same_route_after_now(scenario_id):
     numbers = [f.number for f in flights]
     assert len(set(numbers)) == 3
     assert booking.flight.number not in numbers
+
+
+def test_every_alternative_for_the_cancelled_flight_leaves_after_it():
+    booking = build_booking("cancelled", NOW)
+
+    flights = alternative_flights(booking, NOW)
+
+    assert all(flight.departure > booking.flight.departure for flight in flights)

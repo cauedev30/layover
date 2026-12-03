@@ -78,7 +78,7 @@ _SPECS: tuple[_Spec, ...] = (
         flight_status=FlightStatus.CANCELLED,
         delay_minutes=0,
         fare_cents=89_000,
-        departs_in=timedelta(hours=3),
+        departs_in=timedelta(hours=1),
         purchased_ago=timedelta(days=30),
     ),
     _Spec(
