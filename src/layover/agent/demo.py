@@ -28,6 +28,7 @@ from layover.config import get_settings
 from layover.domain.refunds import InMemoryRefundLedger, RefundRequest
 from layover.domain.scenarios import alternative_flights, build_booking, list_scenarios
 from layover.rag.static import SAMPLE_RULES, StaticRetriever
+from layover.rag.types import Retriever
 
 APPROVE = "approve"
 REJECT = "reject"
@@ -101,19 +102,21 @@ def play(
     emit: Callable[[str], None],
     approval_limit_cents: int,
     scripts: dict[str, list[Step]] = SCENARIO_SCRIPTS,
+    retriever: Retriever | None = None,
 ) -> Outcome:
     """Play the scenario's passenger lines against the graph, printing through `emit`.
 
     `now` is the one moment the whole run lives in (booking dates, clock, ledger). A refund above
     `approval_limit_cents` pauses; the function then records the human's `decision` in the ledger
-    and resumes, as the real service will.
+    and resumes, as the real service will. `retriever` defaults to the fixed sample rules; pass a
+    `VectorRetriever` to read the rules from the database.
     """
     scenario = next(s for s in list_scenarios() if s.id == scenario_id)
     booking = build_booking(scenario_id, now)
     ledger = InMemoryRefundLedger()
     deps = Deps(
         model=ScriptedChatModel(scripts=scripts),
-        retriever=StaticRetriever(SAMPLE_RULES),
+        retriever=StaticRetriever(SAMPLE_RULES) if retriever is None else retriever,
         ledger=ledger,
         clock=lambda: now,
         approval_limit_cents=approval_limit_cents,

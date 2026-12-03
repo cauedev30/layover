@@ -6,7 +6,8 @@ ANAC Resolution 400, rebooks on its own, and waits for a human to approve refund
 The web UI is deployed to Cloudflare Pages. The host for the API is decided in stage 9 of the
 implementation plan; until then everything runs locally. Today that means the terminal demo, which needs
 no Docker, database or network. The rules can also be loaded into a PostgreSQL with pgvector
-(`docker compose up -d --wait db`, then `python -m layover.rag.ingest`); the agent does not read from it yet.
+(`docker compose up -d --wait db`, then `python -m layover.rag.ingest`) and searched with
+`python -m layover.rag.retriever`; the agent does not read from it yet.
 
 ## System overview
 
@@ -120,6 +121,32 @@ Amounts and flight times in the answers are copied from what the system returned
 When the graph pauses, it records the human's decision in the ledger and resumes, as the service will.
 `play` receives the approval limit as a parameter; only `main` reads the settings, so the tests do not
 depend on the environment.
+
+## Retrieval
+
+The path from the norm to an answer:
+
+```
+data/anac/resolucao-400.md ─► one chunk per article ─► embeddings ─► rule_chunks (pgvector)
+passenger question ─► embedding ─► cosine distance ─► the closest chunks ─► `search_rules` result
+```
+
+- **One chunk per article.** An article is the unit the norm is cited by, so a hit carries the number the
+  agent must quote (`Art. 21`). Smaller pieces would split an article's conditions from its `caput`; a
+  fixed-size window would cut across articles and lose the number.
+- **The embedder's name is stored** with every row. Vectors from two embedders live in different spaces
+  and cannot be compared, yet the database would happily rank them. `VectorRetriever.search` compares the
+  stored name with its own before it embeds the question, and raises `EmbedderMismatchError` (also on an
+  empty table, which must not look like "no rule found"). The fix is to run `python -m layover.rag.ingest`
+  with the same settings.
+- **Try it:** `python -m layover.rag.retriever "Meu voo atrasou mais de quatro horas"` prints the four best
+  articles with their score. The terminal demo still uses the fixed sample rules; only `play(...,
+  retriever=...)` accepts the database retriever.
+
+The cases in `tests/rag/retrieval_cases.yaml` are ten passenger questions with the article that answers
+each. With the fake embedder (`hashing-v1`, which matches shared word stems only), 8 of 10 find their
+article among the first four results; the two misses are questions that use other words than the
+article. That is the point of the fake: it proves the plumbing, not the quality of the search.
 
 ## Three layers of decision
 

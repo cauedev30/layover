@@ -17,6 +17,15 @@ DATABASE_URL=postgresql://layover:layover@localhost:5432/layover uv run python -
 
 The last command stores the 49 articles of Resolution 400, one row each with its embedding, in `rule_chunks`.
 
+To search the stored articles (the four closest to a question, with score, heading and first line):
+
+```
+DATABASE_URL=postgresql://layover:layover@localhost:5432/layover uv run python -m layover.rag.retriever "Meu voo atrasou mais de quatro horas. Posso pedir reembolso?"
+```
+
+The search fails, saying so, if the stored articles were embedded with another embedder than the one in use
+(for example, ingested in `scripted` mode and searched in `live` mode): run the ingest again.
+
 ## Try the agent in the terminal
 
 No API key, database or network needed: the model is a scripted fake, so every run tells the same story. Flight times and request ids change between runs, because they are relative to the moment you run it.

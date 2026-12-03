@@ -1,0 +1,34 @@
+# Ten passenger questions and the article of Resolution 400 that answers each.
+# `shares_words` says whether the fake embedder (hashing-v1) is expected to find the article:
+# it only matches shared word stems, so the last two questions use other words than the article.
+# Measured before the test existed; do not reword a question to make a test pass.
+- question: "Meu voo atrasou mais de quatro horas. Posso pedir reembolso?"
+  article: "21"
+  shares_words: true
+- question: "Cancelaram meu voo. Quais alternativas eu tenho?"
+  article: "21"
+  shares_words: true
+- question: "Comprei a passagem ontem e desisti. Posso cancelar sem pagar nada?"
+  article: "11"
+  shares_words: true
+- question: "Em quanto tempo o reembolso cai na minha conta?"
+  article: "29"
+  shares_words: true
+- question: "Vou esperar três horas no aeroporto. A empresa paga minha comida?"
+  article: "27"
+  shares_words: true
+- question: "A companhia pode me devolver em créditos em vez de dinheiro?"
+  article: "31"
+  shares_words: true
+- question: "Minha mala sumiu. Em quantos dias precisam devolver?"
+  article: "32"
+  shares_words: true
+- question: "Quantos quilos posso levar na bagagem de mão?"
+  article: "14"
+  shares_words: true
+- question: "Posso ser colocado no voo de outra companhia sem pagar a mais?"
+  article: "28"
+  shares_words: false
+- question: "Precisei comprar roupas porque minha mala não chegou. Vão me reembolsar?"
+  article: "33"
+  shares_words: false
