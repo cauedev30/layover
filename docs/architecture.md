@@ -84,6 +84,17 @@ The double-resume test proves the replay: it runs the graph to the end, goes bac
 node is `execute_refund`, runs it again, and checks that the ledger holds one execution and the booking
 is `REFUNDED`.
 
+## The scripted model and the terminal demo
+
+Tests and the keyless demo plug a `ScriptedChatModel` into `Deps.model`. `agent/scripts.py` holds one
+script per booking code: the agent's side of each scenario. The passenger's side is the scenario's
+`suggested_messages`, in order. After a refund request the script reads the word that opens the result
+(`REFUND_EXECUTED`, `REFUND_REJECTED`, `REFUND_DENIED`) and answers for each, as a real model would.
+Amounts and flight times in the answers are copied from what the system returned, never calculated.
+
+`agent/demo.py` plays one scenario against the real graph with an in-memory checkpointer and ledger.
+When the graph pauses, it records the human's decision in the ledger and resumes, as the service will.
+
 ## Three layers of decision
 
 1. The **model proposes**, in the `agent` node: it understands the request, searches the rule and picks

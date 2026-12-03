@@ -7,3 +7,25 @@ A LangGraph agent for a fictional airline, "Layover Linhas Aéreas", that answer
 **Work in progress.**
 
 Run the tests with `uv run pytest`.
+
+## Try the agent in the terminal
+
+No API key, database or network needed: the model is a scripted fake, so every run is the same.
+
+```
+uv run python -m layover.agent.demo --scenario delay-5h
+uv run python -m layover.agent.demo --scenario delay-5h --decision reject
+uv run python -m layover.agent.demo --scenario cancelled
+uv run python -m layover.agent.demo --scenario withdrawal-24h
+uv run python -m layover.agent.demo --scenario delay-40min
+```
+
+| Scenario | What happens |
+|---|---|
+| `delay-5h` | A 5-hour delay. The refund is above the limit, so the graph **pauses**; `--decision approve` (default) or `reject` is the human's answer, and the graph resumes |
+| `cancelled` | A cancelled flight. The agent lists free alternatives and rebooks on the first one |
+| `withdrawal-24h` | A purchase made 20 hours ago. The refund is below the limit and is paid without a human |
+| `delay-40min` | A 40-minute delay. The system denies the refund and the agent explains the right to information |
+
+The output shows the passenger's lines, each tool the agent calls and what the system answered, and, in
+`delay-5h`, the pause, the human's decision and the resume.
