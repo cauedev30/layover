@@ -93,6 +93,24 @@ def test_get_booking_returns_the_facts_in_brasilia_time():
     assert "Brasília" in outcome.content
 
 
+def test_get_booking_gives_the_current_time_and_both_departures_of_a_delayed_flight():
+    outcome = _run("get_booking", _state(), GetBookingArgs(booking_code="LAY001"))
+
+    # NOW is 15:00 UTC, 12:00 in Brasília; the flight is scheduled at 13:00 and delayed 5 hours.
+    assert "Current time: 2026-12-03 12:00" in outcome.content
+    assert "scheduled departure 2026-12-03 13:00" in outcome.content
+    assert "DELAYED by 300 minutes" in outcome.content
+    assert "expected departure 2026-12-03 18:00" in outcome.content
+
+
+def test_get_booking_shows_one_departure_for_a_flight_that_is_not_delayed():
+    outcome = _run("get_booking", _state("withdrawal-24h"), GetBookingArgs(booking_code="LAY003"))
+
+    assert "Current time: 2026-12-03 12:00" in outcome.content
+    assert "departs 2026-12-18 12:00" in outcome.content
+    assert "expected departure" not in outcome.content
+
+
 def test_another_bookings_code_is_not_found():
     outcome = _run("get_booking", _state(), GetBookingArgs(booking_code="LAY002"))
 

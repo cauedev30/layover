@@ -7,7 +7,7 @@ the refund nodes of the graph treat it, because it needs the ledger and the huma
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -126,10 +126,14 @@ def _local_time(moment: datetime) -> str:
 
 def _describe_flight(flight: Flight) -> str:
     route = f"{flight.origin}-{flight.destination}"
-    text = f"{flight.number} {route}, departs {_local_time(flight.departure)}"
+    text = f"{flight.number} {route}"
     if flight.status == FlightStatus.DELAYED:
-        return f"{text}, DELAYED by {flight.delay_minutes} minutes"
-    return f"{text}, {flight.status}"
+        expected = flight.departure + timedelta(minutes=flight.delay_minutes)
+        return (
+            f"{text}, scheduled departure {_local_time(flight.departure)}, "
+            f"DELAYED by {flight.delay_minutes} minutes, expected departure {_local_time(expected)}"
+        )
+    return f"{text}, departs {_local_time(flight.departure)}, {flight.status}"
 
 
 def booking_for(state: AgentState, code: str) -> Booking | None:
@@ -161,7 +165,7 @@ def get_booking(state: AgentState, args: GetBookingArgs, deps: Deps) -> ToolOutc
         f"Booking {booking.code}, passenger {booking.passenger_name}, status {booking.status}. "
         f"Flight {_describe_flight(booking.flight)}. "
         f"Fare {format_brl(booking.fare_cents)}, purchased {_local_time(booking.purchased_at)}. "
-        "Times are Brasília time."
+        f"Current time: {_local_time(deps.clock())}. Times are Brasília time."
     )
 
 
