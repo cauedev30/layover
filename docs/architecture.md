@@ -148,6 +148,10 @@ each. With the fake embedder (`hashing-v1`, which matches shared word stems only
 article among the first four results; the two misses are questions that use other words than the
 article. That is the point of the fake: it proves the plumbing, not the quality of the search.
 
+With the real embedder (`text-embedding-3-small`, measured on 2026-12-03), 9 of 10 do. The miss is art. 33, which comes
+fifth. Ten questions are enough to compare embedders, not to estimate how often the search is right. Measure again with
+`uv run pytest -m live tests/rag/test_retriever.py`; today that test fails on the miss.
+
 ## Three layers of decision
 
 1. The **model proposes**, in the `agent` node: it understands the request, searches the rule and picks
