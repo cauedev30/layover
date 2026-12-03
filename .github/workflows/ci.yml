@@ -27,6 +27,13 @@ jobs:
       - name: Format
         run: uv run ruff format --check .
 
-      # No network and no API keys: integration and live tests are added in later stages.
+      # The compose file is what developers use, so the tests start the database from it.
+      - name: Start PostgreSQL
+        run: docker compose up -d --wait db
+
+      # No API keys and no network beyond the local database; live tests never run here.
+      # -rs lists the skipped tests, so a silently skipped integration test shows up in the log.
       - name: Tests
-        run: uv run pytest
+        env:
+          DATABASE_URL: postgresql://layover:layover@localhost:5432/layover
+        run: uv run pytest -rs

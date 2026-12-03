@@ -1,0 +1,23 @@
+# A local PostgreSQL with pgvector, the same major version as Neon.
+#   docker compose up -d --wait db
+#   DATABASE_URL=postgresql://layover:layover@localhost:5432/layover uv run python -m layover.rag.ingest
+services:
+  db:
+    image: pgvector/pgvector:pg18
+    environment:
+      POSTGRES_USER: layover
+      POSTGRES_PASSWORD: layover
+      POSTGRES_DB: layover
+    ports:
+      - "5432:5432"
+    volumes:
+      # PostgreSQL 18 images keep the data under /var/lib/postgresql, not .../data.
+      - db-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U layover -d layover"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  db-data:

@@ -5,7 +5,8 @@ ANAC Resolution 400, rebooks on its own, and waits for a human to approve refund
 
 The web UI is deployed to Cloudflare Pages. The host for the API is decided in stage 9 of the
 implementation plan; until then everything runs locally. Today that means the terminal demo, which needs
-no Docker, database or network.
+no Docker, database or network. The rules can also be loaded into a PostgreSQL with pgvector
+(`docker compose up -d --wait db`, then `python -m layover.rag.ingest`); the agent does not read from it yet.
 
 ## System overview
 

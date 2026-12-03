@@ -6,7 +6,16 @@ A LangGraph agent for a fictional airline, "Layover Linhas Aéreas", that answer
 
 **Work in progress.**
 
-Run the tests with `uv run pytest`.
+Run the tests with `uv run pytest`. The tests marked `integration` need a PostgreSQL with pgvector and are skipped
+without one. To run them locally:
+
+```
+docker compose up -d --wait db
+DATABASE_URL=postgresql://layover:layover@localhost:5432/layover uv run pytest -rs
+DATABASE_URL=postgresql://layover:layover@localhost:5432/layover uv run python -m layover.rag.ingest
+```
+
+The last command stores the 49 articles of Resolution 400, one row each with its embedding, in `rule_chunks`.
 
 ## Try the agent in the terminal
 
