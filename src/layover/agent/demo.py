@@ -33,7 +33,7 @@ APPROVE = "approve"
 REJECT = "reject"
 _HUMAN_NOTES = {
     APPROVE: "Atraso comprovado nos registros do voo.",
-    REJECT: "Pedido fora da política de reembolso da companhia.",
+    REJECT: "Os dados do titular do cartão não conferem com os da reserva.",
 }
 _WIDTH = 96
 _MAX_RESULT_CHARS = 300
@@ -99,32 +99,32 @@ def play(
     decision: str,
     now: datetime,
     emit: Callable[[str], None],
+    approval_limit_cents: int,
     scripts: dict[str, list[Step]] = SCENARIO_SCRIPTS,
 ) -> Outcome:
     """Play the scenario's passenger lines against the graph, printing through `emit`.
 
-    `now` is the one moment the whole run lives in (booking dates, clock, ledger). On a pause the
-    function records the human's `decision` in the ledger and resumes, as the real service will.
+    `now` is the one moment the whole run lives in (booking dates, clock, ledger). A refund above
+    `approval_limit_cents` pauses; the function then records the human's `decision` in the ledger
+    and resumes, as the real service will.
     """
     scenario = next(s for s in list_scenarios() if s.id == scenario_id)
     booking = build_booking(scenario_id, now)
     ledger = InMemoryRefundLedger()
-    limit_cents = get_settings().refund_approval_limit_cents
     deps = Deps(
         model=ScriptedChatModel(scripts=scripts),
         retriever=StaticRetriever(SAMPLE_RULES),
         ledger=ledger,
         clock=lambda: now,
-        approval_limit_cents=limit_cents,
+        approval_limit_cents=approval_limit_cents,
         flights=alternative_flights,
     )
     graph = build_graph(deps, InMemorySaver())
     config = {"configurable": {"thread_id": f"demo-{scenario_id}"}}
 
     emit(f"Cenário: {scenario.title} (reserva {booking.code}, {booking.passenger_name})")
-    emit(
-        f"Modelo: roteiro fixo, sem chave de API. Limite sem aprovação: {format_brl(limit_cents)}."
-    )
+    limit_text = format_brl(approval_limit_cents)
+    emit(f"Modelo: roteiro fixo, sem chave de API. Limite sem aprovação: {limit_text}.")
 
     shown = 0
     paused = False
@@ -149,7 +149,7 @@ def play(
         if "__interrupt__" in state:
             paused = True
             request = ledger.get(state["__interrupt__"][0].value["request_id"])
-            for text in _pause_lines(request, limit_cents):
+            for text in _pause_lines(request, approval_limit_cents):
                 emit(text)
             approved = decision == APPROVE
             note = _HUMAN_NOTES[decision]
@@ -187,7 +187,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     # Accents break on a Windows console or pipe otherwise.
     if isinstance(sys.stdout, io.TextIOWrapper):
         sys.stdout.reconfigure(encoding="utf-8")
-    play(args.scenario, decision=args.decision, now=datetime.now(UTC), emit=print)
+    play(
+        args.scenario,
+        decision=args.decision,
+        now=datetime.now(UTC),
+        emit=print,
+        approval_limit_cents=get_settings().refund_approval_limit_cents,
+    )
     return 0
 
 

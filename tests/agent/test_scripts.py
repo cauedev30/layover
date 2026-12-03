@@ -15,11 +15,19 @@ from layover.domain.scenarios import list_scenarios
 from layover.rag.static import SAMPLE_RULES
 
 NOW = datetime(2026, 12, 3, 15, 0, tzinfo=UTC)
+LIMIT_CENTS = 50_000
 KNOWN_ARTICLES = {chunk.article for chunk in SAMPLE_RULES}
 
 
 def _play(scenario_id: str, decision: str = "approve", scripts=SCENARIO_SCRIPTS) -> Outcome:
-    return play(scenario_id, decision=decision, now=NOW, emit=lambda line: None, scripts=scripts)
+    return play(
+        scenario_id,
+        decision=decision,
+        now=NOW,
+        emit=lambda line: None,
+        approval_limit_cents=LIMIT_CENTS,
+        scripts=scripts,
+    )
 
 
 def _agent_texts(outcome: Outcome) -> list[str]:
@@ -140,6 +148,7 @@ def test_scripts_write_no_clock_time():
 @pytest.mark.parametrize("scenario", [s.id for s in list_scenarios()])
 def test_main_prints_the_whole_conversation_in_portuguese(scenario, monkeypatch, capsys):
     monkeypatch.delenv("LAYOVER_MODE", raising=False)
+    monkeypatch.setenv("LAYOVER_REFUND_APPROVAL_LIMIT_CENTS", str(LIMIT_CENTS))
 
     assert main(["--scenario", scenario]) == 0
 
@@ -149,10 +158,32 @@ def test_main_prints_the_whole_conversation_in_portuguese(scenario, monkeypatch,
     assert SCRIPT_ENDED not in output
 
 
+def test_main_with_decision_reject_shows_the_human_rejecting_and_the_agent_relaying_the_note(
+    monkeypatch, capsys
+):
+    monkeypatch.setenv("LAYOVER_REFUND_APPROVAL_LIMIT_CENTS", str(LIMIT_CENTS))
+
+    assert main(["--scenario", "delay-5h", "--decision", "reject"]) == 0
+
+    output = " ".join(capsys.readouterr().out.split())
+    assert "PAUSA" in output
+    assert "Atendente: REJEITOU" in output
+    assert "REFUND_REJECTED" in output
+    assert "não aprovou o reembolso" in output
+    assert "Reserva LAY001: CONFIRMED" in output
+    assert "REJECTED" in output.rsplit("=== FIM ===", 1)[1]
+
+
 def test_play_shows_the_pause_before_the_resume():
     buffer = io.StringIO()
 
-    play("delay-5h", decision="reject", now=NOW, emit=lambda line: buffer.write(line + "\n"))
+    play(
+        "delay-5h",
+        decision="reject",
+        now=NOW,
+        emit=lambda line: buffer.write(line + "\n"),
+        approval_limit_cents=LIMIT_CENTS,
+    )
 
     output = buffer.getvalue()
     assert output.index("PAUSA") < output.index("RETOMADA")

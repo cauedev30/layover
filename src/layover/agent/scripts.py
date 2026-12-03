@@ -114,8 +114,7 @@ SCENARIO_SCRIPTS: dict[str, list[Step]] = {
         ),
         _after_refund(
             executed=(
-                "O seu reembolso{amount} foi aprovado por um atendente e concluído, "
-                "conforme o Art. 21 da Resolução 400."
+                "O seu reembolso{amount} foi concluído, conforme o Art. 21 da Resolução 400."
             ),
             rejected=(
                 "Um atendente analisou o seu pedido e não aprovou o reembolso. "
