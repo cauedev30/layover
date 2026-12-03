@@ -28,7 +28,8 @@ select = ["E", "F", "I", "UP", "B"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = ["--import-mode=importlib"]
+# `live` tests spend money: they run only when asked for, with `uv run pytest -m live`.
+addopts = ["--import-mode=importlib", "-m", "not live"]
 markers = [
     "integration: needs the PostgreSQL started by `docker compose up -d db`",
     "live: needs API keys and calls real services; never runs in regular CI",
