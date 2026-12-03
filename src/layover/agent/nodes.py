@@ -11,7 +11,7 @@ import time
 from collections.abc import Callable
 from typing import Any
 
-from langchain_core.messages import AIMessage, SystemMessage, ToolMessage
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 from langchain_core.runnables import RunnableConfig
 from langgraph.graph import END
 from langgraph.types import interrupt
@@ -38,6 +38,14 @@ from layover.domain.policy import Denial, apply_refund, assess_refund
 from layover.domain.refunds import RefundStatus
 
 REQUEST_REFUND = "request_refund"
+
+# A model that keeps calling tools would loop (and cost) forever: one passenger message gets
+# this many model calls.
+MAX_MODEL_CALLS_PER_TURN = 10
+TURN_LIMIT_TEXT = (
+    "Peço desculpas, não consegui concluir o seu pedido. "
+    "Pode reescrever a sua mensagem com outras palavras?"
+)
 
 _SCHEMAS: dict[str, type[BaseModel]] = {
     schema.model_config["title"]: schema for schema in TOOL_SCHEMAS
@@ -81,6 +89,16 @@ def _real_booking(deps: Deps, thread_id: str, booking: Booking) -> Booking:
     return booking
 
 
+def _model_calls_this_turn(state: AgentState) -> int:
+    """How many `AIMessage`s came after the passenger's last message."""
+    count = 0
+    for message in reversed(state["messages"]):
+        if isinstance(message, HumanMessage):
+            break
+        count += isinstance(message, AIMessage)
+    return count
+
+
 def _last_tool_calls(state: AgentState) -> list[dict]:
     last = state["messages"][-1]
     return list(last.tool_calls) if isinstance(last, AIMessage) else []
@@ -114,6 +132,8 @@ def make_nodes(deps: Deps) -> dict[str, Node]:
     model = deps.model.bind_tools(TOOL_SCHEMAS)
 
     def agent(state: AgentState) -> dict[str, Any]:
+        if _model_calls_this_turn(state) >= MAX_MODEL_CALLS_PER_TURN:
+            return {"messages": [AIMessage(content=TURN_LIMIT_TEXT)]}
         system = SystemMessage(content=build_system_prompt(state["booking"]["code"]))
         started = time.perf_counter()
         reply = model.invoke([system, *state["messages"]])

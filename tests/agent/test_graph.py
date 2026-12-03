@@ -8,6 +8,7 @@ from langgraph.types import Command
 
 from layover.agent.deps import Deps
 from layover.agent.graph import build_graph, run_graph
+from layover.agent.nodes import MAX_MODEL_CALLS_PER_TURN, TURN_LIMIT_TEXT
 from layover.agent.prompts import build_system_prompt
 from layover.agent.scripted import ScriptedChatModel, call, say
 from layover.agent.tools import (
@@ -594,3 +595,22 @@ def test_a_crash_after_an_approved_refund_does_not_let_the_booking_be_rebooked()
     assert not any(text.startswith("REBOOKED") for text in _tool_texts(result))
     assert "not allowed" in _tool_texts(result)[-1]
     assert len(ledger.list(RefundStatus.EXECUTED)) == 1
+
+
+def test_a_model_that_never_stops_calling_tools_is_cut_off_and_the_next_message_works():
+    endless = call("get_booking", booking_code="LAY001")
+    script = [endless] * MAX_MODEL_CALLS_PER_TURN + [say("não usado"), say("Agora sim.")]
+    graph = build_graph(_deps(_model(LAY001=script)), InMemorySaver())
+
+    first = run_graph(graph, _start("delay-5h"), _config())
+
+    model_replies = [m for m in first["messages"] if isinstance(m, AIMessage) and m.tool_calls]
+    assert len(model_replies) == MAX_MODEL_CALLS_PER_TURN
+    assert first["messages"][-1].content == TURN_LIMIT_TEXT
+    assert not first["messages"][-1].tool_calls
+    assert "__interrupt__" not in first
+    assert graph.get_state(_config()).next == ()
+
+    second = run_graph(graph, {"messages": [HumanMessage(content="Oi de novo.")]}, _config())
+
+    assert second["messages"][-1].content == "Agora sim."
