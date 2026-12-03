@@ -5,6 +5,7 @@ The model proposes, the code checks: every handler reads the booking from the st
 the refund nodes of the graph treat it, because it needs the ledger and the human approval.
 """
 
+import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
@@ -171,9 +172,15 @@ def get_booking(state: AgentState, args: GetBookingArgs, deps: Deps) -> ToolOutc
 
 def _excerpt(chunk: RuleChunk) -> str:
     """The chunk's text, opened by `Art. N` (or the heading when it has no article)."""
-    label = f"Art. {chunk.article}" if chunk.article else chunk.heading
-    # "Art. 2." must not match the text of art. 21, hence the dot.
-    return chunk.text if chunk.text.startswith(f"{label}.") else f"{label}: {chunk.text}"
+    if chunk.article:
+        # "Art. 2" must not match the text of art. 21, hence the closing "º" or ".".
+        own_opening = re.match(rf"Art\. {re.escape(chunk.article)}[º.]", chunk.text)
+        return chunk.text if own_opening else f"Art. {chunk.article}: {chunk.text}"
+    return (
+        chunk.text
+        if chunk.text.startswith(f"{chunk.heading}.")
+        else f"{chunk.heading}: {chunk.text}"
+    )
 
 
 def search_rules(state: AgentState, args: SearchRulesArgs, deps: Deps) -> ToolOutcome:

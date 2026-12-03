@@ -65,6 +65,7 @@ ANAC page. Marked **to confirm** against the Diário Oficial da União. Res. 819
     Markdown table. The ANAC page banner ("publicado ... última modificação ...") was moved into the header.
   - `passenger-rights.md`: page titles and navigation, images, and the contact footer were dropped. Bullet lists were
     marked as Markdown lists. Section titles became `##` headings.
+- `resolucao-400.md` has **49** articles: 1 to 45, plus 25-A, 25-B, 27-A and 27-B (a test checks the count).
 - Amendment annotations such as "(Redação dada pela Resolução nº 813, de 23.09.2026)" are kept in the text, because they
   show which parts are recent.
 - The text was not checked character by character against a second copy. If an exact quote matters (for example in a

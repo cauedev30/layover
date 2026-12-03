@@ -300,3 +300,14 @@ def test_the_label_is_kept_when_the_text_only_starts_like_it():
     outcome = _run("search_rules", _state(), SearchRulesArgs(query="reembolso"), deps)
 
     assert outcome.content == "Art. 2: Art. 21. reembolso"
+
+
+def test_the_label_is_not_repeated_when_the_text_opens_with_an_ordinal():
+    chunk = RuleChunk(
+        source="test", article="1", heading="", text="Art. 1º Estabelecer as condições.", score=0.0
+    )
+    deps = replace(_deps(), retriever=StaticRetriever([chunk]))
+
+    outcome = _run("search_rules", _state(), SearchRulesArgs(query="condições"), deps)
+
+    assert outcome.content == "Art. 1º Estabelecer as condições."
