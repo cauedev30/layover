@@ -29,3 +29,8 @@ def test_text_without_an_article_gives_an_empty_list():
 
 def test_a_word_that_only_ends_in_art_is_not_an_article():
     assert extract_articles("Part. 5 do plano") == []
+
+
+def test_a_plural_opening_gives_the_first_number_only():
+    assert extract_articles("arts. 11 e 20") == ["11"]
+    assert extract_articles("Artigos 21 e 28") == ["21"]

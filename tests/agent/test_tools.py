@@ -1,5 +1,5 @@
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from langchain_core.utils.function_calling import convert_to_openai_tool
@@ -109,7 +109,8 @@ def test_codes_are_compared_upper_cased_and_without_spaces():
 def test_search_rules_starts_each_excerpt_with_the_article():
     outcome = _run("search_rules", _state(), SearchRulesArgs(query="prazo do reembolso"))
 
-    assert outcome.content.startswith("Art. 29")
+    assert outcome.content.startswith("Art. 29. O prazo")
+    assert "Art. 29: Art. 29" not in outcome.content
     assert outcome.update == {}
 
 
@@ -220,7 +221,14 @@ def test_a_valid_rebook_moves_the_booking_to_the_offered_flight():
     state, saved = _listed_state()
     offered = next(flight for flight in saved if flight["number"] == "VOO7002")
 
-    outcome = _run("rebook", state, RebookArgs(booking_code="LAY002", flight_number=" voo7002 "))
+    later = NOW + timedelta(minutes=10)  # the flight is still ahead, but a new list would differ
+
+    outcome = _run(
+        "rebook",
+        state,
+        RebookArgs(booking_code="LAY002", flight_number=" voo7002 "),
+        _deps(later),
+    )
 
     assert outcome.content.startswith("REBOOKED")
     assert "VOO7002" in outcome.content
@@ -263,3 +271,14 @@ def test_every_argument_has_a_description(schema):
     properties = convert_to_openai_tool(schema)["function"]["parameters"]["properties"]
 
     assert all(prop.get("description") for prop in properties.values())
+
+
+def test_the_label_is_kept_when_the_text_only_starts_like_it():
+    chunk = RuleChunk(
+        source="test", article="2", heading="Art. 2", text="Art. 21. reembolso", score=0.0
+    )
+    deps = replace(_deps(), retriever=StaticRetriever([chunk]))
+
+    outcome = _run("search_rules", _state(), SearchRulesArgs(query="reembolso"), deps)
+
+    assert outcome.content == "Art. 2: Art. 21. reembolso"

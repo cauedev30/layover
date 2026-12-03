@@ -149,8 +149,7 @@ def _rebooking_denial(booking: Booking, now: datetime) -> ToolOutcome | None:
     assessment = assess_rebooking(booking, now)
     if assessment.eligible:
         return None
-    assert assessment.denial is not None
-    reason = DENIAL_TEXT[assessment.denial]
+    reason = DENIAL_TEXT.get(assessment.denial, "the booking is not eligible")
     return ToolOutcome(f"Rebooking is not allowed: {reason} ({assessment.article}).")
 
 
@@ -169,18 +168,15 @@ def get_booking(state: AgentState, args: GetBookingArgs, deps: Deps) -> ToolOutc
 def _excerpt(chunk: RuleChunk) -> str:
     """The chunk's text, opened by `Art. N` (or the heading when it has no article)."""
     label = f"Art. {chunk.article}" if chunk.article else chunk.heading
-    return chunk.text if chunk.text.startswith(label) else f"{label}: {chunk.text}"
+    # "Art. 2." must not match the text of art. 21, hence the dot.
+    return chunk.text if chunk.text.startswith(f"{label}.") else f"{label}: {chunk.text}"
 
 
 def search_rules(state: AgentState, args: SearchRulesArgs, deps: Deps) -> ToolOutcome:
     chunks = deps.retriever.search(args.query)
     if not chunks:
         return ToolOutcome("No rule passages found for this query.")
-    excerpts = [
-        f"{f'Art. {chunk.article}' if chunk.article else chunk.heading}: {chunk.text}"
-        for chunk in chunks
-    ]
-    return ToolOutcome("\n\n".join(excerpts))
+    return ToolOutcome("\n\n".join(_excerpt(chunk) for chunk in chunks))
 
 
 def list_rebooking_options(
