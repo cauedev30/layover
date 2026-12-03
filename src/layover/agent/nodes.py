@@ -149,8 +149,9 @@ def make_nodes(deps: Deps) -> dict[str, Node]:
         thread_id = config["configurable"]["thread_id"]
         # One conversation refunds a booking at most once, whatever the state says: the state may
         # have missed the payment (a crash before the checkpoint), the ledger has not.
+        # Only while the state still says CONFIRMED; a REFUNDED booking is denied by the policy.
         paid = deps.ledger.executed_for(thread_id, booking.code)
-        if paid is not None:
+        if paid is not None and booking.status == BookingStatus.CONFIRMED:
             return answer(
                 f"{REFUND_EXECUTED}: {format_brl(paid.amount_cents)} was already refunded "
                 f"for booking {booking.code}.",

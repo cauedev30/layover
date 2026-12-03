@@ -489,3 +489,54 @@ def test_the_checkpoint_before_a_payment_is_saved_before_the_money_moves():
 
     assert ledger.saved_before_paying == [True]
     assert result["booking"]["status"] == BookingStatus.REFUNDED
+
+
+def _ask_again_after_a_refund_script(booking_code: str, basis: str) -> list:
+    """A completed refund, then the passenger writes again and the model asks for it once more."""
+    refund = call(
+        "request_refund",
+        booking_code=booking_code,
+        basis=basis,
+        justification="O passageiro pede o reembolso.",
+    )
+    return [
+        call("get_booking", booking_code=booking_code),
+        refund,
+        say("Reembolso feito."),
+        refund,
+        lambda tool_text: say(f"Não posso reembolsar de novo: {tool_text}"),
+    ]
+
+
+def _write_again() -> dict:
+    return {"messages": [HumanMessage(content="Pode reembolsar mais uma vez?")]}
+
+
+def test_asking_again_after_an_automatic_refund_is_denied_without_an_error():
+    ledger = InMemoryRefundLedger()
+    script = _ask_again_after_a_refund_script("LAY003", "WITHDRAWAL")
+    graph = build_graph(_deps(_model(LAY003=script), ledger), InMemorySaver())
+    run_graph(graph, _start("withdrawal-24h"), _config())
+
+    result = run_graph(graph, _write_again(), _config())
+
+    assert len(ledger.list()) == 1
+    assert len(ledger.list(RefundStatus.EXECUTED)) == 1
+    assert result["booking"]["status"] == BookingStatus.REFUNDED
+    assert result["pending_refund"] is None
+    assert _tool_texts(result)[-1].startswith(f"{REFUND_DENIED}: the booking was already refunded")
+
+
+def test_asking_again_after_an_approved_refund_is_denied_without_an_error():
+    ledger = InMemoryRefundLedger()
+    script = _ask_again_after_a_refund_script("LAY001", "DELAY")
+    graph = build_graph(_deps(_model(LAY001=script), ledger), InMemorySaver())
+    request = _pause_on_delay_5h(graph, ledger)
+    _decide_and_resume(graph, ledger, request, APPROVE)
+
+    result = run_graph(graph, _write_again(), _config())
+
+    assert len(ledger.list()) == 1
+    assert len(ledger.list(RefundStatus.EXECUTED)) == 1
+    assert result["booking"]["status"] == BookingStatus.REFUNDED
+    assert _tool_texts(result)[-1].startswith(f"{REFUND_DENIED}: the booking was already refunded")
