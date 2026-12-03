@@ -1,1 +1,1 @@
-"""The LangGraph agent: state, dependencies and (in later tasks) the nodes and the graph."""
+"""The LangGraph agent: state, dependencies, tools, prompts, nodes and the graph."""

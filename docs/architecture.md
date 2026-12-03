@@ -52,7 +52,25 @@ START ─► agent ─┬─► tools ──────────────
 ```
 
 There are five nodes. `check_refund` verifies the entitlement, computes the amount and records the
-request; `human_approval` only pauses; `execute_refund` is the only node with a side effect.
+request in the refund ledger; `human_approval` only pauses; `execute_refund` is the only node that
+refunds.
+
+### The resume trap
+
+When a graph resumes after `interrupt()`, LangGraph does not continue from the line that paused: it runs
+the pausing node again **from its first line**. Anything the node did before `interrupt()` happens twice.
+That is why `human_approval` does nothing but call `interrupt()` and read the answer: no ledger, no clock.
+
+The refund itself has the mirror problem. If the process dies after the money moved and before the
+checkpoint was saved, resuming runs `execute_refund` again. The ledger makes `execute` a one-shot gate
+(true only on the call that moves the request to `EXECUTED`), and the node reads a `False` from an
+already-`EXECUTED` request as a replay: the money moved once, and the booking still ends `REFUNDED`.
+A `False` from a request nobody approved is a failure, so the resume value alone never releases money:
+whoever decides writes the decision to the ledger before resuming.
+
+The double-resume test proves it: it runs the graph to the end, goes back to the checkpoint whose next
+node is `execute_refund`, runs it again, and checks that the ledger holds one execution and the booking
+is `REFUNDED`.
 
 ## Three layers of decision
 

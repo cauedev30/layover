@@ -1,0 +1,219 @@
+"""The five nodes of the graph, and the functions that route between them.
+
+The model proposes (`agent`), the code verifies (`check_refund`), a human approves
+(`human_approval`). Only `check_refund` records a request and only `execute_refund` refunds.
+
+`human_approval` does nothing but pause: when the graph resumes, LangGraph runs the pausing node
+again from its first line, so any side effect before `interrupt()` would happen twice.
+"""
+
+import time
+from collections.abc import Callable
+from typing import Any
+
+from langchain_core.messages import AIMessage, SystemMessage, ToolMessage
+from langchain_core.runnables import RunnableConfig
+from langgraph.graph import END
+from langgraph.types import interrupt
+from pydantic import BaseModel, ValidationError
+
+from layover.agent.deps import Deps
+from layover.agent.prompts import build_system_prompt
+from layover.agent.state import AgentState
+from layover.agent.tools import (
+    DENIAL_TEXT,
+    HANDLERS,
+    REFUND_DENIED,
+    REFUND_EXECUTED,
+    REFUND_FAILED,
+    REFUND_REJECTED,
+    TOOL_SCHEMAS,
+    RequestRefundArgs,
+    booking_for,
+    format_brl,
+    not_found,
+)
+from layover.domain.models import Booking, BookingStatus
+from layover.domain.policy import Denial, apply_refund, assess_refund
+from layover.domain.refunds import RefundStatus
+
+REQUEST_REFUND = "request_refund"
+
+_SCHEMAS: dict[str, type[BaseModel]] = {
+    schema.model_config["title"]: schema for schema in TOOL_SCHEMAS
+}
+
+Node = Callable[..., dict[str, Any]]
+
+
+def _tool_message(content: str, call: dict) -> ToolMessage:
+    return ToolMessage(content=content, tool_call_id=call["id"], name=call["name"])
+
+
+def _parse_args(call: dict) -> BaseModel | str:
+    """The call's arguments as its schema class, or the error text to give back to the model."""
+    schema = _SCHEMAS.get(call["name"])
+    if schema is None:
+        return f"Unknown tool: {call['name']}. Available tools: {', '.join(sorted(_SCHEMAS))}."
+    try:
+        return schema.model_validate(call["args"])
+    except ValidationError as error:
+        problems = "; ".join(
+            f"{'.'.join(str(part) for part in item['loc'])}: {item['msg']}"
+            for item in error.errors()
+        )
+        return f"Invalid arguments for {call['name']}: {problems}."
+
+
+def _last_tool_calls(state: AgentState) -> list[dict]:
+    last = state["messages"][-1]
+    return list(last.tool_calls) if isinstance(last, AIMessage) else []
+
+
+def route_after_agent(state: AgentState) -> str:
+    """No tool call ends the turn; a lone `request_refund` is checked; the rest go to `tools`."""
+    calls = _last_tool_calls(state)
+    if not calls:
+        return END
+    if len(calls) == 1 and calls[0]["name"] == REQUEST_REFUND:
+        return "check_refund"
+    return "tools"
+
+
+def route_after_check(state: AgentState) -> str:
+    """Denied (nothing pending) goes back to the model; above the limit waits for a human."""
+    pending = state.get("pending_refund")
+    if pending is None:
+        return "agent"
+    return "human_approval" if pending["requires_approval"] else "execute_refund"
+
+
+def route_after_approval(state: AgentState) -> str:
+    """Approved keeps the pending refund and goes on to execute it; rejected cleared it."""
+    return "execute_refund" if state.get("pending_refund") is not None else "agent"
+
+
+def make_nodes(deps: Deps) -> dict[str, Node]:
+    """The graph's nodes, by name, closed over the dependencies."""
+    model = deps.model.bind_tools(TOOL_SCHEMAS)
+
+    def agent(state: AgentState) -> dict[str, Any]:
+        system = SystemMessage(content=build_system_prompt(state["booking"]["code"]))
+        started = time.perf_counter()
+        reply = model.invoke([system, *state["messages"]])
+        elapsed_ms = round((time.perf_counter() - started) * 1000)
+        metadata = reply.usage_metadata or {}
+        usage = {
+            "input_tokens": metadata.get("input_tokens", 0),
+            "output_tokens": metadata.get("output_tokens", 0),
+            "model_ms": elapsed_ms,
+        }
+        return {"messages": [reply], "usage": usage}
+
+    def tools(state: AgentState) -> dict[str, Any]:
+        calls = _last_tool_calls(state)
+        updates: dict[str, Any] = {}
+        messages: list[ToolMessage] = []
+        for call in calls:
+            if call["name"] == REQUEST_REFUND:
+                text = "request_refund must be called alone, without other tools in the same turn."
+                messages.append(_tool_message(f"{text} Call it again by itself.", call))
+                continue
+            args = _parse_args(call)
+            if isinstance(args, str):
+                messages.append(_tool_message(args, call))
+                continue
+            # Each handler sees what the previous one changed.
+            outcome = HANDLERS[call["name"]]({**state, **updates}, args, deps)
+            updates.update(outcome.update)
+            messages.append(_tool_message(outcome.content, call))
+        return {**updates, "messages": messages}
+
+    def check_refund(state: AgentState, config: RunnableConfig) -> dict[str, Any]:
+        call = _last_tool_calls(state)[0]
+
+        def answer(content: str) -> dict[str, Any]:
+            return {"messages": [_tool_message(content, call)], "pending_refund": None}
+
+        args = _parse_args(call)
+        if isinstance(args, str):
+            return answer(args)
+        assert isinstance(args, RequestRefundArgs)
+        booking = booking_for(state, args.booking_code)
+        if booking is None:
+            return answer(not_found(args.booking_code).content)
+        now = deps.clock()
+        assessment = assess_refund(booking, args.basis, now, deps.approval_limit_cents)
+        if not assessment.eligible:
+            reason = DENIAL_TEXT.get(assessment.denial, "the booking is not eligible")
+            text = f"{REFUND_DENIED}: {reason} ({assessment.article})."
+            if assessment.denial == Denial.BASIS_MISMATCH:
+                text += (
+                    " Check the booking with get_booking and retry request_refund "
+                    "with the basis that matches it."
+                )
+            return answer(text)
+        request = deps.ledger.open(
+            config["configurable"]["thread_id"],
+            call["id"],
+            booking,
+            assessment,
+            args.justification,
+            now,
+        )
+        return {
+            "pending_refund": {
+                "request_id": request.id,
+                "tool_call_id": call["id"],
+                "amount_cents": request.amount_cents,
+                "requires_approval": assessment.requires_approval,
+            }
+        }
+
+    def human_approval(state: AgentState) -> dict[str, Any]:
+        pending = state["pending_refund"]
+        answer = interrupt({"request_id": pending["request_id"]})
+        if answer["approved"]:
+            return {}
+        note = answer.get("note") or "no reason given"
+        message = ToolMessage(
+            content=f"{REFUND_REJECTED}: {note}",
+            tool_call_id=pending["tool_call_id"],
+            name=REQUEST_REFUND,
+        )
+        return {"messages": [message], "pending_refund": None}
+
+    def execute_refund(state: AgentState) -> dict[str, Any]:
+        pending = state["pending_refund"]
+
+        def answer(content: str, **extra: Any) -> dict[str, Any]:
+            message = ToolMessage(
+                content=content, tool_call_id=pending["tool_call_id"], name=REQUEST_REFUND
+            )
+            return {"messages": [message], "pending_refund": None, **extra}
+
+        booking = Booking.model_validate(state["booking"])
+        if booking.status != BookingStatus.CONFIRMED:
+            return answer(
+                f"{REFUND_FAILED}: the booking is {booking.status}, so it cannot be refunded."
+            )
+        request_id = pending["request_id"]
+        now = deps.clock()
+        moved = deps.ledger.execute(request_id, now)
+        # False with EXECUTED is a replay: the money moved once, on an earlier run of this node.
+        if not moved and deps.ledger.get(request_id).status != RefundStatus.EXECUTED:
+            return answer(f"{REFUND_FAILED}: the refund was not approved, so nothing was paid.")
+        refunded = apply_refund(booking)
+        amount = format_brl(pending["amount_cents"])
+        return answer(
+            f"{REFUND_EXECUTED}: {amount} refunded for booking {booking.code}.",
+            booking=refunded.model_dump(mode="json"),
+        )
+
+    return {
+        "agent": agent,
+        "tools": tools,
+        "check_refund": check_refund,
+        "human_approval": human_approval,
+        "execute_refund": execute_refund,
+    }
