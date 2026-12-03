@@ -47,7 +47,7 @@ _SPECS: tuple[_Spec, ...] = (
             ],
         ),
         passenger_name="Helena Duarte",
-        flight_number="LAY 1001",
+        flight_number="VOO1001",
         origin="GRU",
         destination="REC",
         flight_status=FlightStatus.DELAYED,
@@ -68,7 +68,7 @@ _SPECS: tuple[_Spec, ...] = (
             ],
         ),
         passenger_name="Rafael Nogueira",
-        flight_number="LAY 1002",
+        flight_number="VOO1002",
         origin="CNF",
         destination="POA",
         flight_status=FlightStatus.CANCELLED,
@@ -90,7 +90,7 @@ _SPECS: tuple[_Spec, ...] = (
             ],
         ),
         passenger_name="Beatriz Carvalho",
-        flight_number="LAY 1003",
+        flight_number="VOO1003",
         origin="SSA",
         destination="BSB",
         flight_status=FlightStatus.ON_TIME,
@@ -111,7 +111,7 @@ _SPECS: tuple[_Spec, ...] = (
             ],
         ),
         passenger_name="Thiago Menezes",
-        flight_number="LAY 1004",
+        flight_number="VOO1004",
         origin="BSB",
         destination="GRU",
         flight_status=FlightStatus.DELAYED,
@@ -125,11 +125,11 @@ _SPECS: tuple[_Spec, ...] = (
 _SPECS_BY_ID = {spec.scenario.id: spec for spec in _SPECS}
 
 _FREE_FLIGHT_PASSENGER = "Camila Ferreira"
-_FREE_FLIGHT_NUMBER = "LAY 9999"
+_FREE_FLIGHT_NUMBER = "VOO9999"
 _FREE_FLIGHT_ROUTE = ("GRU", "SSA")
 _FREE_FLIGHT_CODE = "LAY999"
 
-_ALTERNATIVE_NUMBERS = ("LAY 7001", "LAY 7002", "LAY 7003")
+_ALTERNATIVE_NUMBERS = ("VOO7001", "VOO7002", "VOO7003")
 _ALTERNATIVE_OFFSETS = (timedelta(hours=2), timedelta(hours=5), timedelta(days=1))
 
 

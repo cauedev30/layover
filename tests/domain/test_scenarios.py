@@ -1,3 +1,4 @@
+import re
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -99,7 +100,7 @@ def test_scenarios_use_distinct_routes_and_flight_numbers():
 
     assert len({f.number for f in flights}) == 4
     assert len({(f.origin, f.destination) for f in flights}) == 4
-    assert all(f.number.startswith("LAY ") for f in flights)
+    assert all(re.fullmatch(r"VOO\d{4}", f.number) for f in flights)
 
 
 def test_unknown_scenario_raises_key_error():
