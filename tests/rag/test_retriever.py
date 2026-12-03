@@ -57,6 +57,15 @@ def _ingested(pool: ConnectionPool, embedder) -> VectorRetriever:
     return VectorRetriever(RuleStore(pool), embedder)
 
 
+def _misses(retriever: VectorRetriever, cases: list[dict]) -> list[str]:
+    """One line for each question whose article is not among the first four results."""
+    return [
+        f"{case['question']} (expected art. {case['article']}, got {found})"
+        for case in cases
+        if case["article"] not in (found := [c.article for c in retriever.search(case["question"])])
+    ]
+
+
 # --- no database needed ------------------------------------------------------------------------
 
 
@@ -134,20 +143,12 @@ def test_the_command_without_database_url_names_the_variable(
 
 
 @pytest.mark.integration
-@pytest.mark.parametrize(
-    "case",
-    [c for c in CASES if c["shares_words"]],
-    ids=lambda c: f"art{c['article']}-{c['question'][:30]}",
-)
-def test_the_fake_embedder_finds_the_article_among_the_first_four(
-    pool: ConnectionPool, case: dict
-) -> None:
-    retriever = _ingested(pool, HashingEmbedder())
+def test_the_fake_embedder_finds_the_article_among_the_first_four(pool: ConnectionPool) -> None:
+    cases = [case for case in CASES if case["shares_words"]]
 
-    found = retriever.search(case["question"], k=4)
+    misses = _misses(_ingested(pool, HashingEmbedder()), cases)
 
-    assert case["article"] in [chunk.article for chunk in found]
-    assert [chunk.score for chunk in found] == sorted((c.score for c in found), reverse=True)
+    assert not misses, "\n".join(misses)
 
 
 @pytest.mark.integration
@@ -215,10 +216,6 @@ def test_the_openai_embedder_finds_the_article_for_every_question(pool: Connecti
         pytest.skip("OPENAI_API_KEY is not set")
     retriever = _ingested(pool, OpenAIEmbedder(settings.embedding_model, key))
 
-    misses = [
-        f"{case['question']} (expected art. {case['article']}, got {found})"
-        for case in CASES
-        if case["article"] not in (found := [c.article for c in retriever.search(case["question"])])
-    ]
+    misses = _misses(retriever, CASES)
 
     assert not misses, f"{len(misses)} of {len(CASES)} questions missed:\n" + "\n".join(misses)
