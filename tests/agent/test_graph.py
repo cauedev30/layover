@@ -1,3 +1,4 @@
+import time
 from datetime import UTC, datetime
 
 import pytest
@@ -6,7 +7,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.types import Command
 
 from layover.agent.deps import Deps
-from layover.agent.graph import build_graph
+from layover.agent.graph import build_graph, run_graph
 from layover.agent.prompts import build_system_prompt
 from layover.agent.scripted import ScriptedChatModel, call, say
 from layover.agent.tools import (
@@ -37,6 +38,45 @@ class SpyLedger(InMemoryRefundLedger):
         result = super().execute(request_id, now)
         self.execute_results.append(result)
         return result
+
+
+class PayThenCrashLedger(SpyLedger):
+    """Pays, then dies before anything is saved: a process killed right after `execute`."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.crash_next = True
+
+    def execute(self, request_id: str, now: datetime) -> bool:
+        result = super().execute(request_id, now)
+        if result and self.crash_next:
+            self.crash_next = False
+            raise RuntimeError("process died after paying")
+        return result
+
+
+class SlowSaver(InMemorySaver):
+    """A checkpointer whose saves take a while, so a graph that does not wait for them shows it."""
+
+    def put(self, *args, **kwargs):
+        time.sleep(0.1)
+        return super().put(*args, **kwargs)
+
+
+class WatchingLedger(InMemoryRefundLedger):
+    """Records whether the checkpoint holding `pending_refund` was saved when money moved."""
+
+    def __init__(self, saver: InMemorySaver, config: dict) -> None:
+        super().__init__()
+        self._saver = saver
+        self._config = config
+        self.saved_before_paying: list[bool] = []
+
+    def execute(self, request_id: str, now: datetime) -> bool:
+        latest = self._saver.get_tuple(self._config)
+        values = latest.checkpoint["channel_values"] if latest else {}
+        self.saved_before_paying.append(values.get("pending_refund") is not None)
+        return super().execute(request_id, now)
 
 
 def _refund_script(booking_code: str, basis: str) -> list:
@@ -103,13 +143,13 @@ def _only_request(ledger: InMemoryRefundLedger, status: RefundStatus):
 
 
 def _pause_on_delay_5h(graph, ledger: InMemoryRefundLedger, thread_id: str = "thread-1"):
-    graph.invoke(_start("delay-5h"), _config(thread_id))
+    run_graph(graph, _start("delay-5h"), _config(thread_id))
     return _only_request(ledger, RefundStatus.PENDING)
 
 
 def _decide_and_resume(graph, ledger, request, answer: dict, thread_id: str = "thread-1"):
     ledger.decide(request.id, answer["approved"], answer["note"] or "", NOW)
-    return graph.invoke(Command(resume=answer), _config(thread_id))
+    return run_graph(graph, Command(resume=answer), _config(thread_id))
 
 
 def test_the_tool_loop_ends_with_an_answer_that_cites_the_article():
@@ -122,7 +162,7 @@ def test_the_tool_loop_ends_with_an_answer_that_cites_the_article():
     )
     graph = build_graph(_deps(model), InMemorySaver())
 
-    result = graph.invoke(_start("delay-5h"), _config())
+    result = run_graph(graph, _start("delay-5h"), _config())
 
     texts = _tool_texts(result)
     assert texts[0].startswith("Booking LAY001")
@@ -138,7 +178,7 @@ def test_a_refund_above_the_limit_pauses_with_one_pending_request():
         _deps(_model(LAY001=_refund_script("LAY001", "DELAY")), ledger), InMemorySaver()
     )
 
-    result = graph.invoke(_start("delay-5h"), _config())
+    result = run_graph(graph, _start("delay-5h"), _config())
 
     request = _only_request(ledger, RefundStatus.PENDING)
     assert request.amount_cents == 124_000
@@ -189,7 +229,7 @@ def test_a_refund_up_to_the_limit_does_not_pause_and_is_executed():
         _deps(_model(LAY003=_refund_script("LAY003", "WITHDRAWAL")), ledger), InMemorySaver()
     )
 
-    result = graph.invoke(_start("withdrawal-24h"), _config())
+    result = run_graph(graph, _start("withdrawal-24h"), _config())
 
     assert "__interrupt__" not in result
     request = _only_request(ledger, RefundStatus.EXECUTED)
@@ -204,7 +244,7 @@ def test_a_denied_refund_opens_no_request_and_the_agent_refuses_citing_the_artic
         _deps(_model(LAY004=_refund_script("LAY004", "DELAY")), ledger), InMemorySaver()
     )
 
-    result = graph.invoke(_start("delay-40min"), _config())
+    result = run_graph(graph, _start("delay-40min"), _config())
 
     assert ledger.list() == []
     assert "__interrupt__" not in result
@@ -220,7 +260,7 @@ def test_a_basis_mismatch_tells_the_model_to_check_the_booking_and_retry():
         _deps(_model(LAY002=_refund_script("LAY002", "DELAY")), ledger), InMemorySaver()
     )
 
-    result = graph.invoke(_start("cancelled"), _config())
+    result = run_graph(graph, _start("cancelled"), _config())
 
     assert ledger.list() == []
     assert _tool_texts(result)[-1].startswith(REFUND_DENIED)
@@ -245,7 +285,7 @@ def test_a_second_run_of_execute_refund_pays_once_and_the_booking_still_ends_ref
         if snapshot.next == ("execute_refund",)
     )
     assert before_execute.values["booking"]["status"] == BookingStatus.CONFIRMED
-    replayed = graph.invoke(None, before_execute.config)
+    replayed = run_graph(graph, None, before_execute.config)
 
     assert ledger.execute_results == [True, False]
     assert len(ledger.list(RefundStatus.EXECUTED)) == 1
@@ -286,7 +326,7 @@ def test_request_refund_next_to_another_tool_gets_an_error_and_the_other_runs():
     model = _model(LAY001=[both, say("Vou pedir o reembolso separadamente.")])
     graph = build_graph(_deps(model, ledger), InMemorySaver())
 
-    result = graph.invoke(_start("delay-5h"), _config())
+    result = run_graph(graph, _start("delay-5h"), _config())
 
     first, second = [m for m in result["messages"] if isinstance(m, ToolMessage)]
     assert first.tool_call_id == "call_0_0"
@@ -305,7 +345,7 @@ def test_approving_while_the_ledger_is_still_pending_executes_nothing():
     request = _pause_on_delay_5h(graph, ledger)
 
     # The resume value alone never releases money: nobody wrote the decision in the ledger.
-    result = graph.invoke(Command(resume=APPROVE), _config())
+    result = run_graph(graph, Command(resume=APPROVE), _config())
 
     assert ledger.get(request.id).status == RefundStatus.PENDING
     assert ledger.list(RefundStatus.EXECUTED) == []
@@ -339,8 +379,8 @@ def test_two_conversations_of_the_same_scenario_open_two_separate_requests():
         _deps(_model(LAY001=_refund_script("LAY001", "DELAY")), ledger), InMemorySaver()
     )
 
-    graph.invoke(_start("delay-5h"), _config("thread-a"))
-    graph.invoke(_start("delay-5h"), _config("thread-b"))
+    run_graph(graph, _start("delay-5h"), _config("thread-a"))
+    run_graph(graph, _start("delay-5h"), _config("thread-b"))
 
     pending = ledger.list(RefundStatus.PENDING)
     assert len(pending) == 2
@@ -361,7 +401,7 @@ def test_an_unknown_tool_or_invalid_arguments_become_an_error_result(bad_call, e
     model = _model(LAY001=[bad_call, say("Desculpe, vou tentar de novo.")])
     graph = build_graph(_deps(model), InMemorySaver())
 
-    result = graph.invoke(_start("delay-5h"), _config())
+    result = run_graph(graph, _start("delay-5h"), _config())
 
     assert expected in _tool_texts(result)[0]
     assert result["messages"][-1].content == "Desculpe, vou tentar de novo."
@@ -373,7 +413,7 @@ def test_an_invalid_basis_becomes_an_error_result_and_opens_no_request():
         _deps(_model(LAY001=_refund_script("LAY001", "BOGUS")), ledger), InMemorySaver()
     )
 
-    result = graph.invoke(_start("delay-5h"), _config())
+    result = run_graph(graph, _start("delay-5h"), _config())
 
     assert ledger.list() == []
     assert "basis" in _tool_texts(result)[-1]
@@ -389,3 +429,63 @@ def test_the_system_prompt_names_the_booking_and_the_ground_rules():
     assert "Resolução 400" in prompt
     assert "search_rules" in prompt
     assert "confirme" in prompt.lower()
+
+
+def _refund_twice_script(booking_code: str, basis: str) -> list:
+    """The model asks for the refund, and asks again (new call id) after the passenger writes."""
+    refund = call(
+        "request_refund",
+        booking_code=booking_code,
+        basis=basis,
+        justification="O passageiro pede o reembolso.",
+    )
+    return [call("get_booking", booking_code=booking_code), refund, refund, say("Tudo certo.")]
+
+
+def test_a_crash_after_paying_does_not_let_a_new_message_refund_the_booking_again():
+    ledger = PayThenCrashLedger()
+    script = _refund_twice_script("LAY003", "WITHDRAWAL")
+    graph = build_graph(_deps(_model(LAY003=script), ledger), InMemorySaver())
+    with pytest.raises(RuntimeError, match="died after paying"):
+        run_graph(graph, _start("withdrawal-24h"), _config())
+    assert ledger.execute_results == [True]
+
+    # No resume: the passenger writes again and the model asks for the refund again.
+    result = run_graph(graph, {"messages": [HumanMessage(content="E o meu reembolso?")]}, _config())
+
+    assert len(ledger.list()) == 1
+    assert len(ledger.list(RefundStatus.EXECUTED)) == 1
+    assert ledger.execute_results == [True]
+    assert result["booking"]["status"] == BookingStatus.REFUNDED
+    assert result["pending_refund"] is None
+    assert _tool_texts(result)[-1].startswith(f"{REFUND_EXECUTED}: R$ 380,00")
+    assert "already" in _tool_texts(result)[-1]
+
+
+def test_a_crash_after_an_approval_does_not_open_a_second_pending_request():
+    ledger = PayThenCrashLedger()
+    script = _refund_twice_script("LAY001", "DELAY")
+    graph = build_graph(_deps(_model(LAY001=script), ledger), InMemorySaver())
+    request = _pause_on_delay_5h(graph, ledger)
+    ledger.decide(request.id, True, APPROVE["note"], NOW)
+    with pytest.raises(RuntimeError, match="died after paying"):
+        run_graph(graph, Command(resume=APPROVE), _config())
+
+    result = run_graph(graph, {"messages": [HumanMessage(content="E o meu reembolso?")]}, _config())
+
+    assert ledger.list(RefundStatus.PENDING) == []
+    assert len(ledger.list()) == 1
+    assert len(ledger.list(RefundStatus.EXECUTED)) == 1
+    assert result["booking"]["status"] == BookingStatus.REFUNDED
+    assert "already" in _tool_texts(result)[-1]
+
+
+def test_the_checkpoint_before_a_payment_is_saved_before_the_money_moves():
+    saver = SlowSaver()
+    ledger = WatchingLedger(saver, _config())
+    graph = build_graph(_deps(_model(LAY003=_refund_script("LAY003", "WITHDRAWAL")), ledger), saver)
+
+    result = run_graph(graph, _start("withdrawal-24h"), _config())
+
+    assert ledger.saved_before_paying == [True]
+    assert result["booking"]["status"] == BookingStatus.REFUNDED

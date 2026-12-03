@@ -84,9 +84,15 @@ class RefundLedger(Protocol):
     def execute(self, request_id: str, now: datetime) -> bool:
         """Mark an `APPROVED` or `AUTO_APPROVED` request `EXECUTED`.
 
-        True only on the call that makes the move; False when it is already executed or was
-        never approved. Raises `KeyError` for an unknown id.
+        True only on the call that makes the move; False when it is already executed, was never
+        approved, or another request of the same `(thread_id, booking_code)` is already
+        `EXECUTED` (a conversation refunds a booking at most once). Raises `KeyError` for an
+        unknown id.
         """
+        ...
+
+    def executed_for(self, thread_id: str, booking_code: str) -> RefundRequest | None:
+        """The `EXECUTED` request of this conversation for this booking, or None."""
         ...
 
     def list(self, status: RefundStatus | None = None) -> list[RefundRequest]:
@@ -156,10 +162,24 @@ class InMemoryRefundLedger:
         request = self._by_id[request_id]
         if request.status not in (RefundStatus.APPROVED, RefundStatus.AUTO_APPROVED):
             return False
+        if self.executed_for(request.thread_id, request.booking_code) is not None:
+            return False
         self._by_id[request_id] = request.model_copy(
             update={"status": RefundStatus.EXECUTED, "executed_at": now}
         )
         return True
+
+    def executed_for(self, thread_id: str, booking_code: str) -> RefundRequest | None:
+        return next(
+            (
+                request
+                for request in self._by_id.values()
+                if request.thread_id == thread_id
+                and request.booking_code == booking_code
+                and request.status == RefundStatus.EXECUTED
+            ),
+            None,
+        )
 
     def list(self, status: RefundStatus | None = None) -> list[RefundRequest]:
         # Reversed first, so requests created at the same instant also come newest first.

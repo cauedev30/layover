@@ -68,7 +68,19 @@ already-`EXECUTED` request as a replay: the money moved once, and the booking st
 A `False` from a request nobody approved is a failure, so the resume value alone never releases money:
 whoever decides writes the decision to the ledger before resuming.
 
-The double-resume test proves it: it runs the graph to the end, goes back to the checkpoint whose next
+One more rule closes a gap the replay cannot reach: **a conversation refunds a booking at most once**
+(scope: `thread_id` plus booking code, because bookings are copies per conversation). If the process
+dies right after the payment and the passenger writes again instead of the run being resumed, LangGraph
+drops the pending `execute_refund`, the state still says `CONFIRMED` and the model asks again with a
+new call id. So `ledger.execute` refuses a second request of the same pair, and `check_refund` asks
+`ledger.executed_for` first and answers "already refunded" without opening a request.
+
+By default LangGraph saves a checkpoint in the background while the next node already runs, so a crash
+could also lose the checkpoint that precedes the payment. `run_graph` invokes the graph with
+`durability="sync"`, which saves each checkpoint before the next node starts; the demo, the service
+and the evals call the graph only through it.
+
+The double-resume test proves the replay: it runs the graph to the end, goes back to the checkpoint whose next
 node is `execute_refund`, runs it again, and checks that the ledger holds one execution and the booking
 is `REFUNDED`.
 

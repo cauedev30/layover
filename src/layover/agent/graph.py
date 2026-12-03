@@ -1,5 +1,8 @@
 """The graph that wires the nodes: the loop of the model and its tools, and the refund path."""
 
+from typing import Any
+
+from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
@@ -30,3 +33,13 @@ def build_graph(deps: Deps, checkpointer: BaseCheckpointSaver | None = None) -> 
     )
     builder.add_edge("execute_refund", "agent")
     return builder.compile(checkpointer=checkpointer)
+
+
+def run_graph(graph: CompiledStateGraph, graph_input: Any, config: RunnableConfig) -> dict:
+    """Run or resume the graph, saving every checkpoint before the next node starts.
+
+    By default LangGraph saves in the background while the next node already runs, so a crash
+    could lose the checkpoint that precedes a payment. The demo, the service and the evals call
+    the graph only through here.
+    """
+    return graph.invoke(graph_input, config, durability="sync")

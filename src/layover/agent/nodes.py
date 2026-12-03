@@ -65,6 +65,10 @@ def _parse_args(call: dict) -> BaseModel | str:
         return f"Invalid arguments for {call['name']}: {problems}."
 
 
+def _refunded(booking: Booking) -> dict[str, Any]:
+    return apply_refund(booking).model_dump(mode="json")
+
+
 def _last_tool_calls(state: AgentState) -> list[dict]:
     last = state["messages"][-1]
     return list(last.tool_calls) if isinstance(last, AIMessage) else []
@@ -132,8 +136,8 @@ def make_nodes(deps: Deps) -> dict[str, Node]:
     def check_refund(state: AgentState, config: RunnableConfig) -> dict[str, Any]:
         call = _last_tool_calls(state)[0]
 
-        def answer(content: str) -> dict[str, Any]:
-            return {"messages": [_tool_message(content, call)], "pending_refund": None}
+        def answer(content: str, **extra: Any) -> dict[str, Any]:
+            return {"messages": [_tool_message(content, call)], "pending_refund": None, **extra}
 
         args = _parse_args(call)
         if isinstance(args, str):
@@ -142,6 +146,16 @@ def make_nodes(deps: Deps) -> dict[str, Node]:
         booking = booking_for(state, args.booking_code)
         if booking is None:
             return answer(not_found(args.booking_code).content)
+        thread_id = config["configurable"]["thread_id"]
+        # One conversation refunds a booking at most once, whatever the state says: the state may
+        # have missed the payment (a crash before the checkpoint), the ledger has not.
+        paid = deps.ledger.executed_for(thread_id, booking.code)
+        if paid is not None:
+            return answer(
+                f"{REFUND_EXECUTED}: {format_brl(paid.amount_cents)} was already refunded "
+                f"for booking {booking.code}.",
+                booking=_refunded(booking),
+            )
         now = deps.clock()
         assessment = assess_refund(booking, args.basis, now, deps.approval_limit_cents)
         if not assessment.eligible:
@@ -154,7 +168,7 @@ def make_nodes(deps: Deps) -> dict[str, Node]:
                 )
             return answer(text)
         request = deps.ledger.open(
-            config["configurable"]["thread_id"],
+            thread_id,
             call["id"],
             booking,
             assessment,
@@ -166,7 +180,7 @@ def make_nodes(deps: Deps) -> dict[str, Node]:
                 "request_id": request.id,
                 "tool_call_id": call["id"],
                 "amount_cents": request.amount_cents,
-                "requires_approval": assessment.requires_approval,
+                "requires_approval": request.status == RefundStatus.PENDING,
             }
         }
 
@@ -183,7 +197,7 @@ def make_nodes(deps: Deps) -> dict[str, Node]:
         )
         return {"messages": [message], "pending_refund": None}
 
-    def execute_refund(state: AgentState) -> dict[str, Any]:
+    def execute_refund(state: AgentState, config: RunnableConfig) -> dict[str, Any]:
         pending = state["pending_refund"]
 
         def answer(content: str, **extra: Any) -> dict[str, Any]:
@@ -198,16 +212,20 @@ def make_nodes(deps: Deps) -> dict[str, Node]:
                 f"{REFUND_FAILED}: the booking is {booking.status}, so it cannot be refunded."
             )
         request_id = pending["request_id"]
-        now = deps.clock()
-        moved = deps.ledger.execute(request_id, now)
-        # False with EXECUTED is a replay: the money moved once, on an earlier run of this node.
-        if not moved and deps.ledger.get(request_id).status != RefundStatus.EXECUTED:
-            return answer(f"{REFUND_FAILED}: the refund was not approved, so nothing was paid.")
-        refunded = apply_refund(booking)
-        amount = format_brl(pending["amount_cents"])
+        thread_id = config["configurable"]["thread_id"]
+        moved = deps.ledger.execute(request_id, deps.clock())
+        if moved:
+            paid_cents = pending["amount_cents"]
+        else:
+            # False is a replay when a request of this conversation for this booking was paid
+            # (maybe this one, on an earlier run of this node); otherwise nobody approved it.
+            paid = deps.ledger.executed_for(thread_id, booking.code)
+            if paid is None:
+                return answer(f"{REFUND_FAILED}: the refund was not approved, so nothing was paid.")
+            paid_cents = paid.amount_cents
         return answer(
-            f"{REFUND_EXECUTED}: {amount} refunded for booking {booking.code}.",
-            booking=refunded.model_dump(mode="json"),
+            f"{REFUND_EXECUTED}: {format_brl(paid_cents)} refunded for booking {booking.code}.",
+            booking=_refunded(booking),
         )
 
     return {

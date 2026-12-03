@@ -180,6 +180,45 @@ def test_deciding_an_executed_request_changes_nothing(ledger: RefundLedger):
     assert ledger.decide(request.id, False, "tarde demais", LATER) == executed
 
 
+def test_executed_for_is_none_until_a_request_of_the_pair_is_executed(ledger: RefundLedger):
+    request = _open(ledger, limit=BIG_LIMIT)
+
+    assert ledger.executed_for("t1", request.booking_code) is None
+    ledger.execute(request.id, LATER)
+
+    executed = ledger.executed_for("t1", request.booking_code)
+    assert executed is not None
+    assert executed.id == request.id
+    assert executed.status == RefundStatus.EXECUTED
+
+
+def test_executed_for_does_not_cross_threads_or_booking_codes(ledger: RefundLedger):
+    request = _open(ledger, limit=BIG_LIMIT)
+    ledger.execute(request.id, LATER)
+
+    assert ledger.executed_for("t2", request.booking_code) is None
+    assert ledger.executed_for("t1", "LAY999") is None
+
+
+def test_a_second_request_of_the_same_pair_cannot_be_executed(ledger: RefundLedger):
+    first = _open(ledger, limit=BIG_LIMIT)
+    second = _open(ledger, tool_call_id="call-2", limit=BIG_LIMIT)
+    assert ledger.execute(first.id, LATER) is True
+
+    assert ledger.execute(second.id, LATER) is False
+
+    assert ledger.get(second.id) == second
+    assert [r.id for r in ledger.list(RefundStatus.EXECUTED)] == [first.id]
+
+
+def test_the_same_booking_code_in_another_thread_can_still_be_executed(ledger: RefundLedger):
+    first = _open(ledger, limit=BIG_LIMIT)
+    other_thread = _open(ledger, thread_id="t2", limit=BIG_LIMIT)
+
+    assert ledger.execute(first.id, LATER) is True
+    assert ledger.execute(other_thread.id, LATER) is True
+
+
 def test_get_unknown_id_gives_none(ledger: RefundLedger):
     assert ledger.get("nope") is None
 
