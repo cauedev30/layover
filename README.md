@@ -10,7 +10,7 @@ Run the tests with `uv run pytest`.
 
 ## Try the agent in the terminal
 
-No API key, database or network needed: the model is a scripted fake, so every run is the same.
+No API key, database or network needed: the model is a scripted fake, so every run tells the same story. Flight times and request ids change between runs, because they are relative to the moment you run it.
 
 ```
 uv run python -m layover.agent.demo --scenario delay-5h

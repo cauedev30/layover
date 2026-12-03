@@ -4,7 +4,8 @@ layover is an agent for a fictional airline ("Layover Linhas Aéreas"). It answe
 ANAC Resolution 400, rebooks on its own, and waits for a human to approve refunds above a limit.
 
 The web UI is deployed to Cloudflare Pages. The host for the API is decided in stage 9 of the
-implementation plan; until then everything runs locally with `docker compose`.
+implementation plan; until then everything runs locally. Today that means the terminal demo, which needs
+no Docker, database or network.
 
 ## System overview
 
@@ -71,9 +72,28 @@ whoever decides writes the decision to the ledger before resuming.
 One more rule closes a gap the replay cannot reach: **a conversation refunds a booking at most once**
 (scope: `thread_id` plus booking code, because bookings are copies per conversation). If the process
 dies right after the payment and the passenger writes again instead of the run being resumed, LangGraph
-drops the pending `execute_refund`, the state still says `CONFIRMED` and the model asks again with a
-new call id. So `ledger.execute` refuses a second request of the same pair, and `check_refund` asks
-`ledger.executed_for` first and answers "already refunded" without opening a request.
+drops the pending `execute_refund` and the state still says `CONFIRMED`. So `ledger.execute` refuses a
+second request of the same pair, and a single helper in `nodes.py` answers "what is this booking really":
+when the state says `CONFIRMED` and `ledger.executed_for(thread_id, code)` finds a payment, the booking
+is `REFUNDED`.
+
+Both nodes that read the booking ask that helper. `check_refund` answers "already refunded" without
+opening a request when the model asks for the refund again (with a new call id). `tools` applies it once,
+before running the tools, and writes the corrected booking to the state: otherwise a passenger who
+writes again after the crash could be **rebooked on a refunded booking**, because `rebook` would still
+see `CONFIRMED`.
+
+### Limits on the model
+
+One passenger message may cost at most `MAX_MODEL_CALLS_PER_TURN` (10) model calls. The `agent` node
+counts the `AIMessage`s since the last `HumanMessage`; at the limit it does not call the model and
+answers with a fixed Portuguese sentence that apologizes and asks the passenger to rephrase, with no
+tool call, so the run ends normally and the next message starts a new count. A model that keeps calling
+tools therefore cannot loop (or spend) forever.
+
+The `get_booking` result also gives the model the current time (from `Deps.clock`, in Brasília time)
+and, for a delayed flight, both the scheduled and the expected departure, so it never has to guess
+what "now" is.
 
 By default LangGraph saves a checkpoint in the background while the next node already runs, so a crash
 could also lose the checkpoint that precedes the payment. `run_graph` invokes the graph with
@@ -82,7 +102,8 @@ and the evals call the graph only through it.
 
 The double-resume test proves the replay: it runs the graph to the end, goes back to the checkpoint whose next
 node is `execute_refund`, runs it again, and checks that the ledger holds one execution and the booking
-is `REFUNDED`.
+is `REFUNDED`. Other tests kill the process right after the payment (automatic and approved), let the
+passenger write again, and check that no second refund opens and that no rebooking goes through.
 
 ## The scripted model and the terminal demo
 
@@ -94,6 +115,8 @@ Amounts and flight times in the answers are copied from what the system returned
 
 `agent/demo.py` plays one scenario against the real graph with an in-memory checkpointer and ledger.
 When the graph pauses, it records the human's decision in the ledger and resumes, as the service will.
+`play` receives the approval limit as a parameter; only `main` reads the settings, so the tests do not
+depend on the environment.
 
 ## Three layers of decision
 
