@@ -69,6 +69,18 @@ def _refunded(booking: Booking) -> dict[str, Any]:
     return apply_refund(booking).model_dump(mode="json")
 
 
+def _real_booking(deps: Deps, thread_id: str, booking: Booking) -> Booking:
+    """The booking as it really is: `REFUNDED` when this conversation already paid it.
+
+    The state may still say `CONFIRMED` after a crash between the payment and the checkpoint;
+    the ledger has not forgotten. Every node that reads the booking asks through here.
+    """
+    if booking.status == BookingStatus.CONFIRMED:
+        if deps.ledger.executed_for(thread_id, booking.code) is not None:
+            return apply_refund(booking)
+    return booking
+
+
 def _last_tool_calls(state: AgentState) -> list[dict]:
     last = state["messages"][-1]
     return list(last.tool_calls) if isinstance(last, AIMessage) else []
@@ -114,10 +126,16 @@ def make_nodes(deps: Deps) -> dict[str, Node]:
         }
         return {"messages": [reply], "usage": usage}
 
-    def tools(state: AgentState) -> dict[str, Any]:
+    def tools(state: AgentState, config: RunnableConfig) -> dict[str, Any]:
         calls = _last_tool_calls(state)
         updates: dict[str, Any] = {}
         messages: list[ToolMessage] = []
+        if state.get("booking") is not None:
+            thread_id = config["configurable"]["thread_id"]
+            stored = Booking.model_validate(state["booking"])
+            real = _real_booking(deps, thread_id, stored)
+            if real is not stored:
+                updates["booking"] = real.model_dump(mode="json")
         for call in calls:
             if call["name"] == REQUEST_REFUND:
                 text = "request_refund must be called alone, without other tools in the same turn."
@@ -149,13 +167,14 @@ def make_nodes(deps: Deps) -> dict[str, Node]:
         thread_id = config["configurable"]["thread_id"]
         # One conversation refunds a booking at most once, whatever the state says: the state may
         # have missed the payment (a crash before the checkpoint), the ledger has not.
-        # Only while the state still says CONFIRMED; a REFUNDED booking is denied by the policy.
-        paid = deps.ledger.executed_for(thread_id, booking.code)
-        if paid is not None and booking.status == BookingStatus.CONFIRMED:
+        real = _real_booking(deps, thread_id, booking)
+        if real is not booking:
+            paid = deps.ledger.executed_for(thread_id, booking.code)
+            assert paid is not None
             return answer(
                 f"{REFUND_EXECUTED}: {format_brl(paid.amount_cents)} was already refunded "
                 f"for booking {booking.code}.",
-                booking=_refunded(booking),
+                booking=real.model_dump(mode="json"),
             )
         now = deps.clock()
         assessment = assess_refund(booking, args.basis, now, deps.approval_limit_cents)

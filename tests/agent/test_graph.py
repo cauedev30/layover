@@ -18,7 +18,7 @@ from layover.agent.tools import (
 )
 from layover.domain.models import BookingStatus
 from layover.domain.refunds import InMemoryRefundLedger, RefundStatus
-from layover.domain.scenarios import alternative_flights, build_booking
+from layover.domain.scenarios import alternative_flights, build_booking, make_booking
 from layover.rag.static import SAMPLE_RULES, StaticRetriever
 
 NOW = datetime(2026, 12, 3, 15, 0, tzinfo=UTC)
@@ -540,3 +540,57 @@ def test_asking_again_after_an_approved_refund_is_denied_without_an_error():
     assert len(ledger.list(RefundStatus.EXECUTED)) == 1
     assert result["booking"]["status"] == BookingStatus.REFUNDED
     assert _tool_texts(result)[-1].startswith(f"{REFUND_DENIED}: the booking was already refunded")
+
+
+def _rebook_after_a_crash_script(booking_code: str, basis: str) -> list:
+    """The refund request, then (after the crash and a new message) the model tries to rebook."""
+    return [
+        call("get_booking", booking_code=booking_code),
+        call(
+            "request_refund",
+            booking_code=booking_code,
+            basis=basis,
+            justification="O passageiro pede o reembolso.",
+        ),
+        call("list_rebooking_options", booking_code=booking_code),
+        call("rebook", booking_code=booking_code, flight_number="VOO7001"),
+        say("Vou verificar a reserva."),
+    ]
+
+
+def test_a_crash_after_an_automatic_refund_does_not_let_the_booking_be_rebooked():
+    # A delayed flight (so rebooking is allowed by the policy) with a fare under the limit.
+    booking = make_booking(
+        NOW, delay_minutes=300, fare_cents=30_000, purchased_hours_ago=720, departs_in_days=1
+    )
+    ledger = PayThenCrashLedger()
+    script = _rebook_after_a_crash_script(booking.code, "DELAY")
+    graph = build_graph(_deps(_model(**{booking.code: script}), ledger), InMemorySaver())
+    start = {**_start("delay-5h"), "booking": booking.model_dump(mode="json")}
+    with pytest.raises(RuntimeError, match="died after paying"):
+        run_graph(graph, start, _config())
+    assert ledger.execute_results == [True]
+
+    result = run_graph(graph, {"messages": [HumanMessage(content="Quero outro voo.")]}, _config())
+
+    assert result["booking"]["status"] == BookingStatus.REFUNDED
+    assert not any(text.startswith("REBOOKED") for text in _tool_texts(result))
+    assert "not allowed" in _tool_texts(result)[-1]
+    assert len(ledger.list(RefundStatus.EXECUTED)) == 1
+
+
+def test_a_crash_after_an_approved_refund_does_not_let_the_booking_be_rebooked():
+    ledger = PayThenCrashLedger()
+    script = _rebook_after_a_crash_script("LAY001", "DELAY")
+    graph = build_graph(_deps(_model(LAY001=script), ledger), InMemorySaver())
+    request = _pause_on_delay_5h(graph, ledger)
+    ledger.decide(request.id, True, APPROVE["note"], NOW)
+    with pytest.raises(RuntimeError, match="died after paying"):
+        run_graph(graph, Command(resume=APPROVE), _config())
+
+    result = run_graph(graph, {"messages": [HumanMessage(content="Quero outro voo.")]}, _config())
+
+    assert result["booking"]["status"] == BookingStatus.REFUNDED
+    assert not any(text.startswith("REBOOKED") for text in _tool_texts(result))
+    assert "not allowed" in _tool_texts(result)[-1]
+    assert len(ledger.list(RefundStatus.EXECUTED)) == 1
