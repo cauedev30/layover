@@ -1,0 +1,265 @@
+from dataclasses import replace
+from datetime import UTC, datetime
+
+import pytest
+from langchain_core.utils.function_calling import convert_to_openai_tool
+
+from layover.agent.deps import Deps
+from layover.agent.scripted import ScriptedChatModel
+from layover.agent.tools import (
+    DENIAL_TEXT,
+    HANDLERS,
+    REFUND_DENIED,
+    REFUND_EXECUTED,
+    REFUND_FAILED,
+    REFUND_REJECTED,
+    TOOL_SCHEMAS,
+    GetBookingArgs,
+    ListRebookingOptionsArgs,
+    RebookArgs,
+    SearchRulesArgs,
+    format_brl,
+)
+from layover.domain.models import Booking, BookingStatus, Flight
+from layover.domain.policy import Denial
+from layover.domain.refunds import InMemoryRefundLedger
+from layover.domain.scenarios import alternative_flights, build_booking
+from layover.rag.static import SAMPLE_RULES, StaticRetriever
+from layover.rag.types import RuleChunk
+
+NOW = datetime(2026, 12, 3, 15, 0, tzinfo=UTC)
+
+
+def _deps(now: datetime = NOW) -> Deps:
+    return Deps(
+        model=ScriptedChatModel(scripts={}),
+        retriever=StaticRetriever(SAMPLE_RULES),
+        ledger=InMemoryRefundLedger(),
+        clock=lambda: now,
+        approval_limit_cents=50_000,
+        flights=alternative_flights,
+    )
+
+
+def _state(scenario_id: str = "delay-5h", **extra) -> dict:
+    booking = build_booking(scenario_id, NOW)
+    return {"messages": [], "booking": booking.model_dump(mode="json"), **extra}
+
+
+def _run(name: str, state: dict, args, deps: Deps | None = None):
+    return HANDLERS[name](state, args, deps or _deps())
+
+
+def _listed_state() -> tuple[dict, list[dict]]:
+    outcome = _run(
+        "list_rebooking_options",
+        _state("cancelled"),
+        ListRebookingOptionsArgs(booking_code="LAY002"),
+    )
+    return _state("cancelled", **outcome.update), outcome.update["rebooking_options"]
+
+
+def test_format_brl_uses_dot_thousands_and_comma_cents():
+    assert format_brl(124000) == "R$ 1.240,00"
+    assert format_brl(5) == "R$ 0,05"
+    assert format_brl(123456789) == "R$ 1.234.567,89"
+
+
+def test_refund_words_open_the_refund_results():
+    assert {REFUND_EXECUTED, REFUND_REJECTED, REFUND_DENIED, REFUND_FAILED} == {
+        "REFUND_EXECUTED",
+        "REFUND_REJECTED",
+        "REFUND_DENIED",
+        "REFUND_FAILED",
+    }
+
+
+def test_request_refund_has_no_handler():
+    assert set(HANDLERS) == {
+        "get_booking",
+        "search_rules",
+        "list_rebooking_options",
+        "rebook",
+    }
+
+
+def test_get_booking_returns_the_facts_in_brasilia_time():
+    outcome = _run("get_booking", _state(), GetBookingArgs(booking_code="lay001"))
+
+    assert outcome.update == {}
+    assert "LAY001" in outcome.content
+    assert "DELAYED" in outcome.content and "300" in outcome.content
+    assert "R$" in outcome.content
+    assert "Brasília" in outcome.content
+
+
+def test_another_bookings_code_is_not_found():
+    outcome = _run("get_booking", _state(), GetBookingArgs(booking_code="LAY002"))
+
+    assert "not found" in outcome.content.lower()
+    assert outcome.update == {}
+
+
+def test_codes_are_compared_upper_cased_and_without_spaces():
+    outcome = _run("get_booking", _state(), GetBookingArgs(booking_code=" lay 001 "))
+
+    assert "not found" not in outcome.content.lower()
+
+
+def test_search_rules_starts_each_excerpt_with_the_article():
+    outcome = _run("search_rules", _state(), SearchRulesArgs(query="prazo do reembolso"))
+
+    assert outcome.content.startswith("Art. 29")
+    assert outcome.update == {}
+
+
+def test_search_rules_uses_the_heading_when_there_is_no_article():
+    deps = replace(_deps(), retriever=StaticRetriever([_headed_chunk()]))
+
+    outcome = _run("search_rules", _state(), SearchRulesArgs(query="bagagem despachada"), deps)
+
+    assert outcome.content.startswith("Anexo: ")
+
+
+def _headed_chunk():
+    return RuleChunk(
+        source="test", article=None, heading="Anexo", text="bagagem despachada", score=0.0
+    )
+
+
+def test_search_rules_says_so_when_nothing_is_found():
+    outcome = _run("search_rules", _state(), SearchRulesArgs(query="xylophone"))
+
+    assert "no rule" in outcome.content.lower()
+
+
+def test_options_are_denied_with_the_article_when_the_delay_is_short():
+    outcome = _run(
+        "list_rebooking_options",
+        _state("delay-40min"),
+        ListRebookingOptionsArgs(booking_code="LAY004"),
+    )
+
+    assert "Art. 21" in outcome.content
+    assert outcome.update == {}
+
+
+def test_options_for_another_booking_are_not_found():
+    outcome = _run(
+        "list_rebooking_options", _state(), ListRebookingOptionsArgs(booking_code="LAY009")
+    )
+
+    assert "not found" in outcome.content.lower()
+    assert outcome.update == {}
+
+
+def test_options_are_saved_in_the_state_and_shown():
+    state, saved = _listed_state()
+
+    assert [flight["number"] for flight in saved] == ["VOO7001", "VOO7002", "VOO7003"]
+    assert (
+        "VOO7001"
+        in _run(
+            "list_rebooking_options",
+            _state("cancelled"),
+            ListRebookingOptionsArgs(booking_code="LAY002"),
+        ).content
+    )
+    assert state["rebooking_options"] == saved
+
+
+def test_every_denial_has_a_reason_text():
+    assert set(DENIAL_TEXT) == set(Denial)
+
+
+def test_rebook_before_listing_is_an_error_and_changes_nothing():
+    outcome = _run(
+        "rebook",
+        _state("cancelled"),
+        RebookArgs(booking_code="LAY002", flight_number="VOO7001"),
+    )
+
+    assert "list_rebooking_options" in outcome.content
+    assert outcome.update == {}
+
+
+def test_rebook_with_a_flight_outside_the_list_is_an_error():
+    state, _ = _listed_state()
+
+    outcome = _run("rebook", state, RebookArgs(booking_code="LAY002", flight_number="VOO1234"))
+
+    assert "list_rebooking_options" in outcome.content
+    assert outcome.update == {}
+
+
+def test_rebook_after_the_offered_flight_departed_is_an_error():
+    state, _ = _listed_state()
+    later = datetime(2026, 12, 3, 17, 30, tzinfo=UTC)  # VOO7001 left at 17:00
+
+    outcome = _run(
+        "rebook",
+        state,
+        RebookArgs(booking_code="LAY002", flight_number="VOO7001"),
+        _deps(later),
+    )
+
+    assert "list_rebooking_options" in outcome.content
+    assert outcome.update == {}
+
+
+def test_rebook_for_a_booking_that_is_not_eligible_returns_the_reason():
+    state = _state("delay-40min", rebooking_options=[])
+
+    outcome = _run("rebook", state, RebookArgs(booking_code="LAY004", flight_number="VOO7001"))
+
+    assert "Art. 21" in outcome.content
+    assert outcome.update == {}
+
+
+def test_a_valid_rebook_moves_the_booking_to_the_offered_flight():
+    state, saved = _listed_state()
+    offered = next(flight for flight in saved if flight["number"] == "VOO7002")
+
+    outcome = _run("rebook", state, RebookArgs(booking_code="LAY002", flight_number=" voo7002 "))
+
+    assert outcome.content.startswith("REBOOKED")
+    assert "VOO7002" in outcome.content
+    new_booking = Booking.model_validate(outcome.update["booking"])
+    assert new_booking.status == BookingStatus.REBOOKED
+    assert new_booking.flight == Flight.model_validate(offered)
+    assert new_booking.flight.departure == Flight.model_validate(offered).departure
+    assert outcome.update["rebooking_options"] == []
+
+
+def test_a_second_rebook_of_the_same_booking_is_denied():
+    state, _ = _listed_state()
+    first = _run("rebook", state, RebookArgs(booking_code="LAY002", flight_number="VOO7001"))
+    after = {**state, **first.update}
+
+    second = _run("rebook", after, RebookArgs(booking_code="LAY002", flight_number="VOO7002"))
+
+    assert second.update == {}
+    assert "Art. 28" in second.content
+
+
+def test_the_tools_the_model_receives():
+    schemas = [convert_to_openai_tool(schema) for schema in TOOL_SCHEMAS]
+    by_name = {schema["function"]["name"]: schema["function"] for schema in schemas}
+
+    assert set(by_name) == {
+        "get_booking",
+        "search_rules",
+        "list_rebooking_options",
+        "rebook",
+        "request_refund",
+    }
+    assert all(function["description"] for function in by_name.values())
+    basis = by_name["request_refund"]["parameters"]["properties"]["basis"]
+    assert basis["enum"] == ["DELAY", "CANCELLATION", "WITHDRAWAL"]
+
+
+@pytest.mark.parametrize("schema", TOOL_SCHEMAS)
+def test_every_argument_has_a_description(schema):
+    properties = convert_to_openai_tool(schema)["function"]["parameters"]["properties"]
+
+    assert all(prop.get("description") for prop in properties.values())

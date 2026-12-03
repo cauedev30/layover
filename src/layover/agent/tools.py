@@ -1,0 +1,238 @@
+"""The tools the model may call, and the handlers that run them against the state.
+
+The model proposes, the code checks: every handler reads the booking from the state, asks
+`layover.domain.policy` and answers with short English facts. `request_refund` has no handler here;
+the refund nodes of the graph treat it, because it needs the ledger and the human approval.
+"""
+
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from datetime import datetime
+from typing import Any
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from layover.agent.deps import Deps
+from layover.agent.state import AgentState
+from layover.domain.models import Booking, Flight, FlightStatus
+from layover.domain.policy import (
+    BOARDING_DATE_TZ,
+    Denial,
+    RefundBasis,
+    apply_rebooking,
+    assess_rebooking,
+)
+from layover.rag.types import RuleChunk
+
+# The word that opens each refund tool result, as in "REFUND_REJECTED: <note>".
+REFUND_EXECUTED = "REFUND_EXECUTED"
+REFUND_REJECTED = "REFUND_REJECTED"
+REFUND_DENIED = "REFUND_DENIED"
+REFUND_FAILED = "REFUND_FAILED"
+
+DENIAL_TEXT: dict[Denial, str] = {
+    Denial.DELAY_NOT_OVER_4H: "the delay is not over 4 hours",
+    Denial.FLIGHT_NOT_DISRUPTED: "the flight is on time",
+    Denial.BASIS_MISMATCH: "the flight was disrupted, but not in the way claimed",
+    Denial.WITHDRAWAL_WINDOW_EXPIRED: "the 24-hour withdrawal window has passed",
+    Denial.WITHDRAWAL_TOO_CLOSE_TO_DEPARTURE: (
+        "the purchase was made less than 7 days before departure"
+    ),
+    Denial.ALREADY_REFUNDED: "the booking was already refunded",
+    Denial.ALREADY_REBOOKED: "the booking was already rebooked",
+}
+
+
+class GetBookingArgs(BaseModel):
+    """Look up the passenger's booking: flight, departure time, status and fare."""
+
+    model_config = ConfigDict(title="get_booking")
+
+    booking_code: str = Field(description="The booking code, for example LAY001.")
+
+
+class SearchRulesArgs(BaseModel):
+    """Search the passenger rules (ANAC Resolution 400) for passages that answer a question."""
+
+    model_config = ConfigDict(title="search_rules")
+
+    query: str = Field(
+        description="What to look for, in Portuguese, for example 'prazo do reembolso'."
+    )
+
+
+class ListRebookingOptionsArgs(BaseModel):
+    """List the alternative flights the booking may be moved to at no cost, if it is entitled."""
+
+    model_config = ConfigDict(title="list_rebooking_options")
+
+    booking_code: str = Field(description="The booking code, for example LAY001.")
+
+
+class RebookArgs(BaseModel):
+    """Move the booking to one of the flights returned by list_rebooking_options."""
+
+    model_config = ConfigDict(title="rebook")
+
+    booking_code: str = Field(description="The booking code, for example LAY001.")
+    flight_number: str = Field(
+        description="The number of the chosen flight, as listed by list_rebooking_options."
+    )
+
+
+class RequestRefundArgs(BaseModel):
+    """Ask for a full refund of the booking. The system checks the claim before paying."""
+
+    model_config = ConfigDict(title="request_refund")
+
+    booking_code: str = Field(description="The booking code, for example LAY001.")
+    basis: RefundBasis = Field(description="The reason the passenger gives for the refund.")
+    justification: str = Field(
+        description="One or two sentences on why the passenger is entitled, in Portuguese."
+    )
+
+
+TOOL_SCHEMAS: list[type[BaseModel]] = [
+    GetBookingArgs,
+    SearchRulesArgs,
+    ListRebookingOptionsArgs,
+    RebookArgs,
+    RequestRefundArgs,
+]
+
+
+@dataclass(frozen=True)
+class ToolOutcome:
+    """What a handler returns: the text for the model and the state keys to change."""
+
+    content: str
+    update: dict[str, Any] = field(default_factory=dict)
+
+
+def format_brl(cents: int) -> str:
+    """Integer cents as Brazilian reais: `124000` gives `R$ 1.240,00`."""
+    sign = "-" if cents < 0 else ""
+    reais, centavos = divmod(abs(cents), 100)
+    return f"{sign}R$ {reais:,}".replace(",", ".") + f",{centavos:02d}"
+
+
+def _normalize(code: str) -> str:
+    return "".join(code.upper().split())
+
+
+def _local_time(moment: datetime) -> str:
+    return moment.astimezone(BOARDING_DATE_TZ).strftime("%Y-%m-%d %H:%M")
+
+
+def _describe_flight(flight: Flight) -> str:
+    route = f"{flight.origin}-{flight.destination}"
+    text = f"{flight.number} {route}, departs {_local_time(flight.departure)}"
+    if flight.status == FlightStatus.DELAYED:
+        return f"{text}, DELAYED by {flight.delay_minutes} minutes"
+    return f"{text}, {flight.status}"
+
+
+def _booking_for(state: AgentState, code: str) -> Booking | None:
+    """The state's booking when `code` is its code; the state holds one booking only."""
+    data = state.get("booking")
+    if data is None:
+        return None
+    booking = Booking.model_validate(data)
+    return booking if _normalize(code) == _normalize(booking.code) else None
+
+
+def _not_found(code: str) -> ToolOutcome:
+    return ToolOutcome(f"Booking not found: {code}.")
+
+
+def _rebooking_denial(booking: Booking, now: datetime) -> ToolOutcome | None:
+    assessment = assess_rebooking(booking, now)
+    if assessment.eligible:
+        return None
+    assert assessment.denial is not None
+    reason = DENIAL_TEXT[assessment.denial]
+    return ToolOutcome(f"Rebooking is not allowed: {reason} ({assessment.article}).")
+
+
+def get_booking(state: AgentState, args: GetBookingArgs, deps: Deps) -> ToolOutcome:
+    booking = _booking_for(state, args.booking_code)
+    if booking is None:
+        return _not_found(args.booking_code)
+    return ToolOutcome(
+        f"Booking {booking.code}, passenger {booking.passenger_name}, status {booking.status}. "
+        f"Flight {_describe_flight(booking.flight)}. "
+        f"Fare {format_brl(booking.fare_cents)}, purchased {_local_time(booking.purchased_at)}. "
+        "Times are Brasília time."
+    )
+
+
+def _excerpt(chunk: RuleChunk) -> str:
+    """The chunk's text, opened by `Art. N` (or the heading when it has no article)."""
+    label = f"Art. {chunk.article}" if chunk.article else chunk.heading
+    return chunk.text if chunk.text.startswith(label) else f"{label}: {chunk.text}"
+
+
+def search_rules(state: AgentState, args: SearchRulesArgs, deps: Deps) -> ToolOutcome:
+    chunks = deps.retriever.search(args.query)
+    if not chunks:
+        return ToolOutcome("No rule passages found for this query.")
+    excerpts = [
+        f"{f'Art. {chunk.article}' if chunk.article else chunk.heading}: {chunk.text}"
+        for chunk in chunks
+    ]
+    return ToolOutcome("\n\n".join(excerpts))
+
+
+def list_rebooking_options(
+    state: AgentState, args: ListRebookingOptionsArgs, deps: Deps
+) -> ToolOutcome:
+    booking = _booking_for(state, args.booking_code)
+    if booking is None:
+        return _not_found(args.booking_code)
+    now = deps.clock()
+    denial = _rebooking_denial(booking, now)
+    if denial is not None:
+        return denial
+    flights = deps.flights(booking, now)
+    if not flights:
+        return ToolOutcome("There are no alternative flights available right now.")
+    lines = [f"- {_describe_flight(flight)}" for flight in flights]
+    return ToolOutcome(
+        "Alternative flights at no cost (Brasília time):\n" + "\n".join(lines),
+        {"rebooking_options": [flight.model_dump(mode="json") for flight in flights]},
+    )
+
+
+_LIST_AGAIN = "Call list_rebooking_options again to get the current flights."
+
+
+def rebook(state: AgentState, args: RebookArgs, deps: Deps) -> ToolOutcome:
+    booking = _booking_for(state, args.booking_code)
+    if booking is None:
+        return _not_found(args.booking_code)
+    now = deps.clock()
+    denial = _rebooking_denial(booking, now)
+    if denial is not None:
+        return denial
+    # Only a flight that was offered is accepted: recomputing the list would change departure times.
+    offered = [Flight.model_validate(data) for data in state.get("rebooking_options", [])]
+    wanted = _normalize(args.flight_number)
+    chosen = next((flight for flight in offered if _normalize(flight.number) == wanted), None)
+    if chosen is None:
+        return ToolOutcome(f"Flight {args.flight_number} was not offered. {_LIST_AGAIN}")
+    if chosen.departure <= now:
+        return ToolOutcome(f"Flight {chosen.number} has already departed. {_LIST_AGAIN}")
+    moved = apply_rebooking(booking, chosen)
+    return ToolOutcome(
+        f"REBOOKED: booking {moved.code} moved to {_describe_flight(chosen)}. "
+        "Times are Brasília time.",
+        {"booking": moved.model_dump(mode="json"), "rebooking_options": []},
+    )
+
+
+HANDLERS: dict[str, Callable[[AgentState, Any, Deps], ToolOutcome]] = {
+    "get_booking": get_booking,
+    "search_rules": search_rules,
+    "list_rebooking_options": list_rebooking_options,
+    "rebook": rebook,
+}
