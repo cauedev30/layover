@@ -2,7 +2,7 @@ import threading
 from pathlib import Path
 
 import pytest
-from psycopg.errors import DataError
+from psycopg.errors import DataError, UndefinedTable
 from psycopg_pool import ConnectionPool
 
 from layover.rag.chunking import SourceChunk, split_articles
@@ -54,6 +54,25 @@ def test_an_ingest_that_finds_no_articles_stops_before_embedding_or_touching_the
 
     with pytest.raises(ValueError, match="no articles"):
         ingest(_PoolThatMustNotBeUsed(), MustNotEmbed(), tmp_path)  # type: ignore[arg-type]
+
+
+def test_embedder_name_is_none_when_the_table_was_never_created() -> None:
+    class NoTable:
+        """Answers like a database where the ingest never ran."""
+
+        def connection(self):
+            return self
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc_info) -> None:
+            return None
+
+        def execute(self, *args, **kwargs):
+            raise UndefinedTable('relation "rule_chunks" does not exist')
+
+    assert RuleStore(NoTable()).embedder_name() is None  # type: ignore[arg-type]
 
 
 def test_embedding_text_puts_the_heading_before_the_text() -> None:

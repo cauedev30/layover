@@ -1,5 +1,6 @@
 """The rules in PostgreSQL: one row per chunk, searched by cosine distance with pgvector."""
 
+from psycopg.errors import UndefinedTable
 from psycopg_pool import ConnectionPool
 
 from layover.rag.chunking import SourceChunk
@@ -69,9 +70,15 @@ class RuleStore:
         ]
 
     def embedder_name(self) -> str | None:
-        """Which embedder made the stored vectors, or None when the table is empty."""
-        with self._pool.connection() as conn:
-            row = conn.execute("SELECT embedder_name FROM rule_chunks LIMIT 1").fetchone()
+        """Which embedder made the stored vectors, or None when nothing was ingested yet.
+
+        That covers an empty table and a database where the table does not exist.
+        """
+        try:
+            with self._pool.connection() as conn:
+                row = conn.execute("SELECT embedder_name FROM rule_chunks LIMIT 1").fetchone()
+        except UndefinedTable:
+            return None
         return row["embedder_name"] if row else None
 
     def count(self) -> int:
