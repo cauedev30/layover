@@ -42,6 +42,11 @@ def pool() -> Iterator[ConnectionPool]:
         scoped = make_conninfo(url, options=f"-c search_path={schema},public")
         test_pool = create_pool(scoped)
         try:
+            # A pooler may ignore `options`; the tests would then run on, and delete from, `public`.
+            with test_pool.connection() as conn:
+                current = conn.execute("SELECT current_schema() AS name").fetchone()["name"]
+            if current != schema:
+                pytest.fail(f"the test pool is on schema {current!r}, not {schema!r}; not isolated")
             init_schema(test_pool)
             yield test_pool
         finally:
