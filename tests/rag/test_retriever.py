@@ -129,6 +129,7 @@ def test_the_command_without_database_url_names_the_variable(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, value: str | None
 ) -> None:
     monkeypatch.delenv("DATABASE_URL", raising=False)
+    monkeypatch.delenv("LAYOVER_DATABASE_URL", raising=False)
     if value is not None:
         monkeypatch.setenv("DATABASE_URL", value)
     monkeypatch.chdir(tmp_path)
