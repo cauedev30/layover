@@ -40,6 +40,22 @@ def test_replace_all_rejects_mismatched_lengths_before_touching_the_database() -
         store.replace_all([_chunk("1", "a"), _chunk("2", "b")], [_unit(0)], "fake")
 
 
+def test_an_ingest_that_finds_no_articles_stops_before_embedding_or_touching_the_database(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "resolucao-400.md").write_text("# Title\n\nNo articles here.\n", encoding="utf-8")
+
+    class MustNotEmbed:
+        name = "must-not-embed"
+        dimensions = EMBEDDING_DIMENSIONS
+
+        def embed(self, texts: list[str]) -> list[list[float]]:
+            raise AssertionError("the embedder was called")
+
+    with pytest.raises(ValueError, match="no articles"):
+        ingest(_PoolThatMustNotBeUsed(), MustNotEmbed(), tmp_path)  # type: ignore[arg-type]
+
+
 def test_embedding_text_puts_the_heading_before_the_text() -> None:
     assert embedding_text(_chunk("3", "body", heading="Title")) == "Title\nbody"
 

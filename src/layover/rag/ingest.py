@@ -25,11 +25,17 @@ def embedding_text(chunk: SourceChunk) -> str:
 def ingest(pool: ConnectionPool, embedder: Embedder, data_dir: Path) -> int:
     """Replace the stored rules with the articles in `data_dir`. Returns how many were stored.
 
+    Raises `ValueError` when the file has no articles, before anything is embedded or stored.
     The embeddings are made before the database is touched, so a failing embedder (no network,
     a bad key) leaves the old rows alone and holds no transaction open while it waits.
     """
     text = (data_dir / "resolucao-400.md").read_text(encoding="utf-8")
     chunks = split_articles(text)
+    if not chunks:
+        # Replacing the stored rules with nothing would empty the table.
+        raise ValueError(
+            f"no articles found in {data_dir / 'resolucao-400.md'}; nothing was changed"
+        )
     vectors = embedder.embed([embedding_text(chunk) for chunk in chunks])
     init_schema(pool)
     return RuleStore(pool).replace_all(chunks, vectors, embedder.name)
