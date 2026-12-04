@@ -31,6 +31,9 @@ class RuleStore:
             for c, v in zip(chunks, vectors, strict=True)
         ]
         with self._pool.connection() as conn, conn.transaction():
+            # Two ingests at once would both delete (the other's new rows are invisible to them) and
+            # both insert. This lock makes the second wait; plain searches are not blocked by it.
+            conn.execute("LOCK TABLE rule_chunks IN SHARE ROW EXCLUSIVE MODE")
             conn.execute("DELETE FROM rule_chunks")
             with conn.cursor() as cursor:
                 cursor.executemany(

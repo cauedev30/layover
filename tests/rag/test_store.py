@@ -1,3 +1,4 @@
+import threading
 from pathlib import Path
 
 import pytest
@@ -168,3 +169,31 @@ def test_embedder_name_is_none_before_ingesting_and_set_after(pool: ConnectionPo
     ingest(pool, HashingEmbedder(), DATA)
 
     assert store.embedder_name() == "hashing-v1"
+
+
+@pytest.mark.integration
+def test_two_replaces_at_the_same_time_leave_one_set_of_rows(pool: ConnectionPool) -> None:
+    store = RuleStore(pool)
+    chunks = [_chunk(str(n), f"text {n}") for n in range(ARTICLE_COUNT)]
+    vectors = [_unit(n) for n in range(ARTICLE_COUNT)]
+    failures: list[BaseException] = []
+
+    def replace(start: threading.Barrier) -> None:
+        try:
+            start.wait()
+            store.replace_all(chunks, vectors, "fake")
+        except BaseException as error:  # noqa: BLE001 - reported by the test thread
+            failures.append(error)
+
+    # Without the lock, both transactions delete nothing (or only the old rows) and both insert,
+    # so a round can end with twice the rows. Several rounds make the race show up every time.
+    for _ in range(5):
+        start = threading.Barrier(2)
+        threads = [threading.Thread(target=replace, args=(start,)) for _ in range(2)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+
+        assert not failures
+        assert store.count() == ARTICLE_COUNT
