@@ -208,7 +208,6 @@ def test_the_demo_reaches_the_same_end_with_the_database_retriever(pool: Connect
 
 
 @pytest.mark.live
-@pytest.mark.integration
 def test_the_openai_embedder_finds_the_article_for_every_question(pool: ConnectionPool) -> None:
     settings = get_settings()
     key = settings.openai_api_key.get_secret_value().strip() if settings.openai_api_key else ""
