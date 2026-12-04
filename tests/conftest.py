@@ -8,7 +8,7 @@ from psycopg_pool import ConnectionPool
 
 from layover.config import get_settings
 from layover.domain.refunds import InMemoryRefundLedger, RefundLedger
-from layover.storage.db import create_pool, init_schema
+from layover.storage.db import check_database_url, create_pool, init_schema
 
 # Stage 5 adds a PostgreSQL value here; the contract tests then run against both.
 LEDGER_KINDS = ["memory"]
@@ -34,6 +34,7 @@ def pool() -> Iterator[ConnectionPool]:
     if not database_url:
         pytest.skip("DATABASE_URL is not set")
     url = database_url.get_secret_value()
+    check_database_url(url)
     schema = f"test_{secrets.token_hex(8)}"
     with psycopg.connect(url, autocommit=True) as admin:
         admin.execute(f"CREATE SCHEMA {schema}")
