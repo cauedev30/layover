@@ -6,13 +6,15 @@ tests run the central story through HTTP on a real service and PostgreSQL.
 
 from collections.abc import Iterator
 from datetime import UTC, datetime
+from typing import get_args
 from unittest.mock import create_autospec
 
 import pytest
 from fastapi.testclient import TestClient
 
 from layover.api import app as app_module
-from layover.api.app import create_app
+from layover.api.app import _HTTP_CODES, _SERVICE_ERRORS, create_app
+from layover.api.schemas import ErrorDetail
 from layover.config import Mode, Settings
 from layover.domain.refunds import RefundStatus
 from layover.domain.scenarios import build_booking, list_scenarios
@@ -20,6 +22,7 @@ from layover.service import (
     ApprovalNotFound,
     ApprovalView,
     ConversationAwaitingApproval,
+    ConversationBusy,
     ConversationNotFound,
     ConversationService,
     ConversationView,
@@ -33,6 +36,8 @@ SCENARIO = next(s for s in list_scenarios() if s.id == "delay-5h")
 
 
 def _settings(**changes: object) -> Settings:
+    """Settings that do not depend on the process environment (CORS origins included)."""
+    changes.setdefault("cors_origins", [ORIGIN])
     return Settings(_env_file=None, **changes)
 
 
@@ -225,6 +230,22 @@ def test_send_message_while_a_refund_is_pending_is_409(
     )
 
 
+def test_send_message_while_another_request_runs_the_conversation_is_409_busy(
+    client: TestClient, stub: ConversationService
+) -> None:
+    stub.send.side_effect = ConversationBusy("abc")
+
+    error = _error(
+        client.post("/api/conversations/abc/messages", json={"text": "oi"}),
+        409,
+        "conversation_busy",
+    )
+
+    assert (
+        error["message"] == "Another request is running this conversation; try again in a moment."
+    )
+
+
 # --- approvals --------------------------------------------------------------------------------
 
 
@@ -381,6 +402,29 @@ def test_openapi_documents_the_error_body_on_every_error_status(client: TestClie
         for status, response in responses.items():
             if status.startswith(("4", "5")):
                 assert response["content"]["application/json"]["schema"] == {"$ref": ERROR_REF}
+
+
+def test_openapi_lists_the_running_status_and_every_error_code(client: TestClient) -> None:
+    schemas = client.get("/openapi.json").json()["components"]["schemas"]
+
+    assert schemas["ConversationView"]["properties"]["status"]["enum"] == [
+        "active",
+        "awaiting_approval",
+        "running",
+    ]
+    assert set(schemas["ErrorDetail"]["properties"]["code"]["enum"]) == set(
+        get_args(ErrorDetail.model_fields["code"].annotation)
+    )
+
+
+def test_the_error_code_type_lists_every_code_the_api_can_emit() -> None:
+    declared = set(get_args(ErrorDetail.model_fields["code"].annotation))
+    emitted = {code for _, code, _ in _SERVICE_ERRORS.values()}
+    emitted |= set(_HTTP_CODES.values())
+    emitted |= {"invalid_request", "http_error"}  # the validation handler and the fallback
+
+    assert emitted <= declared
+    assert declared <= emitted  # and nothing is declared that no handler can send
 
 
 def test_openapi_has_no_default_validation_error_schemas(client: TestClient) -> None:

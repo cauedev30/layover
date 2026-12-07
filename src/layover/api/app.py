@@ -10,11 +10,12 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from layover.api.routes import router
-from layover.api.schemas import ErrorBody, ErrorDetail
+from layover.api.schemas import ErrorBody, ErrorCode, ErrorDetail
 from layover.config import Settings, get_settings
 from layover.service import (
     ApprovalNotFound,
     ConversationAwaitingApproval,
+    ConversationBusy,
     ConversationNotFound,
     ConversationService,
     ScenarioNotFound,
@@ -22,7 +23,7 @@ from layover.service import (
 )
 
 # Service error -> (HTTP status, code, message). The messages never repeat what the client sent.
-_SERVICE_ERRORS: dict[type[Exception], tuple[int, str, str]] = {
+_SERVICE_ERRORS: dict[type[Exception], tuple[int, ErrorCode, str]] = {
     ScenarioNotFound: (404, "scenario_not_found", "There is no scenario with this id."),
     ConversationNotFound: (404, "conversation_not_found", "There is no conversation with this id."),
     ApprovalNotFound: (404, "approval_not_found", "There is no refund request with this id."),
@@ -31,13 +32,18 @@ _SERVICE_ERRORS: dict[type[Exception], tuple[int, str, str]] = {
         "awaiting_approval",
         "The conversation waits for a human to decide a refund; it takes no new message.",
     ),
+    ConversationBusy: (
+        409,
+        "conversation_busy",
+        "Another request is running this conversation; try again in a moment.",
+    ),
 }
 
-_HTTP_CODES = {404: "not_found", 405: "method_not_allowed"}
+_HTTP_CODES: dict[int, ErrorCode] = {404: "not_found", 405: "method_not_allowed"}
 
 
 def _error(
-    status: int, code: str, message: str, headers: Mapping[str, str] | None = None
+    status: int, code: ErrorCode, message: str, headers: Mapping[str, str] | None = None
 ) -> JSONResponse:
     body = ErrorBody(error=ErrorDetail(code=code, message=message))
     return JSONResponse(status_code=status, content=body.model_dump(), headers=headers)

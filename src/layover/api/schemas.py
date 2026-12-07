@@ -18,8 +18,23 @@ class DecisionRequest(BaseModel):
     note: str | None = None
 
 
+# Every code the API can send, so the web app gets a union type from `/openapi.json`. A new code
+# goes here and in `app.py`; a test checks that the two lists agree.
+ErrorCode = Literal[
+    "scenario_not_found",
+    "conversation_not_found",
+    "approval_not_found",
+    "awaiting_approval",
+    "conversation_busy",
+    "invalid_request",
+    "not_found",
+    "method_not_allowed",
+    "http_error",
+]
+
+
 class ErrorDetail(BaseModel):
-    code: str
+    code: ErrorCode
     message: str
 
 
