@@ -39,7 +39,7 @@ uv run python -m layover.bootstrap
 uv run uvicorn --factory layover.api.app:app_from_env
 ```
 
-`bootstrap` makes the tables and loads Resolution 400; run it once per database (running it again does nothing).
+`bootstrap` makes the tables and loads Resolution 400; run it once per database (running it again is safe: it only loads the rules again when the embedder differs).
 
 To run the API in a container instead (it builds the image, starts PostgreSQL and the API, and runs the
 bootstrap on every start), use `docker compose up -d --wait --build`; `python3 scripts/kill_test.py` then kills
@@ -69,12 +69,12 @@ curl -s localhost:8000/api/conversations/$ID
 | `GET /health` | `{"status": "ok"}` |
 | `GET /api/scenarios` | the four demo scenarios |
 | `POST /api/conversations` | starts a conversation (`201`) |
-| `GET /api/conversations/{id}` | the conversation as it is now |
-| `POST /api/conversations/{id}/messages` | the passenger's next line (1 to 1,000 characters); `409` while a refund waits for a human |
-| `GET /api/approvals?status=pending` | the refund requests; `status` is `pending`, `approved`, `auto_approved`, `rejected` or `executed`, and absent means all |
+| `GET /api/conversations/{id}` | the conversation as it is now; `status` is `active`, `awaiting_approval` or `running` (keep polling while it is one of the last two) |
+| `POST /api/conversations/{id}/messages` | the passenger's next line (1 to 1,000 characters); `409 awaiting_approval` while a refund waits for a human, `409 conversation_busy` while another request is running the conversation (send again in a moment) |
+| `GET /api/approvals?status=pending` | the refund requests; `status` is `pending`, `approved`, `auto_approved`, `rejected` or `executed`, and absent means all. The query is lowercase, but the `status` in each answer is uppercase (`"EXECUTED"`) |
 | `POST /api/approvals/{request_id}/decision` | `{"decision": "approve" or "reject", "note": ...}`; deciding twice changes nothing |
 
-Every error has the shape `{"error": {"code": "...", "message": "..."}}`.
+Every error has the shape `{"error": {"code": "...", "message": "..."}}`. The codes are `scenario_not_found`, `conversation_not_found` and `approval_not_found` (404), `awaiting_approval` and `conversation_busy` (409), and `invalid_request` (422).
 
 ## Try the agent in the terminal
 

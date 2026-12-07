@@ -161,7 +161,7 @@ the conversation from the database. Three tables of the project and the checkpoi
 |---|---|
 | `rule_chunks` | one row per article of Resolution 400, with its embedding and the embedder's name |
 | `refund_requests` | the refund ledger: every request, its status and who decided it |
-| `conversations` | one row per conversation: scenario, mode, creation time (the id is the graph's `thread_id`) |
+| `conversations` | one row per conversation: scenario, mode, creation time (the id is the graph's `thread_id`), and the run lease |
 | `checkpoints`, `checkpoint_blobs`, `checkpoint_writes`, `checkpoint_migrations` (the checkpointer's own) | the graph's state after each step, per `thread_id` |
 
 The first three come from `storage/schema.sql`, the checkpointer's from `PostgresSaver.setup()`; the
@@ -171,7 +171,29 @@ and running it again changes nothing).
 A conversation is its row, its checkpoints and its requests in the ledger, so any process that knows the
 id can continue it. `ConversationService` is the only code that touches the graph; it keeps no state
 between calls. If a process dies after the human's decision reached the ledger but before the graph
-resumed, `get` and `send` finish the resume.
+resumed, `get` and `send` finish the resume. If a process dies in the middle of a run (before paying, say),
+`send`, a repeated `decide` and `get` finish that run, so the refund is paid and the confirmation appears
+without the passenger typing again.
+
+**One run per conversation.** Two runs of the graph on one `thread_id` would both start from the same
+checkpoint and fork it, and the last writer would win (a poll racing a decision, a message racing a run in
+flight). So every request that runs the graph first takes a lease on the conversation's row:
+`run_owner` and `run_lease_until` in `conversations`, taken by one guarded `UPDATE` that uses the database's
+own `now()` (several processes share the row) and given back by its owner when the run ends. The lease lasts
+two minutes, so a process that dies does not block the conversation for good: it simply expires. When the
+lease is taken:
+
+- `send` answers `409 conversation_busy`: the passenger's line was not taken, and they can send it again.
+- `decide` still writes the decision to the ledger, which is what counts, and returns without resuming the
+  graph; the request that holds the lease, or the next `get`, carries it on from the ledger.
+- `get` does not touch the graph and shows what the last checkpoint says.
+
+This is also what lets `get` finish a cut run: with every run holding the lease, a graph that has steps left
+and a free lease can only belong to a process that died.
+
+The conversation's `status` in the view is `awaiting_approval` while the graph waits for a human, `running`
+while it has steps left and no pause (a request is working on it), and `active` otherwise. A client keeps
+polling while the status is `awaiting_approval` or `running`.
 
 **A refund is paid once** because two things hold at the database, not in Python:
 
@@ -186,7 +208,7 @@ resumed, `get` and `send` finish the resume.
 `api/routes.py` parses the request, calls one `ConversationService` method and returns what it gives; it
 holds no rule. The service's exceptions become answers in `api/app.py`, with one error shape,
 `{"error": {"code", "message"}}`: `scenario_not_found`, `conversation_not_found` and `approval_not_found`
-(404), `awaiting_approval` (409) and `invalid_request` (422; the message names the fields, never the
+(404), `awaiting_approval` and `conversation_busy` (409), and `invalid_request` (422; the message names the fields, never the
 values). The endpoints are plain `def`: the service and the connection pool are synchronous, and FastAPI
 runs them in its thread pool. The responses are the service's views, so `/openapi.json` describes them and
 the web app can generate its types from it.
