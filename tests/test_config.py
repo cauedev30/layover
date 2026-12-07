@@ -9,6 +9,7 @@ ENV_VARS = (
     "LAYOVER_EMBEDDING_MODEL",
     "OPENAI_API_KEY",
     "DATABASE_URL",
+    "LAYOVER_CORS_ORIGINS",
 )
 
 
@@ -113,6 +114,28 @@ def test_database_url_is_hidden_from_repr_and_str(monkeypatch: pytest.MonkeyPatc
 
     assert "hunter2" not in repr(settings)
     assert "hunter2" not in str(settings)
+
+
+def test_cors_origins_default_to_the_local_web_app() -> None:
+    assert Settings().cors_origins == ["http://localhost:3000"]
+
+
+def test_cors_origins_accept_a_comma_separated_list(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("LAYOVER_CORS_ORIGINS", "https://a.example, https://b.example")
+
+    assert Settings().cors_origins == ["https://a.example", "https://b.example"]
+
+
+def test_cors_origins_accept_a_json_list(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("LAYOVER_CORS_ORIGINS", '["https://a.example","https://b.example"]')
+
+    assert Settings().cors_origins == ["https://a.example", "https://b.example"]
+
+
+def test_cors_origins_accept_a_single_origin(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("LAYOVER_CORS_ORIGINS", "https://a.example")
+
+    assert Settings().cors_origins == ["https://a.example"]
 
 
 def test_get_settings_returns_settings() -> None:
