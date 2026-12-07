@@ -4,6 +4,10 @@ PostgreSQL.
 Nothing is kept in Python between calls. A conversation is its row in `conversations` plus the
 checkpoints the graph saved under the same id (its `thread_id`) plus the requests in the ledger,
 so any process that knows the id can continue it, also after another one died mid-run.
+
+One crash window needs care: the process dies after the ledger recorded a human's decision but
+before the graph was resumed. The request is then no longer pending, so no inbox button is left to
+press. `get` and `send` close that window themselves (`_resume_if_decided`).
 """
 
 from collections.abc import Callable
@@ -154,7 +158,7 @@ class ConversationService:
         conversation = self._load(conversation_id)
         graph = self._graphs[conversation.mode]
         config = _config(conversation.id)
-        snapshot = graph.get_state(config)
+        snapshot = self._resume_if_decided(conversation)
         if self._was_cut(snapshot):
             # A process died during the last run. Finish it first, or its half-done step (a
             # refund about to be paid, say) would be skipped by this new message.
@@ -172,6 +176,13 @@ class ConversationService:
         return self._view_of(conversation)
 
     def get(self, conversation_id: str) -> ConversationView:
+        """The conversation as it is now.
+
+        If the graph is paused on a request the ledger already decided (the process died between
+        the ledger write and the resume), it is resumed first, or the conversation would stay
+        stuck. A run cut elsewhere is not finished here: it cannot be told apart from one still
+        running in another request, and the web app polls this call.
+        """
         return self._view_of(self._load(conversation_id))
 
     def list_approvals(self, status: RefundStatus | None) -> list[ApprovalView]:
@@ -227,8 +238,22 @@ class ConversationService:
             raise ConversationNotFound(conversation_id)
         return conversation
 
+    def _resume_if_decided(self, conversation: Conversation) -> Any:
+        """The graph's snapshot, after resuming a pause whose request is no longer pending.
+
+        Safe to repeat: the resume answer comes from the ledger and its `execute` is idempotent.
+        """
+        graph = self._graphs[conversation.mode]
+        snapshot = graph.get_state(_config(conversation.id))
+        if snapshot.interrupts:
+            request = self._ledger.get(snapshot.interrupts[0].value["request_id"])
+            if request is not None and request.status != RefundStatus.PENDING:
+                self._continue(conversation, request)
+                snapshot = graph.get_state(_config(conversation.id))
+        return snapshot
+
     def _view_of(self, conversation: Conversation) -> ConversationView:
-        snapshot = self._graphs[conversation.mode].get_state(_config(conversation.id))
+        snapshot = self._resume_if_decided(conversation)
         return self._view(conversation, snapshot.values, paused=bool(snapshot.interrupts))
 
     def _view(self, conversation: Conversation, state: dict, paused: bool) -> ConversationView:

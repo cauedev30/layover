@@ -188,6 +188,81 @@ def test_the_ledger_wins_over_the_arguments_of_a_late_decide(
     assert [r.status for r in ledger.list()] == [RefundStatus.EXECUTED]
 
 
+def test_get_resumes_a_conversation_left_paused_on_an_approved_request(
+    make_service: Callable[[], ConversationService], ledger: PostgresRefundLedger
+):
+    """The process died after the ledger write and before the resume: nobody can press a button."""
+    dead_process = make_service()
+    conversation_id = _pause(dead_process)
+    request_id = _request_id(dead_process, conversation_id)
+    ledger.decide(request_id, True, "ok", datetime.now(UTC))
+    dead_process.close()
+    del dead_process
+
+    view = make_service().get(conversation_id)
+
+    assert view.status == "active"
+    assert view.pending_refund is None
+    assert view.booking.status == "REFUNDED"
+    assert view.messages[-1].role == "agent"
+    assert "reembolso" in view.messages[-1].text
+    assert ledger.get(request_id).status == RefundStatus.EXECUTED
+    assert [r.status for r in ledger.list()] == [RefundStatus.EXECUTED]
+
+    again = make_service().get(conversation_id)
+
+    assert len(again.messages) == len(view.messages)
+    assert again == view
+    assert [r.status for r in ledger.list()] == [RefundStatus.EXECUTED]
+
+
+def test_get_resumes_a_conversation_left_paused_on_a_rejected_request(
+    make_service: Callable[[], ConversationService], ledger: PostgresRefundLedger
+):
+    dead_process = make_service()
+    conversation_id = _pause(dead_process)
+    request_id = _request_id(dead_process, conversation_id)
+    ledger.decide(request_id, False, "Dados não conferem.", datetime.now(UTC))
+    dead_process.close()
+    del dead_process
+
+    view = make_service().get(conversation_id)
+
+    assert view.status == "active"
+    assert view.booking.status == "CONFIRMED"
+    assert "Dados não conferem." in view.messages[-1].text
+    assert ledger.get(request_id).status == RefundStatus.REJECTED
+    assert ledger.list(RefundStatus.EXECUTED) == []
+
+
+def test_get_leaves_a_conversation_paused_on_a_pending_request_alone(
+    service: ConversationService, ledger: PostgresRefundLedger
+):
+    conversation_id = _pause(service)
+    before = service.get(conversation_id)
+
+    after = service.get(conversation_id)
+
+    assert before.status == after.status == "awaiting_approval"
+    assert len(after.messages) == len(before.messages)
+    assert after == before
+    assert [r.status for r in ledger.list()] == [RefundStatus.PENDING]
+
+
+def test_send_resumes_a_conversation_left_paused_on_a_decided_request(
+    service: ConversationService, ledger: PostgresRefundLedger
+):
+    conversation_id = _pause(service)
+    request_id = _request_id(service, conversation_id)
+    ledger.decide(request_id, True, "ok", datetime.now(UTC))
+
+    view = service.send(conversation_id, "Obrigada!")
+
+    assert [r.status for r in ledger.list()] == [RefundStatus.EXECUTED]
+    assert view.status == "active"
+    assert [m.text for m in view.messages if m.role == "passenger"][-1] == "Obrigada!"
+
+
 def test_send_finishes_a_run_that_a_crash_cut_before_paying(
     service: ConversationService, ledger: PostgresRefundLedger
 ):
