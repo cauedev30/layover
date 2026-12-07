@@ -1,0 +1,90 @@
+import pytest
+from psycopg_pool import ConnectionPool
+
+from layover import bootstrap as bootstrap_module
+from layover.bootstrap import bootstrap
+from layover.config import Mode, Settings
+from layover.rag.embeddings import HashingEmbedder
+from layover.rag.store import RuleStore
+from layover.service import build_service
+
+
+@pytest.fixture
+def no_database_url(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
+    """No `DATABASE_URL` in the environment and no stray `.env` in reach."""
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    monkeypatch.delenv("LAYOVER_MODE", raising=False)
+    monkeypatch.chdir(tmp_path)
+
+
+@pytest.mark.integration
+def test_running_twice_ingests_the_rules_once(
+    pool: ConnectionPool, database_url: str, monkeypatch: pytest.MonkeyPatch
+):
+    settings = Settings(_env_file=None, database_url=database_url, mode=Mode.SCRIPTED)
+    real_ingest = bootstrap_module.ingest
+    calls: list[int] = []
+
+    def counting_ingest(*args, **kwargs) -> int:
+        calls.append(1)
+        return real_ingest(*args, **kwargs)
+
+    monkeypatch.setattr(bootstrap_module, "ingest", counting_ingest)
+
+    bootstrap(pool, settings)
+    bootstrap(pool, settings)
+
+    store = RuleStore(pool)
+    assert (store.count(), store.embedder_name()) == (49, HashingEmbedder().name)
+    assert len(calls) == 1
+
+
+@pytest.mark.integration
+def test_the_command_says_whether_it_ingested_the_rules(
+    database_url: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+):
+    monkeypatch.setenv("DATABASE_URL", database_url)
+    monkeypatch.setenv("LAYOVER_MODE", "scripted")
+
+    bootstrap_module.main()
+    bootstrap_module.main()
+
+    first, second = capsys.readouterr().out.splitlines()
+    assert "49" in first
+    assert "already" in second
+    assert database_url not in first + second
+
+
+@pytest.mark.integration
+def test_it_creates_the_checkpoint_tables(pool: ConnectionPool, database_url: str):
+    bootstrap(pool, Settings(_env_file=None, database_url=database_url, mode=Mode.SCRIPTED))
+
+    with pool.connection() as conn:
+        names = {
+            row["tablename"]
+            for row in conn.execute(
+                "SELECT tablename FROM pg_tables WHERE schemaname = current_schema()"
+            ).fetchall()
+        }
+    assert {"checkpoints", "checkpoint_writes", "checkpoint_blobs"} <= names
+
+
+def test_the_command_without_a_database_url_exits_naming_the_variable(no_database_url: None):
+    with pytest.raises(SystemExit) as exit_info:
+        bootstrap_module.main()
+
+    assert "DATABASE_URL" in str(exit_info.value)
+
+
+def test_build_service_refuses_live_mode(no_database_url: None):
+    settings = Settings(
+        _env_file=None, database_url="postgresql://u:p@localhost/db", mode=Mode.LIVE
+    )
+
+    with pytest.raises(ValueError, match="live mode is not available yet"):
+        build_service(settings)
+
+
+def test_build_service_without_a_database_url_names_the_variable(no_database_url: None):
+    with pytest.raises(ValueError, match="DATABASE_URL"):
+        build_service(Settings(_env_file=None))

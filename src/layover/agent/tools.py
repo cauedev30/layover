@@ -5,6 +5,7 @@ The model proposes, the code checks: every handler reads the booking from the st
 the refund nodes of the graph treat it, because it needs the ledger and the human approval.
 """
 
+import logging
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -24,6 +25,11 @@ from layover.domain.policy import (
     assess_rebooking,
 )
 from layover.rag.types import RuleChunk
+
+logger = logging.getLogger(__name__)
+
+# What the model reads when the rule search fails (an unanswered tool call breaks the next call).
+SEARCH_UNAVAILABLE = "Rule search is unavailable right now; no passages were retrieved."
 
 # The word that opens each refund tool result, as in "REFUND_REJECTED: <note>".
 REFUND_EXECUTED = "REFUND_EXECUTED"
@@ -184,7 +190,11 @@ def _excerpt(chunk: RuleChunk) -> str:
 
 
 def search_rules(state: AgentState, args: SearchRulesArgs, deps: Deps) -> ToolOutcome:
-    chunks = deps.retriever.search(args.query)
+    try:
+        chunks = deps.retriever.search(args.query)
+    except Exception:  # a failing search must still leave the tool call answered
+        logger.exception("rule search failed")
+        return ToolOutcome(SEARCH_UNAVAILABLE)
     if not chunks:
         return ToolOutcome("No rule passages found for this query.")
     return ToolOutcome("\n\n".join(_excerpt(chunk) for chunk in chunks))

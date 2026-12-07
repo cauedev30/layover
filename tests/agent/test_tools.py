@@ -1,11 +1,15 @@
+import logging
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langchain_core.utils.function_calling import convert_to_openai_tool
+from langgraph.checkpoint.memory import InMemorySaver
 
 from layover.agent.deps import Deps
-from layover.agent.scripted import ScriptedChatModel
+from layover.agent.graph import build_graph, run_graph
+from layover.agent.scripted import ScriptedChatModel, call, say
 from layover.agent.tools import (
     DENIAL_TEXT,
     HANDLERS,
@@ -13,6 +17,7 @@ from layover.agent.tools import (
     REFUND_EXECUTED,
     REFUND_FAILED,
     REFUND_REJECTED,
+    SEARCH_UNAVAILABLE,
     TOOL_SCHEMAS,
     GetBookingArgs,
     ListRebookingOptionsArgs,
@@ -144,6 +149,50 @@ def _headed_chunk():
     return RuleChunk(
         source="test", article=None, heading="Anexo", text="bagagem despachada", score=0.0
     )
+
+
+class _BrokenRetriever:
+    """A rule search that fails, as a database that went away would."""
+
+    def search(self, query: str, k: int = 4) -> list[RuleChunk]:
+        raise RuntimeError("database went away")
+
+
+def test_search_rules_answers_unavailable_and_logs_when_the_search_fails(caplog):
+    deps = replace(_deps(), retriever=_BrokenRetriever())
+
+    with caplog.at_level(logging.ERROR, logger="layover.agent.tools"):
+        outcome = _run("search_rules", _state(), SearchRulesArgs(query="reembolso"), deps)
+
+    assert outcome.content == SEARCH_UNAVAILABLE
+    assert outcome.update == {}
+    records = [r for r in caplog.records if r.name == "layover.agent.tools"]
+    assert len(records) == 1
+    assert records[0].exc_info is not None
+
+
+def test_a_graph_run_whose_rule_search_fails_still_ends_with_an_agent_answer():
+    model = ScriptedChatModel(
+        scripts={
+            "LAY001": [
+                call("search_rules", query="prazo do reembolso"),
+                say("Não consegui consultar as regras agora, tente de novo em instantes."),
+            ]
+        }
+    )
+    deps = replace(_deps(), model=model, retriever=_BrokenRetriever())
+    graph = build_graph(deps, InMemorySaver())
+    start = {
+        "messages": [HumanMessage(content="Qual é o prazo do reembolso?")],
+        "booking": build_booking("delay-5h", NOW).model_dump(mode="json"),
+    }
+
+    result = run_graph(graph, start, {"configurable": {"thread_id": "t1"}})
+
+    tool_messages = [m for m in result["messages"] if isinstance(m, ToolMessage)]
+    assert [m.content for m in tool_messages] == [SEARCH_UNAVAILABLE]
+    assert isinstance(result["messages"][-1], AIMessage)
+    assert "Não consegui consultar" in result["messages"][-1].content
 
 
 def test_search_rules_says_so_when_nothing_is_found():

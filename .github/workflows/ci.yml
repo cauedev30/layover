@@ -37,3 +37,21 @@ jobs:
         env:
           DATABASE_URL: postgresql://layover:layover@localhost:5432/layover
         run: uv run pytest -rs
+
+  # Acceptance criterion 3: the conversation survives the death of the API container.
+  kill-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Start PostgreSQL and the API
+        run: docker compose up -d --wait --build
+
+      # Standard library only, so no install step: it runs with the runner's python3.
+      - name: Kill the API in the middle of an approval
+        run: python3 scripts/kill_test.py
+
+      - name: Container logs
+        if: failure()
+        run: docker compose logs
