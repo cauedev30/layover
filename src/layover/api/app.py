@@ -1,6 +1,6 @@
 """The FastAPI app: wiring only (service lifetime, CORS, error shape)."""
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Mapping
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
@@ -36,9 +36,11 @@ _SERVICE_ERRORS: dict[type[Exception], tuple[int, str, str]] = {
 _HTTP_CODES = {404: "not_found", 405: "method_not_allowed"}
 
 
-def _error(status: int, code: str, message: str) -> JSONResponse:
+def _error(
+    status: int, code: str, message: str, headers: Mapping[str, str] | None = None
+) -> JSONResponse:
     body = ErrorBody(error=ErrorDetail(code=code, message=message))
-    return JSONResponse(status_code=status, content=body.model_dump())
+    return JSONResponse(status_code=status, content=body.model_dump(), headers=headers)
 
 
 def _service_error_handler(request: Request, exc: Exception) -> JSONResponse:
@@ -59,7 +61,8 @@ def _invalid_request(request: Request, exc: Exception) -> JSONResponse:
 
 def _http_error(request: Request, exc: Exception) -> JSONResponse:
     assert isinstance(exc, StarletteHTTPException)
-    return _error(exc.status_code, _HTTP_CODES.get(exc.status_code, "http_error"), str(exc.detail))
+    code = _HTTP_CODES.get(exc.status_code, "http_error")
+    return _error(exc.status_code, code, str(exc.detail), exc.headers)
 
 
 def create_app(settings: Settings, service: ConversationService | None = None) -> FastAPI:

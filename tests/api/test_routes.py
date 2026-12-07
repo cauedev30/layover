@@ -359,6 +359,46 @@ def test_openapi_describes_the_views_and_the_error_body(client: TestClient) -> N
         assert name in schemas
 
 
+ERROR_REF = "#/components/schemas/ErrorBody"
+DOCUMENTED_ERRORS = {
+    ("post", "/api/conversations"): {"404", "422"},
+    ("get", "/api/conversations/{conversation_id}"): {"404"},
+    ("post", "/api/conversations/{conversation_id}/messages"): {"404", "409", "422"},
+    ("get", "/api/approvals"): {"422"},
+    ("post", "/api/approvals/{request_id}/decision"): {"404", "422"},
+}
+
+
+def test_openapi_documents_the_error_body_on_every_error_status(client: TestClient) -> None:
+    spec = client.get("/openapi.json").json()
+
+    for (method, path), statuses in DOCUMENTED_ERRORS.items():
+        responses = spec["paths"][path][method]["responses"]
+        for status in statuses:
+            schema = responses[status]["content"]["application/json"]["schema"]
+            assert schema == {"$ref": ERROR_REF}, (method, path, status)
+        # Whatever else a route documents as an error uses the same body.
+        for status, response in responses.items():
+            if status.startswith(("4", "5")):
+                assert response["content"]["application/json"]["schema"] == {"$ref": ERROR_REF}
+
+
+def test_openapi_has_no_default_validation_error_schemas(client: TestClient) -> None:
+    text = client.get("/openapi.json").text
+
+    assert "HTTPValidationError" not in text
+    assert "ValidationError" not in text
+
+
+def test_a_wrong_method_is_405_in_the_error_shape_with_the_allow_header(
+    client: TestClient,
+) -> None:
+    response = client.put("/health")
+
+    _error(response, 405, "method_not_allowed")
+    assert response.headers["allow"] == "GET"
+
+
 def test_a_service_passed_in_is_not_closed_by_the_app(stub: ConversationService) -> None:
     with TestClient(create_app(_settings(), stub)) as client:
         client.get("/health")

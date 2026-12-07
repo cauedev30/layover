@@ -20,6 +20,16 @@ router = APIRouter()
 StatusName = Literal["pending", "approved", "auto_approved", "rejected", "executed"]
 
 
+def _errors(*statuses: int) -> dict[int | str, dict[str, object]]:
+    """Document these statuses with the project's error body.
+
+    FastAPI adds its own `HTTPValidationError` for 422 unless the route declares a 422, so every
+    route with a parameter or a body lists it: `/openapi.json` then shows only the shape the
+    handlers in `app.py` really return, which is what the web app generates its types from.
+    """
+    return {status: {"model": ErrorBody} for status in statuses}
+
+
 def get_service(request: Request) -> ConversationService:
     return request.app.state.service
 
@@ -41,7 +51,7 @@ def scenarios() -> list[Scenario]:
     "/api/conversations",
     status_code=201,
     response_model=ConversationView,
-    responses={404: {"model": ErrorBody}},
+    responses=_errors(404, 422),
 )
 def create_conversation(
     body: CreateConversationRequest, request: Request, service: Service
@@ -53,7 +63,7 @@ def create_conversation(
 @router.get(
     "/api/conversations/{conversation_id}",
     response_model=ConversationView,
-    responses={404: {"model": ErrorBody}},
+    responses=_errors(404, 422),
 )
 def get_conversation(conversation_id: str, service: Service) -> ConversationView:
     return service.get(conversation_id)
@@ -62,7 +72,7 @@ def get_conversation(conversation_id: str, service: Service) -> ConversationView
 @router.post(
     "/api/conversations/{conversation_id}/messages",
     response_model=ConversationView,
-    responses={404: {"model": ErrorBody}, 409: {"model": ErrorBody}},
+    responses=_errors(404, 409, 422),
 )
 def send_message(
     conversation_id: str, body: SendMessageRequest, service: Service
@@ -73,7 +83,7 @@ def send_message(
 @router.get(
     "/api/approvals",
     response_model=list[ApprovalView],
-    responses={422: {"model": ErrorBody}},
+    responses=_errors(422),
 )
 def list_approvals(service: Service, status: StatusName | None = None) -> list[ApprovalView]:
     return service.list_approvals(RefundStatus(status.upper()) if status else None)
@@ -82,7 +92,7 @@ def list_approvals(service: Service, status: StatusName | None = None) -> list[A
 @router.post(
     "/api/approvals/{request_id}/decision",
     response_model=ApprovalView,
-    responses={404: {"model": ErrorBody}},
+    responses=_errors(404, 422),
 )
 def decide(request_id: str, body: DecisionRequest, service: Service) -> ApprovalView:
     return service.decide(request_id, body.decision == "approve", body.note)
