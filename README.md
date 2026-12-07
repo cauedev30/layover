@@ -26,6 +26,51 @@ DATABASE_URL=postgresql://layover:layover@localhost:5432/layover uv run python -
 The search fails, saying so, if the stored articles were embedded with another embedder than the one in use
 (for example, ingested in `scripted` mode and searched in `live` mode): run the ingest again.
 
+## Run it locally
+
+The API keeps every conversation in PostgreSQL, so it needs a database (with pgvector). It runs in `scripted`
+mode (the fake model), so no API key is needed.
+
+```
+uv sync
+docker compose up -d --wait db
+export DATABASE_URL=postgresql://layover:layover@localhost:5432/layover
+uv run python -m layover.bootstrap
+uv run uvicorn --factory layover.api.app:app_from_env
+```
+
+`bootstrap` makes the tables and loads Resolution 400; run it once per database (running it again does nothing).
+The API listens on `http://localhost:8000`; `http://localhost:8000/docs` lists the routes. The browser may call it
+from the origins in `LAYOVER_CORS_ORIGINS` (default `http://localhost:3000`).
+
+The refund story (`delay-5h`) over HTTP, in a second terminal:
+
+```
+curl -s localhost:8000/api/scenarios
+# start a conversation; the answer has its "id" and the two "suggested_messages"
+curl -s -X POST localhost:8000/api/conversations -H 'Content-Type: application/json'   -d '{"scenario_id": "delay-5h"}'
+# send both lines (replace $ID); after the second one the status is "awaiting_approval"
+curl -s -X POST localhost:8000/api/conversations/$ID/messages -H 'Content-Type: application/json'   -d '{"text": "Meu voo atrasou 5 horas, quero meu dinheiro de volta."}'
+curl -s -X POST localhost:8000/api/conversations/$ID/messages -H 'Content-Type: application/json'   -d '{"text": "Prefiro o reembolso integral."}'
+# the human's inbox: the pending request has an "id" ($REQUEST_ID)
+curl -s 'localhost:8000/api/approvals?status=pending'
+curl -s -X POST localhost:8000/api/approvals/$REQUEST_ID/decision -H 'Content-Type: application/json'   -d '{"decision": "approve", "note": "ok"}'
+# the conversation is "active" again, with the refund confirmation
+curl -s localhost:8000/api/conversations/$ID
+```
+
+| Route | Does |
+|---|---|
+| `GET /health` | `{"status": "ok"}` |
+| `GET /api/scenarios` | the four demo scenarios |
+| `POST /api/conversations` | starts a conversation (`201`) |
+| `GET /api/conversations/{id}` | the conversation as it is now |
+| `POST /api/conversations/{id}/messages` | the passenger's next line (1 to 1,000 characters); `409` while a refund waits for a human |
+| `GET /api/approvals?status=pending` | the refund requests; `status` is `pending`, `approved`, `auto_approved`, `rejected` or `executed`, and absent means all |
+| `POST /api/approvals/{request_id}/decision` | `{"decision": "approve" or "reject", "note": ...}`; deciding twice changes nothing |
+
+Every error has the shape `{"error": {"code": "...", "message": "..."}}`.
+
 ## Try the agent in the terminal
 
 No API key, database or network needed: the model is a scripted fake, so every run tells the same story. Flight times and request ids change between runs, because they are relative to the moment you run it.

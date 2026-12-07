@@ -1,13 +1,15 @@
 import secrets
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 
 import psycopg
 import pytest
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
 from psycopg_pool import ConnectionPool
 
-from layover.config import get_settings
+from layover.bootstrap import bootstrap
+from layover.config import Mode, Settings, get_settings
 from layover.domain.refunds import InMemoryRefundLedger, RefundLedger
+from layover.service import ConversationService, build_service
 from layover.storage.db import check_database_url, create_pool, init_schema
 from layover.storage.refunds import PostgresRefundLedger
 
@@ -65,3 +67,31 @@ def pool(database_url: str) -> Iterator[ConnectionPool]:
         yield test_pool
     finally:
         test_pool.close()
+
+
+@pytest.fixture
+def settings(database_url: str, pool: ConnectionPool) -> Settings:
+    """Scripted settings on the throwaway schema, which `pool` has already given its tables."""
+    settings = Settings(_env_file=None, database_url=database_url, mode=Mode.SCRIPTED)
+    bootstrap(pool, settings)
+    return settings
+
+
+@pytest.fixture
+def make_service(settings: Settings) -> Iterator[Callable[[], ConversationService]]:
+    """Builds services on the test schema; every one is closed when the test ends."""
+    built: list[ConversationService] = []
+
+    def make() -> ConversationService:
+        service = build_service(settings)
+        built.append(service)
+        return service
+
+    yield make
+    for service in built:
+        service.close()
+
+
+@pytest.fixture
+def service(make_service: Callable[[], ConversationService]) -> ConversationService:
+    return make_service()

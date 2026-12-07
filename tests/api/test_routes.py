@@ -1,0 +1,499 @@
+"""The HTTP layer: it only translates requests into service calls and service errors into answers.
+
+The unmarked tests use a stub service, so they prove the translation alone. The `integration`
+tests run the central story through HTTP on a real service and PostgreSQL.
+"""
+
+from collections.abc import Iterator
+from datetime import UTC, datetime
+from unittest.mock import create_autospec
+
+import pytest
+from fastapi.testclient import TestClient
+
+from layover.api import app as app_module
+from layover.api.app import create_app
+from layover.config import Mode, Settings
+from layover.domain.refunds import RefundStatus
+from layover.domain.scenarios import build_booking, list_scenarios
+from layover.service import (
+    ApprovalNotFound,
+    ApprovalView,
+    ConversationAwaitingApproval,
+    ConversationNotFound,
+    ConversationService,
+    ConversationView,
+    ScenarioNotFound,
+    UsageView,
+)
+
+NOW = datetime(2026, 12, 7, 12, 0, tzinfo=UTC)
+ORIGIN = "http://localhost:3000"
+SCENARIO = next(s for s in list_scenarios() if s.id == "delay-5h")
+
+
+def _settings(**changes: object) -> Settings:
+    return Settings(_env_file=None, **changes)
+
+
+def _view(conversation_id: str = "c1") -> ConversationView:
+    return ConversationView(
+        id=conversation_id,
+        scenario_id="delay-5h",
+        mode=Mode.SCRIPTED,
+        status="active",
+        booking=build_booking("delay-5h", NOW),
+        messages=[],
+        pending_refund=None,
+        suggested_messages=list(SCENARIO.suggested_messages),
+        usage=UsageView(input_tokens=0, output_tokens=0, cost_usd=0.0, model_ms=0),
+    )
+
+
+def _approval(request_id: str = "r1", status: RefundStatus = RefundStatus.APPROVED) -> ApprovalView:
+    return ApprovalView(
+        id=request_id,
+        conversation_id="c1",
+        tool_call_id="call-1",
+        booking_code="LAY001",
+        passenger_name="Helena Duarte",
+        amount_cents=124_000,
+        basis="DELAY",
+        delay_minutes=300,
+        article="Art. 21",
+        recommendation="Approve: the delay is above four hours.",
+        status=status,
+        created_at=NOW,
+        decided_at=NOW,
+        decision_note=None,
+        executed_at=None,
+    )
+
+
+@pytest.fixture
+def stub() -> ConversationService:
+    return create_autospec(ConversationService, instance=True)
+
+
+@pytest.fixture
+def client(stub: ConversationService) -> TestClient:
+    return TestClient(create_app(_settings(), stub))
+
+
+def _error(response, status: int, code: str) -> dict:
+    assert response.status_code == status
+    body = response.json()
+    assert set(body) == {"error"}
+    assert body["error"]["code"] == code
+    assert isinstance(body["error"]["message"], str)
+    return body["error"]
+
+
+# --- the small routes -------------------------------------------------------------------------
+
+
+def test_health(client: TestClient) -> None:
+    response = client.get("/health")
+
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok"}
+
+
+def test_scenarios_lists_the_four_demo_cases(client: TestClient) -> None:
+    response = client.get("/api/scenarios")
+
+    assert response.status_code == 200
+    assert [s["id"] for s in response.json()] == [s.id for s in list_scenarios()]
+    assert len(response.json()) == 4
+    assert response.json()[0]["suggested_messages"] == list(SCENARIO.suggested_messages)
+
+
+def test_unknown_route_uses_the_error_shape(client: TestClient) -> None:
+    _error(client.get("/api/nothing-here"), 404, "not_found")
+
+
+# --- conversations ----------------------------------------------------------------------------
+
+
+def test_create_conversation_answers_201_with_the_view(
+    client: TestClient, stub: ConversationService
+) -> None:
+    stub.start.return_value = _view()
+
+    response = client.post("/api/conversations", json={"scenario_id": "delay-5h"})
+
+    assert response.status_code == 201
+    assert response.json()["id"] == "c1"
+    assert response.json()["status"] == "active"
+    stub.start.assert_called_once_with("delay-5h", "testclient")
+
+
+def test_create_conversation_with_an_unknown_scenario_is_404(
+    client: TestClient, stub: ConversationService
+) -> None:
+    stub.start.side_effect = ScenarioNotFound("nope")
+
+    _error(
+        client.post("/api/conversations", json={"scenario_id": "nope"}), 404, "scenario_not_found"
+    )
+
+
+def test_create_conversation_without_a_scenario_is_422(
+    client: TestClient, stub: ConversationService
+) -> None:
+    error = _error(client.post("/api/conversations", json={}), 422, "invalid_request")
+
+    assert "scenario_id" in error["message"]
+    stub.start.assert_not_called()
+
+
+def test_get_conversation(client: TestClient, stub: ConversationService) -> None:
+    stub.get.return_value = _view("abc")
+
+    response = client.get("/api/conversations/abc")
+
+    assert response.status_code == 200
+    assert response.json()["id"] == "abc"
+    stub.get.assert_called_once_with("abc")
+
+
+def test_get_unknown_conversation_is_404(client: TestClient, stub: ConversationService) -> None:
+    stub.get.side_effect = ConversationNotFound("abc")
+
+    _error(client.get("/api/conversations/abc"), 404, "conversation_not_found")
+
+
+def test_send_message_passes_the_text_to_the_service(
+    client: TestClient, stub: ConversationService
+) -> None:
+    stub.send.return_value = _view("abc")
+
+    response = client.post("/api/conversations/abc/messages", json={"text": "Olá"})
+
+    assert response.status_code == 200
+    stub.send.assert_called_once_with("abc", "Olá")
+
+
+def test_send_message_accepts_exactly_1000_characters(
+    client: TestClient, stub: ConversationService
+) -> None:
+    stub.send.return_value = _view("abc")
+
+    response = client.post("/api/conversations/abc/messages", json={"text": "a" * 1000})
+
+    assert response.status_code == 200
+
+
+@pytest.mark.parametrize("text", ["", "a" * 1001])
+def test_send_message_with_a_bad_length_is_422_and_never_reaches_the_service(
+    client: TestClient, stub: ConversationService, text: str
+) -> None:
+    response = client.post("/api/conversations/abc/messages", json={"text": text})
+
+    error = _error(response, 422, "invalid_request")
+    assert "text" in error["message"]
+    assert "aaaa" not in error["message"]  # never the submitted value
+    stub.send.assert_not_called()
+
+
+def test_send_message_without_a_text_is_422(client: TestClient, stub: ConversationService) -> None:
+    _error(client.post("/api/conversations/abc/messages", json={}), 422, "invalid_request")
+    stub.send.assert_not_called()
+
+
+def test_send_message_to_an_unknown_conversation_is_404(
+    client: TestClient, stub: ConversationService
+) -> None:
+    stub.send.side_effect = ConversationNotFound("abc")
+
+    _error(
+        client.post("/api/conversations/abc/messages", json={"text": "oi"}),
+        404,
+        "conversation_not_found",
+    )
+
+
+def test_send_message_while_a_refund_is_pending_is_409(
+    client: TestClient, stub: ConversationService
+) -> None:
+    stub.send.side_effect = ConversationAwaitingApproval("abc")
+
+    _error(
+        client.post("/api/conversations/abc/messages", json={"text": "oi"}),
+        409,
+        "awaiting_approval",
+    )
+
+
+# --- approvals --------------------------------------------------------------------------------
+
+
+def test_approvals_without_a_status_lists_all(
+    client: TestClient, stub: ConversationService
+) -> None:
+    stub.list_approvals.return_value = [_approval()]
+
+    response = client.get("/api/approvals")
+
+    assert response.status_code == 200
+    assert [a["id"] for a in response.json()] == ["r1"]
+    stub.list_approvals.assert_called_once_with(None)
+
+
+@pytest.mark.parametrize("status", list(RefundStatus))
+def test_approvals_status_is_the_lowercase_name(
+    client: TestClient, stub: ConversationService, status: RefundStatus
+) -> None:
+    stub.list_approvals.return_value = []
+
+    response = client.get("/api/approvals", params={"status": status.name.lower()})
+
+    assert response.status_code == 200
+    stub.list_approvals.assert_called_once_with(status)
+
+
+@pytest.mark.parametrize("status", ["bogus", "PENDING", ""])
+def test_approvals_with_an_unknown_status_is_422(
+    client: TestClient, stub: ConversationService, status: str
+) -> None:
+    error = _error(client.get("/api/approvals", params={"status": status}), 422, "invalid_request")
+
+    assert "status" in error["message"]
+    stub.list_approvals.assert_not_called()
+
+
+@pytest.mark.parametrize(("decision", "approved"), [("approve", True), ("reject", False)])
+def test_decision_is_passed_to_the_service(
+    client: TestClient, stub: ConversationService, decision: str, approved: bool
+) -> None:
+    stub.decide.return_value = _approval()
+
+    response = client.post("/api/approvals/r1/decision", json={"decision": decision, "note": "ok"})
+
+    assert response.status_code == 200
+    assert response.json()["id"] == "r1"
+    stub.decide.assert_called_once_with("r1", approved, "ok")
+
+
+def test_decision_note_is_optional(client: TestClient, stub: ConversationService) -> None:
+    stub.decide.return_value = _approval()
+
+    client.post("/api/approvals/r1/decision", json={"decision": "approve"})
+
+    stub.decide.assert_called_once_with("r1", True, None)
+
+
+@pytest.mark.parametrize("body", [{}, {"decision": "maybe"}, {"decision": "APPROVE"}])
+def test_decision_other_than_approve_or_reject_is_422(
+    client: TestClient, stub: ConversationService, body: dict
+) -> None:
+    _error(client.post("/api/approvals/r1/decision", json=body), 422, "invalid_request")
+    stub.decide.assert_not_called()
+
+
+def test_decision_on_an_unknown_request_is_404(
+    client: TestClient, stub: ConversationService
+) -> None:
+    stub.decide.side_effect = ApprovalNotFound("r1")
+
+    _error(
+        client.post("/api/approvals/r1/decision", json={"decision": "approve"}),
+        404,
+        "approval_not_found",
+    )
+
+
+# --- CORS, schema, lifetime -------------------------------------------------------------------
+
+
+def test_cors_allows_the_configured_origin(client: TestClient) -> None:
+    response = client.get("/health", headers={"Origin": ORIGIN})
+
+    assert response.headers["access-control-allow-origin"] == ORIGIN
+    assert "access-control-allow-credentials" not in response.headers
+
+
+def test_cors_does_not_allow_another_origin(client: TestClient) -> None:
+    response = client.get("/health", headers={"Origin": "https://evil.example"})
+
+    assert "access-control-allow-origin" not in response.headers
+
+
+def test_cors_preflight_allows_post_with_content_type(client: TestClient) -> None:
+    response = client.options(
+        "/api/conversations",
+        headers={
+            "Origin": ORIGIN,
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "content-type",
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.headers["access-control-allow-origin"] == ORIGIN
+    assert "POST" in response.headers["access-control-allow-methods"]
+
+
+def test_cors_origins_come_from_the_settings(stub: ConversationService) -> None:
+    app = create_app(_settings(cors_origins=["https://web.example"]), stub)
+
+    with TestClient(app) as client:
+        allowed = client.get("/health", headers={"Origin": "https://web.example"})
+        refused = client.get("/health", headers={"Origin": ORIGIN})
+
+    assert allowed.headers["access-control-allow-origin"] == "https://web.example"
+    assert "access-control-allow-origin" not in refused.headers
+
+
+def test_openapi_describes_the_views_and_the_error_body(client: TestClient) -> None:
+    schemas = client.get("/openapi.json").json()["components"]["schemas"]
+
+    for name in (
+        "ConversationView",
+        "MessageView",
+        "PendingRefundView",
+        "UsageView",
+        "ApprovalView",
+        "ErrorBody",
+    ):
+        assert name in schemas
+
+
+def test_a_service_passed_in_is_not_closed_by_the_app(stub: ConversationService) -> None:
+    with TestClient(create_app(_settings(), stub)) as client:
+        client.get("/health")
+
+    stub.close.assert_not_called()
+
+
+def test_without_a_service_the_app_builds_one_and_closes_it_on_shutdown(
+    monkeypatch: pytest.MonkeyPatch, stub: ConversationService
+) -> None:
+    built: list[Settings] = []
+
+    def fake_build(settings: Settings) -> ConversationService:
+        built.append(settings)
+        return stub
+
+    monkeypatch.setattr(app_module, "build_service", fake_build)
+    settings = _settings()
+    stub.get.return_value = _view("abc")
+
+    with TestClient(create_app(settings)) as client:
+        assert client.get("/api/conversations/abc").status_code == 200
+        stub.close.assert_not_called()
+
+    assert built == [settings]
+    stub.close.assert_called_once_with()
+
+
+def test_app_from_env_reads_the_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("LAYOVER_CORS_ORIGINS", "https://env.example")
+    monkeypatch.setattr(
+        app_module,
+        "build_service",
+        lambda settings: create_autospec(ConversationService, instance=True),
+    )
+
+    with TestClient(app_module.app_from_env()) as client:
+        response = client.get("/health", headers={"Origin": "https://env.example"})
+
+    assert response.headers["access-control-allow-origin"] == "https://env.example"
+
+
+# --- the central story, only through HTTP -----------------------------------------------------
+
+
+@pytest.fixture
+def live_client(service: ConversationService, settings: Settings) -> Iterator[TestClient]:
+    """The app on a real service (closed by the `service` fixture, not by the app)."""
+    with TestClient(create_app(settings, service)) as client:
+        yield client
+
+
+def _pause(client: TestClient) -> tuple[str, str]:
+    """A `delay-5h` conversation taken to the pause; returns (conversation id, request id)."""
+    created = client.post("/api/conversations", json={"scenario_id": "delay-5h"})
+    assert created.status_code == 201
+    conversation_id = created.json()["id"]
+    view = created.json()
+    for line in created.json()["suggested_messages"]:
+        response = client.post(
+            f"/api/conversations/{conversation_id}/messages", json={"text": line}
+        )
+        assert response.status_code == 200
+        view = response.json()
+    assert view["status"] == "awaiting_approval"
+    return conversation_id, view["pending_refund"]["request_id"]
+
+
+@pytest.mark.integration
+def test_the_whole_story_runs_through_http(live_client: TestClient) -> None:
+    client = live_client
+
+    conversation_id, request_id = _pause(client)
+
+    pending = client.get("/api/approvals", params={"status": "pending"}).json()
+    assert [(a["id"], a["conversation_id"]) for a in pending] == [(request_id, conversation_id)]
+    assert pending[0]["amount_cents"] == 124_000
+
+    decided = client.post(
+        f"/api/approvals/{request_id}/decision", json={"decision": "approve", "note": "ok"}
+    )
+    assert decided.status_code == 200
+
+    view = client.get(f"/api/conversations/{conversation_id}").json()
+    assert view["status"] == "active"
+    assert view["pending_refund"] is None
+    assert view["booking"]["status"] == "REFUNDED"
+    assert view["messages"][-1]["role"] == "agent"
+    assert client.get("/api/approvals", params={"status": "pending"}).json() == []
+    executed = client.get("/api/approvals", params={"status": "executed"}).json()
+    assert [a["id"] for a in executed] == [request_id]
+    assert executed[0]["status"] == "EXECUTED"
+
+
+@pytest.mark.integration
+def test_a_message_while_a_refund_is_pending_is_409(live_client: TestClient) -> None:
+    conversation_id, _ = _pause(live_client)
+
+    response = live_client.post(
+        f"/api/conversations/{conversation_id}/messages", json={"text": "E agora?"}
+    )
+
+    _error(response, 409, "awaiting_approval")
+    assert live_client.get(f"/api/conversations/{conversation_id}").json()["status"] == (
+        "awaiting_approval"
+    )
+
+
+@pytest.mark.integration
+def test_deciding_twice_answers_200_and_pays_once(
+    live_client: TestClient, service: ConversationService
+) -> None:
+    _, request_id = _pause(live_client)
+    url = f"/api/approvals/{request_id}/decision"
+
+    first = live_client.post(url, json={"decision": "approve"})
+    second = live_client.post(url, json={"decision": "approve"})
+
+    assert first.status_code == second.status_code == 200
+    assert second.json()["status"] == "EXECUTED"
+    executed = service.list_approvals(RefundStatus.EXECUTED)
+    assert [a.id for a in executed] == [request_id]
+    assert second.json()["executed_at"] == first.json()["executed_at"]
+
+
+@pytest.mark.integration
+def test_unknown_ids_are_404_on_a_real_service(live_client: TestClient) -> None:
+    _error(live_client.get("/api/conversations/nope"), 404, "conversation_not_found")
+    _error(
+        live_client.post("/api/approvals/nope/decision", json={"decision": "approve"}),
+        404,
+        "approval_not_found",
+    )
+    _error(
+        live_client.post("/api/conversations", json={"scenario_id": "nope"}),
+        404,
+        "scenario_not_found",
+    )

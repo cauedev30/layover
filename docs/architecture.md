@@ -4,10 +4,10 @@ layover is an agent for a fictional airline ("Layover Linhas Aéreas"). It answe
 ANAC Resolution 400, rebooks on its own, and waits for a human to approve refunds above a limit.
 
 The web UI is deployed to Cloudflare Pages. The host for the API is decided in stage 9 of the
-implementation plan; until then everything runs locally. Today that means the terminal demo, which needs
-no Docker, database or network. The rules can also be loaded into a PostgreSQL with pgvector
-(`docker compose up -d --wait db`, then `python -m layover.rag.ingest`) and searched with
-`python -m layover.rag.retriever`; the agent does not read from it yet.
+implementation plan; until then everything runs locally: the terminal demo (no Docker, database or
+network) and the HTTP API on a PostgreSQL (see "Run it locally" in the README). The rules are loaded into
+the database by `python -m layover.bootstrap` and searched with `python -m layover.rag.retriever`; the
+API's agent reads them from there. The demo still uses the fixed sample rules.
 
 ## System overview
 
@@ -31,7 +31,7 @@ Agent     ──► web /approvals ─┘        │                 │
 | `agent` | The graph, the state, the tools and the prompts | `domain`, `rag`, model |
 | `storage` | Everything that speaks SQL: refund requests, conversations, rule excerpts | PostgreSQL |
 | `service` | The single entry point to the graph: start a conversation, send a message, read, list approvals, decide | `agent`, `storage` |
-| `api` | HTTP: conversation, conversation state, approvals | `service` |
+| `api` | HTTP: conversation, conversation state, approvals; no rules, only translation | `service` |
 | `web` | Passenger chat and the human agent's approvals inbox | `api` |
 | `evals` | Case set, scores and the CI gate | `agent`, Langfuse |
 | `infra` | Deployment walkthrough and the GitHub Actions workflows | None |
@@ -151,6 +151,44 @@ article. That is the point of the fake: it proves the plumbing, not the quality 
 With the real embedder (`text-embedding-3-small`, measured on 2026-12-03), 9 of 10 do. The miss is art. 33, which comes
 fifth. Ten questions are enough to compare embedders, not to estimate how often the search is right. Measure again with
 `uv run pytest -m live tests/rag/test_retriever.py`; today that test fails on the miss.
+
+## Persistence
+
+Nothing lives in the memory of the process: a container can die at any moment and another one continues
+the conversation from the database. Three tables of the project and the checkpointer's own, all in one PostgreSQL:
+
+| Table | Holds |
+|---|---|
+| `rule_chunks` | one row per article of Resolution 400, with its embedding and the embedder's name |
+| `refund_requests` | the refund ledger: every request, its status and who decided it |
+| `conversations` | one row per conversation: scenario, mode, creation time (the id is the graph's `thread_id`) |
+| `checkpoints`, `checkpoint_blobs`, `checkpoint_writes`, `checkpoint_migrations` (the checkpointer's own) | the graph's state after each step, per `thread_id` |
+
+The first three come from `storage/schema.sql`, the checkpointer's from `PostgresSaver.setup()`; the
+service creates none of them, `python -m layover.bootstrap` does, once per deploy.
+
+A conversation is its row, its checkpoints and its requests in the ledger, so any process that knows the
+id can continue it. `ConversationService` is the only code that touches the graph; it keeps no state
+between calls. If a process dies after the human's decision reached the ledger but before the graph
+resumed, `get` and `send` finish the resume.
+
+**A refund is paid once** because two things hold at the database, not in Python:
+
+- `PostgresRefundLedger.execute` is a guarded `UPDATE`: it moves a request to `EXECUTED` only when it is
+  `APPROVED` or `AUTO_APPROVED` and the same booking has no executed request in this conversation, and it
+  says so by its return value. A second call finds nothing to change and returns `False`.
+- A partial unique index, `refund_requests_one_executed_per_booking`, allows one `EXECUTED` request per
+  `(thread_id, booking_code)`, so even two requests executed at the same moment cannot both pay.
+
+## The HTTP API
+
+`api/routes.py` parses the request, calls one `ConversationService` method and returns what it gives; it
+holds no rule. The service's exceptions become answers in `api/app.py`, with one error shape,
+`{"error": {"code", "message"}}`: `scenario_not_found`, `conversation_not_found` and `approval_not_found`
+(404), `awaiting_approval` (409) and `invalid_request` (422; the message names the fields, never the
+values). The endpoints are plain `def`: the service and the connection pool are synchronous, and FastAPI
+runs them in its thread pool. The responses are the service's views, so `/openapi.json` describes them and
+the web app can generate its types from it.
 
 ## Three layers of decision
 

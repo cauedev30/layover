@@ -1,13 +1,12 @@
 """The service on a real PostgreSQL: conversation, checkpoint and ledger all live there."""
 
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from datetime import UTC, datetime
 
 import pytest
 from langgraph.types import Command
 from psycopg_pool import ConnectionPool
 
-from layover.bootstrap import bootstrap
 from layover.config import Mode, Settings
 from layover.domain.refunds import RefundStatus
 from layover.domain.scenarios import build_booking, list_scenarios
@@ -17,7 +16,6 @@ from layover.service import (
     ConversationNotFound,
     ConversationService,
     ScenarioNotFound,
-    build_service,
 )
 from layover.storage.conversations import ConversationStore
 from layover.storage.refunds import PostgresRefundLedger
@@ -25,34 +23,6 @@ from layover.storage.refunds import PostgresRefundLedger
 pytestmark = pytest.mark.integration
 
 SCENARIO = next(s for s in list_scenarios() if s.id == "delay-5h")
-
-
-@pytest.fixture
-def settings(database_url: str, pool: ConnectionPool) -> Settings:
-    """Scripted settings on the throwaway schema, which `pool` has already given its tables."""
-    settings = Settings(_env_file=None, database_url=database_url, mode=Mode.SCRIPTED)
-    bootstrap(pool, settings)
-    return settings
-
-
-@pytest.fixture
-def make_service(settings: Settings) -> Iterator[Callable[[], ConversationService]]:
-    """Builds services on the test schema; every one is closed when the test ends."""
-    built: list[ConversationService] = []
-
-    def make() -> ConversationService:
-        service = build_service(settings)
-        built.append(service)
-        return service
-
-    yield make
-    for service in built:
-        service.close()
-
-
-@pytest.fixture
-def service(make_service: Callable[[], ConversationService]) -> ConversationService:
-    return make_service()
 
 
 @pytest.fixture
