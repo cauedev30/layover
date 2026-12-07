@@ -1,0 +1,308 @@
+"""The conversation service: runs the graph for one conversation at a time, with all its state in
+PostgreSQL.
+
+Nothing is kept in Python between calls. A conversation is its row in `conversations` plus the
+checkpoints the graph saved under the same id (its `thread_id`) plus the requests in the ledger,
+so any process that knows the id can continue it, also after another one died mid-run.
+"""
+
+from collections.abc import Callable
+from datetime import UTC, datetime
+from typing import Any, Literal
+from uuid import uuid4
+
+from langchain_core.messages import AIMessage, HumanMessage
+from langchain_core.runnables import RunnableConfig
+from langgraph.checkpoint.postgres import PostgresSaver
+from langgraph.graph.state import CompiledStateGraph
+from langgraph.types import Command
+from pydantic import AwareDatetime, BaseModel
+
+from layover.agent.deps import Clock, Deps
+from layover.agent.graph import build_graph, run_graph
+from layover.agent.scripted import ScriptedChatModel
+from layover.agent.scripts import SCENARIO_SCRIPTS
+from layover.citations import extract_articles
+from layover.config import Mode, Settings
+from layover.domain.models import Booking
+from layover.domain.policy import RefundBasis
+from layover.domain.refunds import RefundLedger, RefundRequest, RefundStatus
+from layover.domain.scenarios import alternative_flights, build_booking, list_scenarios
+from layover.rag.embeddings import build_embedder
+from layover.rag.retriever import VectorRetriever
+from layover.rag.store import RuleStore
+from layover.storage.conversations import Conversation, ConversationStore
+from layover.storage.db import create_pool
+from layover.storage.refunds import PostgresRefundLedger
+
+
+class ConversationNotFound(Exception):
+    """No conversation has this id."""
+
+
+class ApprovalNotFound(Exception):
+    """No refund request has this id."""
+
+
+class ConversationAwaitingApproval(Exception):
+    """The conversation waits for a human to decide a refund; it takes no new message."""
+
+
+class ScenarioNotFound(Exception):
+    """No demo scenario has this id."""
+
+
+class MessageView(BaseModel):
+    role: Literal["passenger", "agent"]
+    text: str
+    articles: list[str]
+
+
+class UsageView(BaseModel):
+    input_tokens: int
+    output_tokens: int
+    cost_usd: float
+    model_ms: int
+
+
+class PendingRefundView(BaseModel):
+    request_id: str
+    amount_cents: int
+
+
+class ConversationView(BaseModel):
+    id: str
+    scenario_id: str
+    mode: Mode
+    status: Literal["active", "awaiting_approval"]
+    booking: Booking
+    messages: list[MessageView]
+    pending_refund: PendingRefundView | None
+    suggested_messages: list[str]
+    usage: UsageView
+
+
+class ApprovalView(BaseModel):
+    """A `RefundRequest` as the API shows it: the conversation's id is the thread's id."""
+
+    id: str
+    conversation_id: str
+    tool_call_id: str
+    booking_code: str
+    passenger_name: str
+    amount_cents: int
+    basis: RefundBasis
+    delay_minutes: int
+    article: str
+    recommendation: str
+    status: RefundStatus
+    created_at: AwareDatetime
+    decided_at: AwareDatetime | None
+    decision_note: str | None
+    executed_at: AwareDatetime | None
+
+
+def _approval_view(request: RefundRequest) -> ApprovalView:
+    data = request.model_dump()
+    data["conversation_id"] = data.pop("thread_id")
+    return ApprovalView.model_validate(data)
+
+
+def _config(conversation_id: str) -> RunnableConfig:
+    return {"configurable": {"thread_id": conversation_id}}
+
+
+class ConversationService:
+    """Starts conversations, takes the passenger's lines and the human's decisions."""
+
+    def __init__(
+        self,
+        graphs: dict[Mode, CompiledStateGraph],
+        conversations: ConversationStore,
+        ledger: RefundLedger,
+        clock: Clock,
+        settings: Settings,
+        on_close: Callable[[], None] | None = None,
+    ) -> None:
+        self._graphs = graphs
+        self._conversations = conversations
+        self._ledger = ledger
+        self._clock = clock
+        self._settings = settings
+        self._on_close = on_close
+        self._scenarios = {scenario.id: scenario for scenario in list_scenarios()}
+
+    def start(self, scenario_id: str, client_ip: str | None) -> ConversationView:
+        """A new conversation. Nothing is written to the graph: its first run carries the booking.
+
+        `client_ip` is not used yet; the per-visitor limit will hash it into `ip_hash`.
+        """
+        if scenario_id not in self._scenarios:
+            raise ScenarioNotFound(scenario_id)
+        conversation = Conversation(
+            id=uuid4().hex,
+            scenario_id=scenario_id,
+            mode=self._settings.mode,
+            ip_hash=None,
+            created_at=self._clock(),
+        )
+        self._conversations.create(conversation)
+        return self._view(conversation, {}, paused=False)
+
+    def send(self, conversation_id: str, text: str) -> ConversationView:
+        """The passenger's next line; runs the graph until it answers or pauses for a human."""
+        conversation = self._load(conversation_id)
+        graph = self._graphs[conversation.mode]
+        config = _config(conversation.id)
+        snapshot = graph.get_state(config)
+        if self._was_cut(snapshot):
+            # A process died during the last run. Finish it first, or its half-done step (a
+            # refund about to be paid, say) would be skipped by this new message.
+            run_graph(graph, None, config)
+            snapshot = graph.get_state(config)
+        if snapshot.interrupts:
+            # A new message would drop the pause, and the approved refund would never be paid.
+            raise ConversationAwaitingApproval(conversation.id)
+        graph_input: dict[str, Any] = {"messages": [HumanMessage(content=text)]}
+        if not snapshot.values.get("messages"):
+            # The booking's dates are relative to when the conversation started, not to now.
+            booking = build_booking(conversation.scenario_id, conversation.created_at)
+            graph_input["booking"] = booking.model_dump(mode="json")
+        run_graph(graph, graph_input, config)
+        return self._view_of(conversation)
+
+    def get(self, conversation_id: str) -> ConversationView:
+        return self._view_of(self._load(conversation_id))
+
+    def list_approvals(self, status: RefundStatus | None) -> list[ApprovalView]:
+        return [_approval_view(request) for request in self._ledger.list(status)]
+
+    def decide(self, request_id: str, approved: bool, note: str | None) -> ApprovalView:
+        """Record the human's decision in the ledger, then let the paused conversation go on.
+
+        The graph resumes with what the ledger says, not with the arguments: if the decision was
+        already recorded (a retry after a crash), the first one stands.
+        """
+        try:
+            decided = self._ledger.decide(request_id, approved, note or "", self._clock())
+        except KeyError:
+            raise ApprovalNotFound(request_id) from None
+        conversation = self._conversations.get(decided.thread_id)
+        if conversation is not None:
+            self._continue(conversation, decided)
+        current = self._ledger.get(request_id)
+        assert current is not None
+        return _approval_view(current)
+
+    def close(self) -> None:
+        """Release what the service holds (the connection pool); calling it again does nothing."""
+        on_close, self._on_close = self._on_close, None
+        if on_close is not None:
+            on_close()
+
+    def _continue(self, conversation: Conversation, decided: RefundRequest) -> None:
+        graph = self._graphs[conversation.mode]
+        config = _config(conversation.id)
+        snapshot = graph.get_state(config)
+        waiting_for_this = (
+            bool(snapshot.interrupts) and snapshot.interrupts[0].value["request_id"] == decided.id
+        )
+        if waiting_for_this and decided.status in (RefundStatus.APPROVED, RefundStatus.REJECTED):
+            answer = {
+                "approved": decided.status == RefundStatus.APPROVED,
+                "note": decided.decision_note,
+            }
+            run_graph(graph, Command(resume=answer), config)
+        elif self._was_cut(snapshot):
+            run_graph(graph, None, config)
+
+    @staticmethod
+    def _was_cut(snapshot: Any) -> bool:
+        """A run with steps left that is not waiting for a human: the process died in it."""
+        return bool(snapshot.next) and not snapshot.interrupts
+
+    def _load(self, conversation_id: str) -> Conversation:
+        conversation = self._conversations.get(conversation_id)
+        if conversation is None:
+            raise ConversationNotFound(conversation_id)
+        return conversation
+
+    def _view_of(self, conversation: Conversation) -> ConversationView:
+        snapshot = self._graphs[conversation.mode].get_state(_config(conversation.id))
+        return self._view(conversation, snapshot.values, paused=bool(snapshot.interrupts))
+
+    def _view(self, conversation: Conversation, state: dict, paused: bool) -> ConversationView:
+        messages: list[MessageView] = []
+        for message in state.get("messages", []):
+            if isinstance(message, HumanMessage):
+                messages.append(MessageView(role="passenger", text=message.text, articles=[]))
+            elif isinstance(message, AIMessage) and message.text:
+                articles = extract_articles(message.text)
+                messages.append(MessageView(role="agent", text=message.text, articles=articles))
+        said = sum(message.role == "passenger" for message in messages)
+        pending = state.get("pending_refund")
+        usage = state.get("usage", {})
+        booking = state.get("booking")
+        return ConversationView(
+            id=conversation.id,
+            scenario_id=conversation.scenario_id,
+            mode=conversation.mode,
+            status="awaiting_approval" if paused else "active",
+            booking=(
+                Booking.model_validate(booking)
+                if booking
+                else build_booking(conversation.scenario_id, conversation.created_at)
+            ),
+            messages=messages,
+            pending_refund=(
+                PendingRefundView(
+                    request_id=pending["request_id"], amount_cents=pending["amount_cents"]
+                )
+                if paused and pending
+                else None
+            ),
+            suggested_messages=list(self._scenarios[conversation.scenario_id].suggested_messages)[
+                said:
+            ],
+            usage=UsageView(
+                input_tokens=usage.get("input_tokens", 0),
+                output_tokens=usage.get("output_tokens", 0),
+                cost_usd=0.0,  # prices come with the real model
+                model_ms=usage.get("model_ms", 0),
+            ),
+        )
+
+
+def build_service(settings: Settings) -> ConversationService:
+    """The service on the PostgreSQL in `settings`. It makes no tables: run the bootstrap first."""
+    if settings.database_url is None:
+        raise ValueError("DATABASE_URL is not set; the service keeps everything in PostgreSQL")
+    if settings.mode is not Mode.SCRIPTED:
+        raise ValueError("live mode is not available yet")
+    pool = create_pool(settings.database_url.get_secret_value())
+    try:
+        ledger = PostgresRefundLedger(pool)
+
+        def clock() -> datetime:
+            return datetime.now(UTC)  # the one place that reads the real time
+
+        deps = Deps(
+            model=ScriptedChatModel(scripts=SCENARIO_SCRIPTS),
+            retriever=VectorRetriever(RuleStore(pool), build_embedder(settings)),
+            ledger=ledger,
+            clock=clock,
+            approval_limit_cents=settings.refund_approval_limit_cents,
+            flights=alternative_flights,
+        )
+        graph = build_graph(deps, PostgresSaver(pool))
+        return ConversationService(
+            graphs={settings.mode: graph},
+            conversations=ConversationStore(pool),
+            ledger=ledger,
+            clock=clock,
+            settings=settings,
+            on_close=pool.close,
+        )
+    except Exception:
+        pool.close()
+        raise
