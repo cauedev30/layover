@@ -83,3 +83,57 @@ def test_count_by_ip_since_respects_the_date_and_ignores_other_ips(pool: Connect
     assert store.count_by_ip_since("mine", NOW) == 2
     assert store.count_by_ip_since("theirs", NOW) == 1
     assert store.count_by_ip_since("nobody", NOW) == 0
+
+
+# --- the run lease ----------------------------------------------------------------------------
+
+LEASE = timedelta(minutes=2)
+
+
+def test_acquire_run_on_a_free_conversation_succeeds_and_a_second_owner_is_refused(
+    pool: ConnectionPool,
+):
+    store = ConversationStore(pool)
+    store.create(_conversation("c1"))
+
+    assert store.acquire_run("c1", "first", LEASE) is True
+    assert store.acquire_run("c1", "second", LEASE) is False
+    assert store.acquire_run("c1", "first", LEASE) is False  # not re-entrant
+
+
+def test_acquire_run_on_an_unknown_conversation_is_refused(pool: ConnectionPool):
+    assert ConversationStore(pool).acquire_run("nope", "first", LEASE) is False
+
+
+def test_only_the_owner_releases_the_lease(pool: ConnectionPool):
+    store = ConversationStore(pool)
+    store.create(_conversation("c1"))
+    store.acquire_run("c1", "first", LEASE)
+
+    store.release_run("c1", "someone-else")
+    assert store.acquire_run("c1", "second", LEASE) is False
+
+    store.release_run("c1", "first")
+    assert store.acquire_run("c1", "second", LEASE) is True
+
+
+def test_an_expired_lease_is_taken_over_and_the_old_owner_cannot_release_the_new_one(
+    pool: ConnectionPool,
+):
+    store = ConversationStore(pool)
+    store.create(_conversation("c1"))
+    assert store.acquire_run("c1", "dead", timedelta(0)) is True
+
+    assert store.acquire_run("c1", "alive", LEASE) is True
+
+    store.release_run("c1", "dead")
+    assert store.acquire_run("c1", "third", LEASE) is False  # "alive" still holds it
+
+
+def test_the_lease_is_not_part_of_the_conversation(pool: ConnectionPool):
+    store = ConversationStore(pool)
+    conversation = _conversation("c1")
+    store.create(conversation)
+    store.acquire_run("c1", "first", LEASE)
+
+    assert store.get("c1") == conversation

@@ -1,6 +1,6 @@
 """The conversations started through the API, in PostgreSQL."""
 
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from psycopg_pool import ConnectionPool
 from pydantic import AwareDatetime, BaseModel, ConfigDict
@@ -48,6 +48,31 @@ class ConversationStore:
                 (conversation_id,),
             ).fetchone()
         return None if row is None else Conversation.model_validate(row)
+
+    def acquire_run(self, conversation_id: str, owner: str, ttl: timedelta) -> bool:
+        """Take the right to run the graph for this conversation; False if someone holds it.
+
+        The database decides, with its own clock (`now()`), because several processes share the
+        row. A lease nobody released runs out after `ttl`, so a dead process does not block the
+        conversation for good.
+        """
+        with self._pool.connection() as conn:
+            row = conn.execute(
+                "UPDATE conversations SET run_owner = %s, run_lease_until = now() + %s"
+                " WHERE id = %s AND (run_lease_until IS NULL OR run_lease_until < now())"
+                " RETURNING id",
+                (owner, ttl, conversation_id),
+            ).fetchone()
+        return row is not None
+
+    def release_run(self, conversation_id: str, owner: str) -> None:
+        """Give the lease back. Only the owner can: a lease someone else took over stays theirs."""
+        with self._pool.connection() as conn:
+            conn.execute(
+                "UPDATE conversations SET run_owner = NULL, run_lease_until = NULL"
+                " WHERE id = %s AND run_owner = %s",
+                (conversation_id, owner),
+            )
 
     def count_since(self, since: datetime, mode: Mode | None = None) -> int:
         """Conversations created at or after `since`, optionally only those of `mode`."""

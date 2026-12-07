@@ -53,4 +53,10 @@ CREATE TABLE IF NOT EXISTS conversations (
     created_at  timestamptz NOT NULL
 );
 
+-- The run lease: while `run_lease_until` is in the future, `run_owner` is the one request allowed
+-- to run the graph for this conversation. It runs out on its own if that process dies. Added with
+-- ALTER because the table already exists in databases made before the lease.
+ALTER TABLE conversations ADD COLUMN IF NOT EXISTS run_owner text;
+ALTER TABLE conversations ADD COLUMN IF NOT EXISTS run_lease_until timestamptz;
+
 CREATE INDEX IF NOT EXISTS conversations_created_at ON conversations (created_at);
