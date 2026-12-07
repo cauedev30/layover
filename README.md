@@ -40,6 +40,11 @@ uv run uvicorn --factory layover.api.app:app_from_env
 ```
 
 `bootstrap` makes the tables and loads Resolution 400; run it once per database (running it again does nothing).
+
+To run the API in a container instead (it builds the image, starts PostgreSQL and the API, and runs the
+bootstrap on every start), use `docker compose up -d --wait --build`; `python3 scripts/kill_test.py` then kills
+the API container in the middle of an approval and checks that the conversation and the refund survive.
+
 The API listens on `http://localhost:8000`; `http://localhost:8000/docs` lists the routes. The browser may call it
 from the origins in `LAYOVER_CORS_ORIGINS` (default `http://localhost:3000`).
 

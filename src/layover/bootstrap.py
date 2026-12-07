@@ -1,7 +1,7 @@
 """Prepares an empty PostgreSQL for the service: `python -m layover.bootstrap`.
 
 Creates the tables (the app's and the checkpointer's) and loads the rules. The service itself
-creates nothing, so the command runs once per deploy, before the service starts.
+creates nothing, so the command runs before the service starts (it is safe to run on every start).
 """
 
 from langgraph.checkpoint.postgres import PostgresSaver

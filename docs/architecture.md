@@ -165,7 +165,8 @@ the conversation from the database. Three tables of the project and the checkpoi
 | `checkpoints`, `checkpoint_blobs`, `checkpoint_writes`, `checkpoint_migrations` (the checkpointer's own) | the graph's state after each step, per `thread_id` |
 
 The first three come from `storage/schema.sql`, the checkpointer's from `PostgresSaver.setup()`; the
-service creates none of them, `python -m layover.bootstrap` does, once per deploy.
+service creates none of them, `python -m layover.bootstrap` does, before the service starts (the container runs it on every start,
+and running it again changes nothing).
 
 A conversation is its row, its checkpoints and its requests in the ledger, so any process that knows the
 id can continue it. `ConversationService` is the only code that touches the graph; it keeps no state
