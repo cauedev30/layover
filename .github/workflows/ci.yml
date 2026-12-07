@@ -41,6 +41,7 @@ jobs:
   # Acceptance criterion 3: the conversation survives the death of the API container.
   kill-test:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
 

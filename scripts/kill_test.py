@@ -7,11 +7,13 @@ same flow against any API that is already listening (for example a local `uvicor
 
 import argparse
 import json
+import re
 import subprocess
 import sys
 import time
 import urllib.error
 import urllib.request
+from datetime import datetime
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -34,6 +36,30 @@ def expect(step: str, expected: object, got: object) -> None:
 def executed_for(approvals: list[dict], conversation_id: str) -> list[dict]:
     """The requests of one conversation in a list of approvals."""
     return [a for a in approvals if a["conversation_id"] == conversation_id]
+
+
+def parse_docker_time(value: str) -> datetime:
+    """Docker's `StartedAt` (`2026-12-07T14:03:21.123456789Z`, nanoseconds) as an aware datetime.
+
+    The fraction is cut to microseconds, which is all `datetime` holds and keeps the order.
+    """
+    match = re.fullmatch(r"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.(\d+))?Z", value.strip())
+    if match is None:
+        raise CheckFailed(
+            mismatch_message("Docker start time format", "YYYY-MM-DDTHH:MM:SS[.f]Z", value)
+        )
+    whole, fraction = match.groups()
+    return datetime.fromisoformat(f"{whole}.{(fraction or '').ljust(6, '0')[:6]}+00:00")
+
+
+def check_restarted(started_before: str, started_after: str) -> None:
+    """The API only counts as restarted if its second start time is later than the first."""
+    if parse_docker_time(started_after) <= parse_docker_time(started_before):
+        raise CheckFailed(
+            mismatch_message(
+                "API start time after the restart", f"later than {started_before}", started_after
+            )
+        )
 
 
 def last_agent_message(view: dict) -> str:
@@ -73,6 +99,25 @@ def docker(*args: str) -> None:
     subprocess.run(["docker", "compose", *args], cwd=REPO_ROOT, check=True)
 
 
+def api_started_at() -> str:
+    """When the `api` container's current process started, as Docker reports it."""
+    container = subprocess.run(
+        ["docker", "compose", "ps", "-q", "api"],
+        cwd=REPO_ROOT,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+    if not container:
+        raise CheckFailed(mismatch_message("the api container", "an id", container))
+    return subprocess.run(
+        ["docker", "inspect", "-f", "{{.State.StartedAt}}", container],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+
+
 def run(base_url: str, kill: bool) -> None:
     wait_for_health(base_url)
     print("1. the API is healthy")
@@ -91,10 +136,16 @@ def run(base_url: str, kill: bool) -> None:
     print(f"2. conversation {conversation_id} is waiting for a human to decide {request_id}")
 
     if kill:
+        started_before = api_started_at()
         docker("kill", "api")
         docker("up", "-d", "--wait", "api")
         wait_for_health(base_url)
-        print("3. the API container was killed and started again")
+        started_after = api_started_at()
+        check_restarted(started_before, started_after)
+        print(
+            "3. the API container was killed and started again "
+            f"(started at {started_before}, then at {started_after})"
+        )
     else:
         print("3. skipped (--no-kill): the API was not killed")
 

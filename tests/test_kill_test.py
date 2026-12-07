@@ -60,3 +60,33 @@ def test_last_agent_message_is_the_text_of_the_last_agent_turn(kill_test) -> Non
 
 def test_last_agent_message_is_empty_when_the_agent_has_not_spoken(kill_test) -> None:
     assert kill_test.last_agent_message({"messages": [{"role": "passenger", "text": "oi"}]}) == ""
+
+
+def test_parse_docker_time_keeps_the_order_of_nanosecond_timestamps(kill_test) -> None:
+    earlier = kill_test.parse_docker_time("2026-12-07T14:03:21.123456789Z")
+    later = kill_test.parse_docker_time("2026-12-07T14:03:21.123457999Z")
+
+    assert earlier.tzinfo is not None
+    assert earlier < later
+
+
+def test_parse_docker_time_accepts_a_time_without_a_fraction(kill_test) -> None:
+    parsed = kill_test.parse_docker_time("2026-12-07T14:03:21Z")
+
+    assert parsed < kill_test.parse_docker_time("2026-12-07T14:03:22.5Z")
+
+
+def test_check_restarted_passes_when_the_second_start_is_later(kill_test) -> None:
+    kill_test.check_restarted("2026-12-07T14:03:21.123456789Z", "2026-12-07T14:03:29.000000001Z")
+
+
+def test_check_restarted_fails_when_the_start_time_is_the_same(kill_test) -> None:
+    started = "2026-12-07T14:03:21.123456789Z"
+
+    with pytest.raises(kill_test.CheckFailed, match="API start time"):
+        kill_test.check_restarted(started, started)
+
+
+def test_check_restarted_fails_when_the_second_start_is_earlier(kill_test) -> None:
+    with pytest.raises(kill_test.CheckFailed, match="API start time"):
+        kill_test.check_restarted("2026-12-07T14:03:29.0Z", "2026-12-07T14:03:21.0Z")
