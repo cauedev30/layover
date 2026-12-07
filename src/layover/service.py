@@ -5,13 +5,19 @@ Nothing is kept in Python between calls. A conversation is its row in `conversat
 checkpoints the graph saved under the same id (its `thread_id`) plus the requests in the ledger,
 so any process that knows the id can continue it, also after another one died mid-run.
 
+Only one request runs the graph of a conversation at a time. It takes a lease on the
+conversation's row (`ConversationStore.acquire_run`) and gives it back when done; a lease nobody
+gives back runs out after `RUN_LEASE`. So "the graph has steps left and nobody holds the lease"
+means a process died mid-run, and `get`, `send` and a repeated `decide` finish that run.
+
 One crash window needs care: the process dies after the ledger recorded a human's decision but
 before the graph was resumed. The request is then no longer pending, so no inbox button is left to
 press. `get` and `send` close that window themselves (`_resume_if_decided`).
 """
 
-from collections.abc import Callable
-from datetime import UTC, datetime
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 from uuid import uuid4
 
@@ -52,8 +58,20 @@ class ConversationAwaitingApproval(Exception):
     """The conversation waits for a human to decide a refund; it takes no new message."""
 
 
+class ConversationBusy(Exception):
+    """Another request is running this conversation's graph right now."""
+
+
 class ScenarioNotFound(Exception):
     """No demo scenario has this id."""
+
+
+# How long a request may hold a conversation's graph. A run takes seconds; the lease only has to
+# outlive one, and it frees a conversation whose process died.
+RUN_LEASE = timedelta(minutes=2)
+
+
+ConversationStatus = Literal["active", "awaiting_approval", "running"]
 
 
 class MessageView(BaseModel):
@@ -78,7 +96,9 @@ class ConversationView(BaseModel):
     id: str
     scenario_id: str
     mode: Mode
-    status: Literal["active", "awaiting_approval"]
+    # `running`: a request is past the pause and still working (its answer is not there yet).
+    # Clients keep polling while the status is `awaiting_approval` or `running`.
+    status: ConversationStatus
     booking: Booking
     messages: list[MessageView]
     pending_refund: PendingRefundView | None
@@ -151,39 +171,49 @@ class ConversationService:
             created_at=self._clock(),
         )
         self._conversations.create(conversation)
-        return self._view(conversation, {}, paused=False)
+        return self._view(conversation, {}, "active")
 
     def send(self, conversation_id: str, text: str) -> ConversationView:
-        """The passenger's next line; runs the graph until it answers or pauses for a human."""
+        """The passenger's next line; runs the graph until it answers or pauses for a human.
+
+        Raises `ConversationBusy` when another request is running this conversation.
+        """
         conversation = self._load(conversation_id)
         graph = self._graphs[conversation.mode]
         config = _config(conversation.id)
-        snapshot = self._resume_if_decided(conversation)
-        if self._was_cut(snapshot):
-            # A process died during the last run. Finish it first, or its half-done step (a
-            # refund about to be paid, say) would be skipped by this new message.
-            run_graph(graph, None, config)
+        with self._run_lease(conversation.id) as held:
+            if not held:
+                raise ConversationBusy(conversation.id)
+            snapshot = self._settle(conversation)
+            if snapshot.interrupts:
+                # A new message would drop the pause, and the approved refund would never be paid.
+                raise ConversationAwaitingApproval(conversation.id)
+            graph_input: dict[str, Any] = {"messages": [HumanMessage(content=text)]}
+            if not snapshot.values.get("messages"):
+                # The booking's dates are relative to when the conversation started, not to now.
+                booking = build_booking(conversation.scenario_id, conversation.created_at)
+                graph_input["booking"] = booking.model_dump(mode="json")
+            run_graph(graph, graph_input, config)
             snapshot = graph.get_state(config)
-        if snapshot.interrupts:
-            # A new message would drop the pause, and the approved refund would never be paid.
-            raise ConversationAwaitingApproval(conversation.id)
-        graph_input: dict[str, Any] = {"messages": [HumanMessage(content=text)]}
-        if not snapshot.values.get("messages"):
-            # The booking's dates are relative to when the conversation started, not to now.
-            booking = build_booking(conversation.scenario_id, conversation.created_at)
-            graph_input["booking"] = booking.model_dump(mode="json")
-        run_graph(graph, graph_input, config)
-        return self._view_of(conversation)
+        return self._view_of(conversation, snapshot)
 
     def get(self, conversation_id: str) -> ConversationView:
         """The conversation as it is now.
 
-        If the graph is paused on a request the ledger already decided (the process died between
-        the ledger write and the resume), it is resumed first, or the conversation would stay
-        stuck. A run cut elsewhere is not finished here: it cannot be told apart from one still
-        running in another request, and the web app polls this call.
+        When no other request is running it, the call first mends what a dead process left: a
+        pause on a request the ledger already decided is resumed (or the conversation would stay
+        stuck), and a run cut short is finished. The lease makes that safe, since with nobody
+        holding it a run with steps left can only be a dead one. While another request holds the
+        lease, the graph is not touched and the view says `running` if that request is past the
+        pause. The web app polls this call.
         """
-        return self._view_of(self._load(conversation_id))
+        conversation = self._load(conversation_id)
+        with self._run_lease(conversation.id) as held:
+            if held:
+                snapshot = self._settle(conversation)
+            else:
+                snapshot = self._graphs[conversation.mode].get_state(_config(conversation.id))
+        return self._view_of(conversation, snapshot)
 
     def list_approvals(self, status: RefundStatus | None) -> list[ApprovalView]:
         return [_approval_view(request) for request in self._ledger.list(status)]
@@ -192,7 +222,9 @@ class ConversationService:
         """Record the human's decision in the ledger, then let the paused conversation go on.
 
         The graph resumes with what the ledger says, not with the arguments: if the decision was
-        already recorded (a retry after a crash), the first one stands.
+        already recorded (a retry after a crash), the first one stands. When another request holds
+        the conversation's lease, the decision is only recorded: that request, or the next `get`,
+        carries it on from the ledger.
         """
         try:
             decided = self._ledger.decide(request_id, approved, note or "", self._clock())
@@ -200,7 +232,9 @@ class ConversationService:
             raise ApprovalNotFound(request_id) from None
         conversation = self._conversations.get(decided.thread_id)
         if conversation is not None:
-            self._continue(conversation, decided)
+            with self._run_lease(conversation.id) as held:
+                if held:
+                    self._continue(conversation, decided)
         current = self._ledger.get(request_id)
         assert current is not None
         return _approval_view(current)
@@ -252,11 +286,46 @@ class ConversationService:
                 snapshot = graph.get_state(_config(conversation.id))
         return snapshot
 
-    def _view_of(self, conversation: Conversation) -> ConversationView:
-        snapshot = self._resume_if_decided(conversation)
-        return self._view(conversation, snapshot.values, paused=bool(snapshot.interrupts))
+    @contextmanager
+    def _run_lease(self, conversation_id: str) -> Iterator[bool]:
+        """Try to take the right to run this conversation's graph; yields whether it was taken.
 
-    def _view(self, conversation: Conversation, state: dict, paused: bool) -> ConversationView:
+        A fresh owner per run, and only the owner gives the lease back, so a request whose lease
+        ran out cannot free the one that took over.
+        """
+        owner = uuid4().hex
+        held = self._conversations.acquire_run(conversation_id, owner, RUN_LEASE)
+        try:
+            yield held
+        finally:
+            if held:
+                self._conversations.release_run(conversation_id, owner)
+
+    def _settle(self, conversation: Conversation) -> Any:
+        """The snapshot after mending what a dead process left. Call it holding the lease."""
+        snapshot = self._resume_if_decided(conversation)
+        if self._was_cut(snapshot):
+            # The process died during the last run. Finish it, or its half-done step (a refund
+            # about to be paid, say) would be skipped by whatever comes next.
+            graph = self._graphs[conversation.mode]
+            config = _config(conversation.id)
+            run_graph(graph, None, config)
+            snapshot = graph.get_state(config)
+        return snapshot
+
+    def _view_of(self, conversation: Conversation, snapshot: Any) -> ConversationView:
+        status: ConversationStatus
+        if snapshot.interrupts:
+            status = "awaiting_approval"
+        elif snapshot.next:
+            status = "running"
+        else:
+            status = "active"
+        return self._view(conversation, snapshot.values, status)
+
+    def _view(
+        self, conversation: Conversation, state: dict, status: ConversationStatus
+    ) -> ConversationView:
         messages: list[MessageView] = []
         for message in state.get("messages", []):
             if isinstance(message, HumanMessage):
@@ -272,7 +341,7 @@ class ConversationService:
             id=conversation.id,
             scenario_id=conversation.scenario_id,
             mode=conversation.mode,
-            status="awaiting_approval" if paused else "active",
+            status=status,
             booking=(
                 Booking.model_validate(booking)
                 if booking
@@ -283,7 +352,7 @@ class ConversationService:
                 PendingRefundView(
                     request_id=pending["request_id"], amount_cents=pending["amount_cents"]
                 )
-                if paused and pending
+                if status == "awaiting_approval" and pending
                 else None
             ),
             suggested_messages=list(self._scenarios[conversation.scenario_id].suggested_messages)[

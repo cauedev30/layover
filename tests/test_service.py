@@ -1,7 +1,7 @@
 """The service on a real PostgreSQL: conversation, checkpoint and ledger all live there."""
 
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from langgraph.types import Command
@@ -13,6 +13,7 @@ from layover.domain.scenarios import build_booking, list_scenarios
 from layover.service import (
     ApprovalNotFound,
     ConversationAwaitingApproval,
+    ConversationBusy,
     ConversationNotFound,
     ConversationService,
     ScenarioNotFound,
@@ -46,6 +47,32 @@ def _request_id(service: ConversationService, conversation_id: str) -> str:
     pending = service.get(conversation_id).pending_refund
     assert pending is not None
     return pending.request_id
+
+
+def _cut_before_paying(
+    service: ConversationService, ledger: PostgresRefundLedger, conversation_id: str
+) -> None:
+    """The process "dies" right before the payment: approved in the ledger, resumed, and the graph
+    stopped ahead of `execute_refund` with nothing paid yet."""
+    request_id = _request_id(service, conversation_id)
+    ledger.decide(request_id, True, "ok", datetime.now(UTC))
+    graph = service._graphs[Mode.SCRIPTED]
+    config = {"configurable": {"thread_id": conversation_id}}
+    graph.invoke(
+        Command(resume={"approved": True, "note": "ok"}),
+        config,
+        interrupt_before=["execute_refund"],
+        durability="sync",
+    )
+    cut = graph.get_state(config)
+    assert cut.next == ("execute_refund",)
+    assert not cut.interrupts
+    assert ledger.list(RefundStatus.EXECUTED) == []
+
+
+def _request_id_from_ledger(ledger: PostgresRefundLedger) -> str:
+    (request,) = ledger.list()
+    return request.id
 
 
 def _agent_texts(service: ConversationService, conversation_id: str) -> list[str]:
@@ -261,6 +288,128 @@ def test_send_finishes_a_run_that_a_crash_cut_before_paying(
     passenger = [m.text for m in view.messages if m.role == "passenger"]
     assert passenger[-1] == "Obrigada!"
     assert any("reembolso" in text for text in _agent_texts(service, conversation_id))
+
+
+# --- one graph run per conversation: the lease --------------------------------------------------
+
+HOLDER = "another-request"
+LONG = timedelta(minutes=5)
+
+
+def test_send_while_another_request_holds_the_lease_is_busy_and_leaves_it_alone(
+    service: ConversationService, pool: ConnectionPool
+):
+    store = ConversationStore(pool)
+    conversation_id = service.start("delay-5h", None).id
+    assert store.acquire_run(conversation_id, HOLDER, LONG)
+
+    with pytest.raises(ConversationBusy):
+        service.send(conversation_id, SCENARIO.suggested_messages[0])
+
+    assert service.get(conversation_id).messages == []
+    assert store.acquire_run(conversation_id, "intruder", LONG) is False  # still the holder's
+    store.release_run(conversation_id, HOLDER)
+
+    view = service.send(conversation_id, SCENARIO.suggested_messages[0])
+
+    assert view.messages[0].text == SCENARIO.suggested_messages[0]
+
+
+def test_every_call_gives_the_lease_back(service: ConversationService, pool: ConnectionPool):
+    store = ConversationStore(pool)
+
+    def free(conversation_id: str) -> bool:
+        taken = store.acquire_run(conversation_id, "probe", LONG)
+        store.release_run(conversation_id, "probe")
+        return taken
+
+    conversation_id = _pause(service)
+    assert free(conversation_id)
+    with pytest.raises(ConversationAwaitingApproval):
+        service.send(conversation_id, "Alguma novidade?")
+    assert free(conversation_id)  # also when the send was refused
+    service.get(conversation_id)
+    assert free(conversation_id)
+    service.decide(_request_id(service, conversation_id), True, None)
+    assert free(conversation_id)
+
+
+def test_get_while_another_request_runs_the_graph_does_not_touch_it(
+    service: ConversationService, ledger: PostgresRefundLedger, pool: ConnectionPool
+):
+    store = ConversationStore(pool)
+    conversation_id = _pause(service)
+    _cut_before_paying(service, ledger, conversation_id)
+    assert store.acquire_run(conversation_id, HOLDER, LONG)
+
+    view = service.get(conversation_id)
+
+    assert view.status == "running"
+    assert view.pending_refund is None
+    assert ledger.list(RefundStatus.EXECUTED) == []  # nothing resumed behind the holder's back
+    assert service._graphs[Mode.SCRIPTED].get_state(
+        {"configurable": {"thread_id": conversation_id}}
+    ).next == ("execute_refund",)
+
+
+def test_get_finishes_a_run_a_crash_cut_when_nobody_holds_the_lease(
+    service: ConversationService, ledger: PostgresRefundLedger
+):
+    conversation_id = _pause(service)
+    _cut_before_paying(service, ledger, conversation_id)
+
+    view = service.get(conversation_id)
+
+    assert [r.status for r in ledger.list()] == [RefundStatus.EXECUTED]
+    assert view.status == "active"
+    assert view.booking.status == "REFUNDED"
+    assert "reembolso" in view.messages[-1].text
+    assert service.get(conversation_id) == view
+    assert [r.status for r in ledger.list()] == [RefundStatus.EXECUTED]
+
+
+def test_decide_while_another_request_holds_the_lease_records_it_and_resumes_later(
+    service: ConversationService, ledger: PostgresRefundLedger, pool: ConnectionPool
+):
+    store = ConversationStore(pool)
+    conversation_id = _pause(service)
+    request_id = _request_id(service, conversation_id)
+    assert store.acquire_run(conversation_id, HOLDER, LONG)
+
+    approval = service.decide(request_id, True, "ok")
+
+    assert approval.status == RefundStatus.APPROVED
+    assert ledger.list(RefundStatus.EXECUTED) == []
+    config = {"configurable": {"thread_id": conversation_id}}
+    assert service._graphs[Mode.SCRIPTED].get_state(config).interrupts  # still paused
+    store.release_run(conversation_id, HOLDER)
+
+    view = service.get(conversation_id)
+
+    assert view.status == "active"
+    assert view.booking.status == "REFUNDED"
+    assert [r.status for r in ledger.list()] == [RefundStatus.EXECUTED]
+    assert service.decide(request_id, True, "ok").status == RefundStatus.EXECUTED
+    assert [r.status for r in ledger.list()] == [RefundStatus.EXECUTED]
+
+
+def test_decide_again_after_a_crash_that_followed_the_payment_finishes_the_run(
+    service: ConversationService, ledger: PostgresRefundLedger
+):
+    """The node paid and the process died before the checkpoint: the retry must not pay twice."""
+    conversation_id = _pause(service)
+    _cut_before_paying(service, ledger, conversation_id)
+    request_id = _request_id_from_ledger(ledger)
+    assert ledger.execute(request_id, datetime.now(UTC)) is True  # the node ran, the save did not
+
+    approval = service.decide(request_id, True, "ok")
+
+    assert approval.status == RefundStatus.EXECUTED
+    assert [r.status for r in ledger.list()] == [RefundStatus.EXECUTED]
+    view = service.get(conversation_id)
+    assert view.status == "active"
+    assert view.booking.status == "REFUNDED"
+    assert "reembolso" in view.messages[-1].text
 
 
 def test_unknown_things_have_their_own_errors(service: ConversationService):
