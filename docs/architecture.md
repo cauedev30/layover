@@ -185,8 +185,13 @@ lease is taken:
 
 - `send` answers `409 conversation_busy`: the passenger's line was not taken, and they can send it again.
 - `decide` still writes the decision to the ledger, which is what counts, and returns without resuming the
-  graph; the request that holds the lease, or the next `get`, carries it on from the ledger.
+  graph (its answer is `APPROVED`, not yet `EXECUTED`). The next `get`, or a repeated `decide`, carries it on
+  from the ledger; the request holding the lease may not, if it read the ledger before the decision.
 - `get` does not touch the graph and shows what the last checkpoint says.
+
+If a process dies while it holds the lease, the conversation waits up to those two minutes: `get` shows
+`running` or `awaiting_approval` without healing, `send` answers `409 conversation_busy`, and `decide` only
+records. A client that keeps polling heals it on its own once the lease expires.
 
 This is also what lets `get` finish a cut run: with every run holding the lease, a graph that has steps left
 and a free lease can only belong to a process that died.

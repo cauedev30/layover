@@ -223,8 +223,8 @@ class ConversationService:
 
         The graph resumes with what the ledger says, not with the arguments: if the decision was
         already recorded (a retry after a crash), the first one stands. When another request holds
-        the conversation's lease, the decision is only recorded: that request, or the next `get`,
-        carries it on from the ledger.
+        the conversation's lease, the decision is only recorded: the next `get`, or a repeated
+        `decide`, carries it on from the ledger.
         """
         try:
             decided = self._ledger.decide(request_id, approved, note or "", self._clock())
