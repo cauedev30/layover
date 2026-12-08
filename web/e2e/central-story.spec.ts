@@ -1,5 +1,4 @@
 import { expect, test } from "@playwright/test";
-import { APPROVALS_POLL_MS } from "../lib/useApprovals";
 import { CONVERSATION_POLL_MS } from "../lib/useConversation";
 import {
   PAID_TEXT,
@@ -7,8 +6,10 @@ import {
   SCENARIOS,
   approvalsLoaded,
   decidedRow,
+  expectPaidOnce,
   pendingCard,
   playToApproval,
+  rejectWaiting,
   requestIdOf,
   say,
 } from "./helpers";
@@ -16,8 +17,7 @@ import {
 // Acceptance criteria 1 and 2: a visitor plays the passenger in one tab and the approver in another.
 
 // A negative assertion ("still exactly one payment") passes at once unless a late duplicate has had time to
-// show up, so the tests wait one poll of the screen plus a margin before asserting it.
-const APPROVALS_SETTLE_MS = APPROVALS_POLL_MS + 500;
+// show up, so the tests wait one poll of the chat plus a margin before asserting it.
 const CONVERSATION_SETTLE_MS = CONVERSATION_POLL_MS + 500;
 
 test("the passenger waits, the approver pays, the passenger is told", async ({ page, context }) => {
@@ -42,7 +42,7 @@ test("the passenger waits, the approver pays, the passenger is told", async ({ p
   await expect(decidedRow(approvals, requestId)).toContainText("Pago em");
 });
 
-test("a double click on Aprovar reembolso pays once", async ({ page, context }) => {
+test("a double click on Aprovar reembolso pays once", async ({ page, context, request }) => {
   const id = await playToApproval(page);
 
   const approvals = await context.newPage();
@@ -57,14 +57,13 @@ test("a double click on Aprovar reembolso pays once", async ({ page, context }) 
   await approvals.bringToFront();
   await expect(decidedRow(approvals, requestId)).toContainText("Pago em");
 
-  await approvals.waitForTimeout(APPROVALS_SETTLE_MS);
-  await expect(decidedRow(approvals, requestId)).toHaveCount(1);
   await page.bringToFront();
   await page.waitForTimeout(CONVERSATION_SETTLE_MS);
   await expect(page.getByRole("log").getByText(PAID_TEXT)).toHaveCount(1);
+  await expectPaidOnce(request, id);
 });
 
-test("two approvers deciding at the same moment pay once", async ({ page, context }) => {
+test("two approvers deciding at the same moment pay once", async ({ page, context, request }) => {
   const id = await playToApproval(page);
 
   const first = await context.newPage();
@@ -86,11 +85,10 @@ test("two approvers deciding at the same moment pay once", async ({ page, contex
   await first.bringToFront();
   await expect(decidedRow(first, requestId)).toContainText("Pago em");
 
-  await first.waitForTimeout(APPROVALS_SETTLE_MS);
-  await expect(decidedRow(first, requestId)).toHaveCount(1);
   await page.bringToFront();
   await page.waitForTimeout(CONVERSATION_SETTLE_MS);
   await expect(page.getByRole("log").getByText(PAID_TEXT)).toHaveCount(1);
+  await expectPaidOnce(request, id);
 });
 
 test("a rejection reaches the passenger with the reason, and the chat works again", async ({
@@ -140,21 +138,31 @@ test("reloading in the middle of a conversation keeps the messages", async ({ pa
   ).toBeVisible();
 });
 
-test("Ver conversa opens that conversation's chat in a new page", async ({ page, context }) => {
+test("Ver conversa opens that conversation's chat in a new page", async ({
+  page,
+  context,
+  request,
+}) => {
   const id = await playToApproval(page);
+  try {
+    const approvals = await context.newPage();
+    await approvals.goto("/approvals");
+    await approvalsLoaded(approvals);
+    const card = pendingCard(approvals, id);
+    await expect(card).toBeVisible();
 
-  const approvals = await context.newPage();
-  await approvals.goto("/approvals");
-  await approvalsLoaded(approvals);
-  const card = pendingCard(approvals, id);
-  await expect(card).toBeVisible();
+    const opened = context.waitForEvent("page");
+    await card.getByRole("link", { name: /Ver conversa/ }).click();
+    const chat = await opened;
+    await chat.waitForURL(/[?&]c=/);
 
-  const opened = context.waitForEvent("page");
-  await card.getByRole("link", { name: /Ver conversa/ }).click();
-  const chat = await opened;
-  await chat.waitForURL(/[?&]c=/);
-
-  expect(new URL(chat.url()).searchParams.get("c")).toBe(id);
-  await expect(chat.getByRole("log").getByText(SCENARIOS.refund.lines[0], { exact: true })).toBeVisible();
-  await expect(chat.getByText(PENDING_TEXT)).toBeVisible();
+    expect(new URL(chat.url()).searchParams.get("c")).toBe(id);
+    await expect(
+      chat.getByRole("log").getByText(SCENARIOS.refund.lines[0], { exact: true }),
+    ).toBeVisible();
+    await expect(chat.getByText(PENDING_TEXT)).toBeVisible();
+  } finally {
+    // The request is still waiting: leave the queue as the test found it.
+    await rejectWaiting(request, id);
+  }
 });

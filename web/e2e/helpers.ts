@@ -117,6 +117,21 @@ async function reject(request: APIRequestContext, requestId: string): Promise<vo
   expect(response.ok()).toBe(true);
 }
 
+/** Asserts, through the API, that the conversation has exactly one refund request and that it was paid. */
+export async function expectPaidOnce(
+  request: APIRequestContext,
+  conversationId: string,
+): Promise<void> {
+  const response = await request.get(`${API_URL}/api/approvals`);
+  expect(response.ok()).toBe(true);
+  const all = (await response.json()) as (WaitingRequest & { status: string })[];
+  const own = all.filter((item) => item.conversation_id === conversationId);
+  expect(
+    own.map((item) => item.status),
+    "one refund request for the conversation, paid",
+  ).toEqual(["EXECUTED"]);
+}
+
 /** Leaves the waiting queue as the test found it: rejects the request of one conversation, if any. */
 export async function rejectWaiting(
   request: APIRequestContext,
