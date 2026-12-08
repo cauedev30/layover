@@ -69,7 +69,7 @@ export function formatDate(iso: string, timeZone?: string): string {
  * approval carries "Art. 21, I". Both become "Resolução 400, art. …".
  */
 export function formatArticle(article: string): string {
-  const bare = article.trim().replace(/^art\.?\s*/i, "");
+  const bare = article.trim().replace(/^art(?:igo|\.)?\s*/i, "");
   return `Resolução 400, art. ${bare}`;
 }
 

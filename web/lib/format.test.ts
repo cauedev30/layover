@@ -82,6 +82,12 @@ describe("formatArticle", () => {
     expect(formatArticle("Art. 21, I")).toBe("Resolução 400, art. 21, I");
     expect(formatArticle("Art. 21")).toBe("Resolução 400, art. 21");
   });
+
+  it("accepts the prefix with or without the dot, abbreviated or in full", () => {
+    for (const written of ["art. 21", "Art 21", "artigo 21", "Artigo 21"]) {
+      expect(formatArticle(written), written).toBe("Resolução 400, art. 21");
+    }
+  });
 });
 
 describe("formatTokens", () => {
