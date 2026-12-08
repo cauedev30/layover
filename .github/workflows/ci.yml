@@ -55,3 +55,54 @@ jobs:
       - name: Container logs
         if: failure()
         run: docker compose logs
+
+  # The web app: its types come from the API's OpenAPI document, so the job also checks that the
+  # checked-in copies are current.
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v10.4.0
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install the Python dependencies
+        run: uv sync --locked
+
+      # Needs no database: building the app does not open a connection.
+      - name: Export the OpenAPI document
+        run: uv run python -m layover.api.openapi web/openapi.json
+
+      - name: Install the web dependencies
+        working-directory: web
+        run: npm ci
+
+      - name: Generate the API types
+        working-directory: web
+        run: npm run gen:api
+
+      # Fails when someone changed the API and forgot to regenerate: run
+      # `python -m layover.api.openapi web/openapi.json` and `npm run gen:api` in web/, then commit.
+      - name: Check that the generated files are current
+        run: git diff --exit-code -- web/openapi.json web/lib/api-types.ts
+
+      - name: Lint
+        working-directory: web
+        run: npm run lint
+
+      - name: Typecheck
+        working-directory: web
+        run: npm run typecheck
+
+      - name: Unit tests
+        working-directory: web
+        run: npm test
+
+      - name: Build
+        working-directory: web
+        run: npm run build
