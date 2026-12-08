@@ -3,7 +3,7 @@ import type { ConversationView } from "./api";
 import {
   agentReplies,
   bookingSituation,
-  remainingSuggestions,
+  nextSuggestion,
   shouldPoll,
   withOptimisticMessage,
 } from "./conversation";
@@ -131,17 +131,29 @@ describe("withOptimisticMessage", () => {
   });
 });
 
-describe("remainingSuggestions", () => {
-  it("hides the suggestions the passenger already sent", () => {
-    const view = conversation({
-      suggested_messages: ["Meu voo atrasou.", "Prefiro o reembolso."],
-      messages: [{ role: "passenger", text: "Meu voo atrasou.", articles: [] }],
-    });
-    expect(remainingSuggestions(view)).toEqual(["Prefiro o reembolso."]);
+describe("nextSuggestion", () => {
+  const lines = ["Meu voo atrasou.", "Prefiro o reembolso.", "Obrigado."];
+  const said = (text: string) => ({ role: "passenger" as const, text, articles: [] });
+
+  it("offers the first line while nothing was sent", () => {
+    expect(nextSuggestion(conversation({ suggested_messages: lines }))).toBe("Meu voo atrasou.");
   });
 
-  it("keeps all of them while nothing was sent", () => {
-    const view = conversation({ suggested_messages: ["A", "B"] });
-    expect(remainingSuggestions(view)).toEqual(["A", "B"]);
+  it("offers the next line, in order, once the earlier ones were sent", () => {
+    const view = conversation({
+      suggested_messages: lines,
+      messages: [said("Meu voo atrasou."), said("Prefiro o reembolso.")],
+    });
+    expect(nextSuggestion(view)).toBe("Obrigado.");
+  });
+
+  it("does not skip ahead: a later line sent first leaves the earlier one on offer", () => {
+    const view = conversation({ suggested_messages: lines, messages: [said("Prefiro o reembolso.")] });
+    expect(nextSuggestion(view)).toBe("Meu voo atrasou.");
+  });
+
+  it("is null when every line was sent or there are none", () => {
+    expect(nextSuggestion(conversation({ suggested_messages: ["A"], messages: [said("A")] }))).toBeNull();
+    expect(nextSuggestion(conversation())).toBeNull();
   });
 });

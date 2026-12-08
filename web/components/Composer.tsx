@@ -6,13 +6,13 @@ import { SendIcon } from "./icons";
 const MAX_LENGTH = 1000;
 
 export function Composer({
-  suggestions,
+  suggestion,
   waiting,
   sending,
   error,
   onSend,
 }: {
-  suggestions: string[];
+  suggestion: string | null;
   /** The conversation waits for a human (or a running request): nothing can be typed. */
   waiting: boolean;
   /** A message of ours is in flight. */
@@ -48,19 +48,16 @@ export function Composer({
           {error}
         </p>
       )}
-      {!waiting && suggestions.length > 0 && (
+      {!waiting && suggestion !== null && (
         <div className="mb-2.5 flex flex-wrap gap-2">
-          {suggestions.map((suggestion) => (
-            <button
-              key={suggestion}
-              type="button"
-              disabled={disabled}
-              onClick={() => void submit(suggestion)}
-              className="cursor-pointer rounded-full border border-borda bg-superficie px-3.5 py-[7px] text-left text-[14px] hover:border-tinta disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              {suggestion}
-            </button>
-          ))}
+          <button
+            type="button"
+            disabled={disabled}
+            onClick={() => void submit(suggestion)}
+            className="cursor-pointer rounded-full border border-borda bg-superficie px-3.5 py-[7px] text-left text-[14px] hover:border-tinta disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            {suggestion}
+          </button>
         </div>
       )}
       <form

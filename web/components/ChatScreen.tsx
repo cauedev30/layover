@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
-import { remainingSuggestions } from "@/lib/conversation";
+import { nextSuggestion } from "@/lib/conversation";
 import { useConversation } from "@/lib/useConversation";
 import { BookingCard } from "./BookingCard";
 import { ChatThread } from "./ChatThread";
@@ -77,7 +77,7 @@ export function ChatScreen() {
           )}
           <div className={conversation.messages.length > 0 ? "mt-7" : undefined}>
             <Composer
-              suggestions={remainingSuggestions(conversation)}
+              suggestion={nextSuggestion(conversation)}
               waiting={waiting}
               sending={sending}
               error={error}

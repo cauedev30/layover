@@ -44,12 +44,15 @@ export function withOptimisticMessage(
   return { ...conversation, messages: [...conversation.messages, message] };
 }
 
-/** The suggested lines the passenger has not said yet, so the next step is always on offer. */
-export function remainingSuggestions(conversation: ConversationView): string[] {
+/**
+ * The one suggested line to offer now: the first, in order, the passenger has not said yet. The lines
+ * are the passenger's side of a scripted dialogue, so offering a later one first would break it.
+ */
+export function nextSuggestion(conversation: ConversationView): string | null {
   const said = new Set(
     conversation.messages
       .filter((message) => message.role === "passenger")
       .map((message) => message.text.trim()),
   );
-  return conversation.suggested_messages.filter((text) => !said.has(text.trim()));
+  return conversation.suggested_messages.find((text) => !said.has(text.trim())) ?? null;
 }
