@@ -16,8 +16,9 @@ docker compose up -d --wait --build
 
 Open http://localhost:3000 and play both roles:
 
-1. In the first tab, choose **"Voo atrasou 5 horas"** and click the two suggested lines. The refund is above the
-   limit (R$ 500,00), so the agent does not pay: the screen says the request is under review.
+1. In the first tab, choose **"Voo atrasou 5 horas"** and click the suggested line, then the next one
+   that appears. The refund is above the limit (R$ 500,00), so the agent does not pay: the screen says the
+   request is under review.
 2. In a second tab, open **Aprovações**, find the waiting request and click **Aprovar reembolso** (or **Recusar**,
    with a note).
 3. Go back to the first tab: it updates by itself and the agent tells the passenger what was decided.
