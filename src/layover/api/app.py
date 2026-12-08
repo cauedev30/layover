@@ -147,8 +147,9 @@ def create_app(settings: Settings, service: ConversationService | None = None) -
     )
     for error_type in _SERVICE_ERRORS:
         app.add_exception_handler(error_type, _service_error_handler)
-    # Only outage-shaped errors are a 503. `psycopg_pool.PoolTimeout` is an `OperationalError`, so it is
-    # covered; a `ProgrammingError`, `DataError` or `IntegrityError` is a bug and falls to the 500.
+    # Only outage-shaped errors are a 503. `psycopg_pool.PoolTimeout` is an `OperationalError`,
+    # so it is covered. A `ProgrammingError`, `DataError` or `IntegrityError` is a bug: it falls to
+    # the 500.
     app.add_exception_handler(psycopg.OperationalError, _database_unavailable)
     app.add_exception_handler(psycopg.InterfaceError, _database_unavailable)
     app.add_exception_handler(RequestValidationError, _invalid_request)
