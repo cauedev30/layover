@@ -233,6 +233,55 @@ describe("useApprovals decide", () => {
     expect(result.current.deciding.size).toBe(0);
   });
 
+  it("clears a failed decision's message once a later poll shows the request gone", async () => {
+    decideMock.mockRejectedValue(new ApiError("approval_not_found", "gone", 404));
+    const { result } = renderHook(() => useApprovals());
+    await advance(0);
+
+    server.pending = [];
+    server.all = [approval({ status: "REJECTED", decided_at: "2026-12-07T17:31:00Z" })];
+    await act(async () => {
+      await result.current.decide("r1", "approve", "");
+    });
+    expect(result.current.error).toBe("Este pedido não existe mais.");
+
+    await advance(5000);
+    expect(result.current.error).toBeNull();
+  });
+
+  it("keeps a failed decision's message while the request is still waiting", async () => {
+    decideMock.mockRejectedValue(new ApiError("internal_error", "boom", 500));
+    const { result } = renderHook(() => useApprovals());
+    await advance(0);
+
+    await act(async () => {
+      await result.current.decide("r1", "approve", "");
+    });
+    const message = result.current.error;
+    expect(message).not.toBeNull();
+
+    await advance(5000);
+    expect(result.current.error).toBe(message);
+  });
+
+  it("shows a poll error once the decision's message is gone", async () => {
+    decideMock.mockRejectedValue(new ApiError("approval_not_found", "gone", 404));
+    const { result } = renderHook(() => useApprovals());
+    await advance(0);
+    server.pending = [];
+    server.all = [];
+    await act(async () => {
+      await result.current.decide("r1", "approve", "");
+    });
+
+    await advance(5000);
+    expect(result.current.error).toBeNull();
+
+    listMock.mockImplementation(() => Promise.reject(new ApiError("network_error", "down", 0)));
+    await advance(5000);
+    expect(result.current.error).toMatch(/Não foi possível falar com o atendimento/);
+  });
+
   it("a decision that arrives while a poll is in flight still ends with a fresh list", async () => {
     const stale = deferred<ApprovalView[]>();
     const { result } = renderHook(() => useApprovals());

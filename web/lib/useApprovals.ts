@@ -15,9 +15,11 @@ export function useApprovals() {
   const [decided, setDecided] = useState<ApprovalView[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [deciding, setDeciding] = useState<ReadonlySet<string>>(new Set());
-  // Two messages, so a refresh that works does not wipe a decision that failed.
+  // Two messages, so a refresh that works does not wipe a decision that failed. The failed
+  // decision's message remembers its request: it goes away when a later poll no longer lists
+  // that request as waiting (decided in another tab), and stays while the card is still there.
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [decideError, setDecideError] = useState<string | null>(null);
+  const [decideError, setDecideError] = useState<{ id: string; message: string } | null>(null);
   const { waking, watch: watchFirst } = useWaking();
 
   const alive = useRef(true);
@@ -60,6 +62,11 @@ export function useApprovals() {
             setDecided(decidedByHuman(all));
             setLoaded(true);
             setLoadError(null);
+            setDecideError((current) =>
+              current !== null && waiting.some((request) => request.id === current.id)
+                ? current
+                : null,
+            );
           } catch (error) {
             if (!alive.current) return;
             setLoadError(describeError(error));
@@ -94,21 +101,34 @@ export function useApprovals() {
       decidingNow.current.add(requestId);
       setDeciding(new Set(decidingNow.current));
       setDecideError(null);
+      let failure: string | null = null;
       try {
         await decideRequest(requestId, decision, note.trim() === "" ? null : note.trim());
       } catch (error) {
-        if (alive.current) setDecideError(describeError(error));
+        failure = describeError(error);
       }
       // After success and after failure alike: a request another tab already decided must leave the screen.
       try {
         await refresh();
       } finally {
         decidingNow.current.delete(requestId);
-        if (alive.current) setDeciding(new Set(decidingNow.current));
+        if (alive.current) {
+          setDeciding(new Set(decidingNow.current));
+          // Set after the refresh, so that refresh (which may already show the request gone) does not erase it.
+          if (failure !== null) setDecideError({ id: requestId, message: failure });
+        }
       }
     },
     [refresh],
   );
 
-  return { pending, decided, loaded, waking, deciding, error: decideError ?? loadError, decide };
+  return {
+    pending,
+    decided,
+    loaded,
+    waking,
+    deciding,
+    error: decideError?.message ?? loadError,
+    decide,
+  };
 }
