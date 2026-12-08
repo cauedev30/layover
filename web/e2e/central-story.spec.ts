@@ -1,4 +1,6 @@
 import { expect, test } from "@playwright/test";
+import { APPROVALS_POLL_MS } from "../lib/useApprovals";
+import { CONVERSATION_POLL_MS } from "../lib/useConversation";
 import {
   PAID_TEXT,
   PENDING_TEXT,
@@ -12,6 +14,11 @@ import {
 } from "./helpers";
 
 // Acceptance criteria 1 and 2: a visitor plays the passenger in one tab and the approver in another.
+
+// A negative assertion ("still exactly one payment") passes at once unless a late duplicate has had time to
+// show up, so the tests wait one poll of the screen plus a margin before asserting it.
+const APPROVALS_SETTLE_MS = APPROVALS_POLL_MS + 500;
+const CONVERSATION_SETTLE_MS = CONVERSATION_POLL_MS + 500;
 
 test("the passenger waits, the approver pays, the passenger is told", async ({ page, context }) => {
   const id = await playToApproval(page);
@@ -50,11 +57,10 @@ test("a double click on Aprovar reembolso pays once", async ({ page, context }) 
   await approvals.bringToFront();
   await expect(decidedRow(approvals, requestId)).toContainText("Pago em");
 
-  // Wait one more poll of each screen, so a late second payment would have shown up.
-  await approvals.waitForTimeout(5_500);
+  await approvals.waitForTimeout(APPROVALS_SETTLE_MS);
   await expect(decidedRow(approvals, requestId)).toHaveCount(1);
   await page.bringToFront();
-  await page.waitForTimeout(3_500);
+  await page.waitForTimeout(CONVERSATION_SETTLE_MS);
   await expect(page.getByRole("log").getByText(PAID_TEXT)).toHaveCount(1);
 });
 
@@ -80,10 +86,10 @@ test("two approvers deciding at the same moment pay once", async ({ page, contex
   await first.bringToFront();
   await expect(decidedRow(first, requestId)).toContainText("Pago em");
 
-  await first.waitForTimeout(5_500);
+  await first.waitForTimeout(APPROVALS_SETTLE_MS);
   await expect(decidedRow(first, requestId)).toHaveCount(1);
   await page.bringToFront();
-  await page.waitForTimeout(3_500);
+  await page.waitForTimeout(CONVERSATION_SETTLE_MS);
   await expect(page.getByRole("log").getByText(PAID_TEXT)).toHaveCount(1);
 });
 

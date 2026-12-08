@@ -8,7 +8,7 @@ import { shouldPoll, withOptimisticMessage } from "./conversation";
 import { useWaking } from "./useWaking";
 
 /** Pause between the end of one poll and the start of the next. */
-const POLL_MS = 3000;
+export const CONVERSATION_POLL_MS = 3000;
 
 type ScopedError = { scope: string | null; message: string | null };
 
@@ -81,9 +81,9 @@ export function useConversation(conversationId: string | null) {
         fail(conversationId, describeError(error));
         if (error instanceof ApiError && error.status === 404) return;
       }
-      timer = setTimeout(tick, POLL_MS);
+      timer = setTimeout(tick, CONVERSATION_POLL_MS);
     };
-    timer = setTimeout(tick, POLL_MS);
+    timer = setTimeout(tick, CONVERSATION_POLL_MS);
     return () => {
       cancelled = true;
       clearTimeout(timer);
