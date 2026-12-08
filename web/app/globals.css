@@ -47,7 +47,24 @@ body {
   outline-offset: 2px;
 }
 
+/* The holding-pattern dot flies the oval (the path is the one drawn in HoldingPattern). */
+.holding-dot {
+  offset-path: path("M14 6 H34 A10 10 0 0 1 34 26 H14 A10 10 0 0 1 14 6 Z");
+  animation: holding-lap 4s linear infinite;
+}
+
+@keyframes holding-lap {
+  to {
+    offset-distance: 100%;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .holding-dot {
+    animation: none;
+    offset-distance: 20%;
+  }
+
   *,
   *::before,
   *::after {

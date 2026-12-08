@@ -1,10 +1,12 @@
+import { Suspense } from "react";
+import { ChatScreen } from "@/components/ChatScreen";
+
 export default function Home() {
+  // `useSearchParams` needs a Suspense boundary under static export: the page is built without
+  // the query string and the browser fills it in.
   return (
-    <main className="mx-auto max-w-[1120px] px-6 py-10">
-      <h1 className="text-[26px] font-semibold sm:text-[32px]">Layover</h1>
-      <p className="mt-2 text-tinta-2">
-        Voo <span className="font-code font-bold">VOO1001</span>
-      </p>
-    </main>
+    <Suspense fallback={null}>
+      <ChatScreen />
+    </Suspense>
   );
 }

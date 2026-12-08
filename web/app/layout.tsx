@@ -4,6 +4,7 @@ import "@fontsource/instrument-sans/500.css";
 import "@fontsource/instrument-sans/600.css";
 import "@fontsource/instrument-sans/700.css";
 import "@fontsource/b612/700.css";
+import { SiteHeader } from "@/components/SiteHeader";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -15,7 +16,10 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="pt-BR">
-      <body className="min-h-screen bg-fundo text-tinta antialiased">{children}</body>
+      <body className="min-h-screen bg-fundo text-tinta antialiased">
+        <SiteHeader />
+        {children}
+      </body>
     </html>
   );
 }
