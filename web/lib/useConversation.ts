@@ -5,18 +5,16 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, describeError, getConversation, sendMessage, startConversation } from "./api";
 import type { ConversationView } from "./api";
 import { shouldPoll, withOptimisticMessage } from "./conversation";
+import { useWaking } from "./useWaking";
 
 /** Pause between the end of one poll and the start of the next. */
 const POLL_MS = 3000;
-/** How long the first request may take before the screen says the demo is waking up. */
-const WAKING_AFTER_MS = 3000;
 
 type ScopedError = { scope: string | null; message: string | null };
 
 export function useConversation(conversationId: string | null) {
   const [loaded, setLoaded] = useState<ConversationView | null>(null);
   const [sending, setSending] = useState(false);
-  const [waking, setWaking] = useState(false);
   // An error belongs to the conversation (or to the picker, scope null) it happened in, so it
   // disappears by itself when the passenger moves to another one.
   const [scopedError, setScopedError] = useState<ScopedError>({ scope: null, message: null });
@@ -26,7 +24,7 @@ export function useConversation(conversationId: string | null) {
   const latest = useRef<ConversationView | null>(null);
   const activeId = useRef<string | null>(conversationId);
   const sendingNow = useRef(false);
-  const firstRequestSeen = useRef(false);
+  const { waking, watch: watchFirst } = useWaking();
 
   const commit = useCallback((view: ConversationView) => {
     latest.current = view;
@@ -35,19 +33,6 @@ export function useConversation(conversationId: string | null) {
 
   const fail = useCallback((scope: string | null, message: string | null) => {
     setScopedError({ scope, message });
-  }, []);
-
-  /** Watches only the first request the page makes: a cold API can take a while to wake up. */
-  const watchFirst = useCallback(<T,>(request: Promise<T>): Promise<T> => {
-    if (firstRequestSeen.current) return request;
-    firstRequestSeen.current = true;
-    const timer = setTimeout(() => setWaking(true), WAKING_AFTER_MS);
-    const done = () => {
-      clearTimeout(timer);
-      setWaking(false);
-    };
-    request.then(done, done);
-    return request;
   }, []);
 
   // Load the conversation the URL names, unless `start()` already put it on screen.

@@ -33,7 +33,14 @@ export function ChatScreen() {
   }
 
   if (conversationId === null) {
-    return <ScenarioPicker starting={starting} error={error} onStart={(id) => void begin(id)} />;
+    return (
+      <ScenarioPicker
+        starting={starting}
+        waking={waking}
+        error={error}
+        onStart={(id) => void begin(id)}
+      />
+    );
   }
 
   if (conversation === null) {

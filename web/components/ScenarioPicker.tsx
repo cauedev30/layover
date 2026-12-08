@@ -2,50 +2,44 @@
 
 import { useEffect, useState } from "react";
 import { describeError, listScenarios } from "@/lib/api";
+import { useWaking } from "@/lib/useWaking";
 import type { Scenario } from "@/lib/api";
 import { Route } from "./Route";
 import { WakingNotice } from "./WakingNotice";
 
-const WAKING_AFTER_MS = 3000;
-
 export function ScenarioPicker({
   starting,
+  waking: startWaking,
   error,
   onStart,
 }: {
   /** The id of the scenario being started, or null. */
   starting: string | null;
+  /** Starting the conversation is taking long (the hook's own watch of that request). */
+  waking: boolean;
   /** An error from starting a conversation, shown under the lead. */
   error: string | null;
   onStart: (scenarioId: string) => void;
 }) {
   const [scenarios, setScenarios] = useState<Scenario[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [slow, setSlow] = useState(false);
+  const { waking: listWaking, watch } = useWaking();
 
   useEffect(() => {
     let cancelled = false;
-    // The list is the first request a visitor's browser makes: say so if the API is asleep.
-    const timer = setTimeout(() => setSlow(true), WAKING_AFTER_MS);
-    listScenarios().then(
+    // The list is the first request a visitor's browser makes: it is the one that meets a sleeping API.
+    watch(listScenarios()).then(
       (list) => {
-        if (cancelled) return;
-        clearTimeout(timer);
-        setSlow(false);
-        setScenarios(list);
+        if (!cancelled) setScenarios(list);
       },
       (failure: unknown) => {
-        if (cancelled) return;
-        clearTimeout(timer);
-        setSlow(false);
-        setLoadError(describeError(failure));
+        if (!cancelled) setLoadError(describeError(failure));
       },
     );
     return () => {
       cancelled = true;
-      clearTimeout(timer);
     };
-  }, []);
+  }, [watch]);
 
   const shownError = error ?? loadError;
 
@@ -69,7 +63,7 @@ export function ScenarioPicker({
           Abrindo o atendimento…
         </p>
       )}
-      {slow && (
+      {(listWaking || startWaking) && (
         <div className="mt-6">
           <WakingNotice />
         </div>
