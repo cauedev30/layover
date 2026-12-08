@@ -15,15 +15,18 @@ export function ChatThread({
   typing: boolean;
 }) {
   const end = useRef<HTMLDivElement>(null);
-  const seen = useRef(messages.length);
+  const seenCount = useRef(messages.length);
+  const seenPending = useRef(pendingRefund !== null);
+  const hasPending = pendingRefund !== null;
 
-  // Keep the newest line in view, but leave the page where it is when it first opens.
+  // Scroll only when something is added: a message, or the pending card appearing. Not on the
+  // first render, and not on every poll (that would drag back a passenger who scrolled up).
   useEffect(() => {
-    if (messages.length !== seen.current || typing) {
-      end.current?.scrollIntoView({ block: "nearest" });
-    }
-    seen.current = messages.length;
-  }, [messages.length, typing, pendingRefund]);
+    const added = messages.length > seenCount.current || (hasPending && !seenPending.current);
+    if (added) end.current?.scrollIntoView({ block: "nearest" });
+    seenCount.current = messages.length;
+    seenPending.current = hasPending;
+  }, [messages.length, hasPending]);
 
   return (
     <div className="grid gap-5">
