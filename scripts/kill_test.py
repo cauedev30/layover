@@ -1,8 +1,9 @@
 """Kills the API container in the middle of an approval and checks that nothing was lost.
 
-Needs the stack up (`docker compose up -d --wait --build`) and only the standard library, so CI runs
-it with the runner's `python3`. With `--no-kill` the two Docker commands are skipped, which runs the
-same flow against any API that is already listening (for example a local `uvicorn`).
+Needs the database and the API up (`docker compose up -d --wait --build db api`) and only the
+standard library, so CI runs it with the runner's `python3`. With `--no-kill` the two Docker
+commands are skipped, which runs the same flow against any API that is already listening (for
+example a local `uvicorn`).
 """
 
 import argparse
