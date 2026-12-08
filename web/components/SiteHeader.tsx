@@ -34,7 +34,12 @@ export function SiteHeader() {
                 }`}
               >
                 {tab.label}
-                {!current && <ExternalIcon />}
+                {!current && (
+                  <>
+                    <ExternalIcon />
+                    <span className="sr-only">(abre em nova aba)</span>
+                  </>
+                )}
               </Link>
             );
           })}
