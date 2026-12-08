@@ -16,7 +16,8 @@ import { WakingNotice } from "./WakingNotice";
 /** The chat screen. The conversation id lives in the URL (`/?c=<id>`), so a reload continues it. */
 export function ChatScreen() {
   const router = useRouter();
-  const conversationId = useSearchParams().get("c");
+  // `/?c=` (empty) is the same as no id: show the picker.
+  const conversationId = useSearchParams().get("c") || null;
   const { conversation, sending, waking, error, start, send } = useConversation(conversationId);
   const [starting, setStarting] = useState<string | null>(null);
 
