@@ -1,8 +1,8 @@
 // Pure rules the approvals screen applies to the list the API returns. No React, no network.
 
 import type { ApprovalView } from "./api";
-import type { PillTone } from "@/components/StatusPill";
 import { formatDayTime } from "./format";
+import type { PillTone } from "./tone";
 
 /** How many decided requests the "Decididos recentemente" list shows. */
 export const DECIDED_LIMIT = 10;
@@ -48,8 +48,10 @@ export function decisionLabel(
         label: `Recusado em ${formatDayTime(request.decided_at ?? request.created_at, timeZone)}`,
         tone: "recusado",
       };
+    // The two cases below cannot reach the "Decididos recentemente" list (`decidedByHuman` needs
+    // `decided_at`); they exist so the switch covers every status. Neither claims the money left.
     case "AUTO_APPROVED":
-      return { label: "Aprovado pelo agente", tone: "liberado" };
+      return { label: "Aprovado automaticamente", tone: "aprovado" };
     case "PENDING":
       return { label: "Em espera", tone: "espera" };
   }

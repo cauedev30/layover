@@ -1,4 +1,4 @@
-export type PillTone = "espera" | "liberado" | "recusado" | "aprovado";
+import type { PillTone } from "@/lib/tone";
 
 const TONES: Record<PillTone, string> = {
   espera: "bg-espera-fundo text-espera-texto",
