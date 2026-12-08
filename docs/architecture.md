@@ -220,6 +220,15 @@ Starlette's own 500 handler sits outside it and the browser would report a "CORS
 runs them in its thread pool. The responses are the service's views, so `/openapi.json` describes them and
 the web app can generate its types from it.
 
+## The web app
+
+`web/` is a Next.js app exported as a static site (`output: "export"`): there is no server code, so the browser
+only calls the public API and nothing secret can leak from the page. Its TypeScript types are generated from the
+API's OpenAPI document (`python -m layover.api.openapi web/openapi.json`, then `npm run gen:api`), and both
+generated files are checked in. The `web` job in CI regenerates them and fails if they differ, so a change to the
+API that the screen has not caught up with shows up as a red build. `web/lib/api.ts` is the only module that
+calls `fetch`; it turns every error answer into an `ApiError` with the API's error code.
+
 ## Three layers of decision
 
 1. The **model proposes**, in the `agent` node: it understands the request, searches the rule and picks

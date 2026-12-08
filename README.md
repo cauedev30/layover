@@ -51,6 +51,22 @@ app generates its TypeScript types from that file, and CI fails when the checked
 The API listens on `http://localhost:8000`; `http://localhost:8000/docs` lists the routes. The browser may call it
 from the origins in `LAYOVER_CORS_ORIGINS` (default `http://localhost:3000`).
 
+### Web app
+
+The screens live in `web/` (Next.js, TypeScript, Tailwind). With the API running on port 8000:
+
+```
+cd web
+npm ci
+npm run dev
+```
+
+The page is a static site (`npm run build` writes `web/out/`): it has no server code and holds no secret. The one
+setting it reads is `NEXT_PUBLIC_API_URL` (default `http://localhost:8000`), the API's address; that address is
+public by design, because the browser has to call it. The API must list the page's origin in
+`LAYOVER_CORS_ORIGINS` (default `http://localhost:3000`, where `npm run dev` serves it). `npm run lint`,
+`npm run typecheck`, `npm test` and `npm run build` are the checks CI runs.
+
 The refund story (`delay-5h`) over HTTP, in a second terminal:
 
 ```
