@@ -1,6 +1,8 @@
 # A local PostgreSQL with pgvector (the same major version as Neon) and the API.
 #   docker compose up -d --wait db      only the database, for development and the tests
-#   docker compose up -d --wait --build the database and the API on http://localhost:8000
+#   docker compose up -d --wait --build the database, the API (http://localhost:8000) and the page
+#                                       (http://localhost:3000)
+#   docker compose up -d --wait --build db api   only the back end
 #   DATABASE_URL=postgresql://layover:layover@localhost:5432/layover uv run python -m layover.rag.ingest
 services:
   db:
@@ -29,6 +31,8 @@ services:
     environment:
       DATABASE_URL: postgresql://layover:layover@db:5432/layover
       LAYOVER_MODE: scripted
+      # The page is served from here; the default says the same, written out so the pair is visible.
+      LAYOVER_CORS_ORIGINS: http://localhost:3000
     ports:
       - "8000:8000"
     healthcheck:
@@ -38,6 +42,23 @@ services:
       timeout: 3s
       retries: 30
       start_period: 20s
+
+  web:
+    build:
+      context: ./web
+      args:
+        # The visitor's browser calls the API, so this is the API's address as the browser sees it.
+        NEXT_PUBLIC_API_URL: "${NEXT_PUBLIC_API_URL:-http://localhost:8000}"
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "3000:3000"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:3000/"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
 
 volumes:
   db-data:
