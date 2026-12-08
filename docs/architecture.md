@@ -231,6 +231,20 @@ generated files are checked in. The `web` job in CI regenerates them and fails i
 API that the screen has not caught up with shows up as a red build. `web/lib/api.ts` is the only module that
 calls `fetch`; it turns every error answer into an `ApiError` with the API's error code.
 
+## Three kinds of tests
+
+| Kind | What it runs | Example here |
+|---|---|---|
+| **Unit** | one function, nothing else: no database, no network, no browser | `domain/policy.py` in `tests/domain/test_policy.py` (a booking in, an assessment out); `formatBRL` in `web/lib/format.test.ts` |
+| **Integration** | one piece working with a real neighbour | the refund ledger on a real PostgreSQL, in `tests/storage/test_refunds.py`: a guarded `UPDATE` and a unique index make two payments of one booking impossible (marked `integration`, skipped without `DATABASE_URL`) |
+| **End to end** | the whole product, through the screen, as a visitor uses it | the central story in `web/e2e/central-story.spec.ts` (Playwright): the passenger asks for a refund in one tab, the approver approves in another, and the passenger is told |
+
+The lower the kind, the faster and the more precise a failure is; the higher, the more it proves that the pieces
+work together. The end-to-end tests are the slowest (a browser, the API and the database, and polling that takes
+seconds), so they cover the stories that matter (the central story, one payment under a double click and under two
+approvers, the rejection, the other three scenarios, a phone-sized screen) and leave the rules to the layers below.
+In CI the `e2e` job starts the whole product with `docker compose up` and runs them against it.
+
 ## Three layers of decision
 
 1. The **model proposes**, in the `agent` node: it understands the request, searches the rule and picks

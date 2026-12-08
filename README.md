@@ -6,6 +6,42 @@ A LangGraph agent for a fictional airline, "Layover Linhas Aéreas", that answer
 
 **Work in progress.**
 
+## Run it without an API key
+
+You need Docker and nothing else: the model is a scripted fake, so there is no key, no account and no cost.
+
+```
+docker compose up -d --wait --build
+```
+
+Open http://localhost:3000 and play both roles:
+
+1. In the first tab, choose **"Voo atrasou 5 horas"** and click the two suggested lines. The refund is above the
+   limit (R$ 500,00), so the agent does not pay: the screen says the request is under review.
+2. In a second tab, open **Aprovações**, find the waiting request and click **Aprovar reembolso** (or **Recusar**,
+   with a note).
+3. Go back to the first tab: it updates by itself and the agent tells the passenger what was decided.
+
+![The four situations the visitor can play](docs/images/picker.png)
+
+![The passenger waits for a human to decide the refund](docs/images/chat-pending.png)
+
+![The approver sees the waiting request and decides](docs/images/approvals.png)
+
+The same story runs as an end-to-end test in CI (the `e2e` job). To run the tests yourself, with the API running
+on port 8000 (the stack above, or `uvicorn` as in "Run it locally"):
+
+```
+cd web
+npm ci
+npx playwright install chromium
+npm run e2e
+```
+
+Without `E2E_BASE_URL`, the tests build the page and serve it on port 3000 themselves; with it, they visit the
+page that is already up (`E2E_BASE_URL=http://localhost:3000 npm run e2e`). The tests add conversations and refund
+requests to whatever database the API uses.
+
 Run the tests with `uv run pytest`. The tests marked `integration` need a PostgreSQL with pgvector and are skipped
 without one. To run them locally:
 
@@ -42,8 +78,9 @@ uv run uvicorn --factory layover.api.app:app_from_env
 `bootstrap` makes the tables and loads Resolution 400; run it once per database (running it again is safe: it only loads the rules again when the embedder differs).
 
 To run the API in a container instead (it builds the image, starts PostgreSQL and the API, and runs the
-bootstrap on every start), use `docker compose up -d --wait --build`; `python3 scripts/kill_test.py` then kills
-the API container in the middle of an approval and checks that the conversation and the refund survive.
+bootstrap on every start), use `docker compose up -d --wait --build db api` (without `db api` it also builds and
+starts the page); `python3 scripts/kill_test.py` then kills the API container in the middle of an approval and
+checks that the conversation and the refund survive.
 
 `python -m layover.api.openapi web/openapi.json` writes the API's OpenAPI document (it needs no database). The web
 app generates its TypeScript types from that file, and CI fails when the checked-in copy is out of date.
