@@ -72,3 +72,17 @@ export function formatArticle(article: string): string {
   const bare = article.trim().replace(/^art\.?\s*/i, "");
   return `Resolução 400, art. ${bare}`;
 }
+
+/** A count with pt-BR thousands: "3.412". */
+export function formatTokens(count: number): string {
+  return new Intl.NumberFormat("pt-BR").format(count);
+}
+
+/** Milliseconds as seconds with one decimal: "4,2 s". */
+export function formatSeconds(milliseconds: number): string {
+  const seconds = new Intl.NumberFormat("pt-BR", {
+    minimumFractionDigits: 1,
+    maximumFractionDigits: 1,
+  }).format(milliseconds / 1000);
+  return `${seconds} s`;
+}

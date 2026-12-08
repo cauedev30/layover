@@ -5,7 +5,9 @@ import {
   formatDate,
   formatDayTime,
   formatDelay,
+  formatSeconds,
   formatTime,
+  formatTokens,
   formatUSD,
 } from "./format";
 
@@ -79,5 +81,20 @@ describe("formatArticle", () => {
   it("names the resolution for an article with a paragraph", () => {
     expect(formatArticle("Art. 21, I")).toBe("Resolução 400, art. 21, I");
     expect(formatArticle("Art. 21")).toBe("Resolução 400, art. 21");
+  });
+});
+
+describe("formatTokens", () => {
+  it("groups thousands the pt-BR way", () => {
+    expect(formatTokens(3412)).toBe("3.412");
+    expect(formatTokens(87)).toBe("87");
+  });
+});
+
+describe("formatSeconds", () => {
+  it("turns milliseconds into seconds with one decimal and a comma", () => {
+    expect(formatSeconds(4200)).toBe("4,2 s");
+    expect(formatSeconds(1840)).toBe("1,8 s");
+    expect(formatSeconds(0)).toBe("0,0 s");
   });
 });
