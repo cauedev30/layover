@@ -13,6 +13,8 @@ export function DecidedList({ requests }: { requests: ApprovalView[] }) {
           return (
             <li
               key={request.id}
+              data-request-id={request.id}
+              data-conversation-id={request.conversation_id}
               className="grid grid-cols-[1fr_auto] items-center gap-4 border-t border-borda px-5 py-3.5 text-[15px] first:border-t-0 min-[640px]:grid-cols-[1.4fr_0.8fr_0.6fr_1.5fr]"
             >
               <span>

@@ -1,0 +1,52 @@
+import { expect, test } from "@playwright/test";
+import {
+  PAID_TEXT,
+  PENDING_TEXT,
+  SCENARIOS,
+  approvalsLoaded,
+  pendingCard,
+  say,
+  sayBoth,
+  startScenario,
+} from "./helpers";
+
+// The other three demo scenarios, each to its end.
+
+test("withdrawal in 24 hours is paid at once, with no human in the loop", async ({
+  page,
+  context,
+}) => {
+  const id = await startScenario(page, SCENARIOS.withdrawal);
+  await sayBoth(page, SCENARIOS.withdrawal);
+
+  await expect(page.getByRole("log").getByText(PAID_TEXT)).toBeVisible();
+  await expect(page.getByText(PENDING_TEXT)).toHaveCount(0);
+  await expect(page.getByLabel("Mensagem")).toBeEnabled();
+
+  const approvals = await context.newPage();
+  await approvals.goto("/approvals");
+  await approvalsLoaded(approvals);
+  await expect(pendingCard(approvals, id)).toHaveCount(0);
+});
+
+test("a 40-minute delay is refused, citing the rule", async ({ page }) => {
+  await startScenario(page, SCENARIOS.shortDelay);
+  const [request, question] = SCENARIOS.shortDelay.lines;
+
+  await say(page, request);
+  await expect(page.getByRole("log").getByText("Não posso fazer esse reembolso")).toBeVisible();
+  await say(page, question);
+  await expect(page.getByRole("log").getByText("o que a Resolução 400 garante")).toBeVisible();
+
+  await expect(page.getByText(/Resolução 400, art\. \d+/).first()).toBeVisible();
+  await expect(page.getByText(PENDING_TEXT)).toHaveCount(0);
+  await expect(page.getByLabel("Mensagem")).toBeEnabled();
+});
+
+test("a cancelled flight is rebooked, and the booking says so", async ({ page }) => {
+  await startScenario(page, SCENARIOS.cancelled);
+  await sayBoth(page, SCENARIOS.cancelled);
+
+  await expect(page.getByRole("log").getByText("reacomodei você")).toBeVisible();
+  await expect(page.getByRole("region", { name: "Sua reserva" }).getByText("Reacomodado")).toBeVisible();
+});

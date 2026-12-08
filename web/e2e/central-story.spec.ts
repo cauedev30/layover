@@ -1,0 +1,154 @@
+import { expect, test } from "@playwright/test";
+import {
+  PAID_TEXT,
+  PENDING_TEXT,
+  SCENARIOS,
+  approvalsLoaded,
+  decidedRow,
+  pendingCard,
+  playToApproval,
+  requestIdOf,
+  say,
+} from "./helpers";
+
+// Acceptance criteria 1 and 2: a visitor plays the passenger in one tab and the approver in another.
+
+test("the passenger waits, the approver pays, the passenger is told", async ({ page, context }) => {
+  const id = await playToApproval(page);
+  await expect(page.getByLabel("Mensagem")).toBeDisabled();
+
+  const approvals = await context.newPage();
+  await approvals.goto("/approvals");
+  const card = pendingCard(approvals, id);
+  await expect(card).toBeVisible();
+  const requestId = await requestIdOf(card);
+  await card.getByRole("button", { name: "Aprovar reembolso" }).click();
+
+  // The chat page is not reloaded: its own polling finds the decision and pays.
+  await page.bringToFront();
+  await expect(page.getByText(PENDING_TEXT)).toBeHidden();
+  await expect(page.getByRole("log").getByText(PAID_TEXT)).toBeVisible();
+  await expect(page.getByLabel("Mensagem")).toBeEnabled();
+
+  // The approver's list says "Pago" only once the chat's poll has paid (it may read "pagamento em andamento" first).
+  await approvals.bringToFront();
+  await expect(decidedRow(approvals, requestId)).toContainText("Pago em");
+});
+
+test("a double click on Aprovar reembolso pays once", async ({ page, context }) => {
+  const id = await playToApproval(page);
+
+  const approvals = await context.newPage();
+  await approvals.goto("/approvals");
+  const card = pendingCard(approvals, id);
+  await expect(card).toBeVisible();
+  const requestId = await requestIdOf(card);
+  await card.getByRole("button", { name: "Aprovar reembolso" }).dblclick();
+
+  await page.bringToFront();
+  await expect(page.getByRole("log").getByText(PAID_TEXT)).toBeVisible();
+  await approvals.bringToFront();
+  await expect(decidedRow(approvals, requestId)).toContainText("Pago em");
+
+  // Wait one more poll of each screen, so a late second payment would have shown up.
+  await approvals.waitForTimeout(5_500);
+  await expect(decidedRow(approvals, requestId)).toHaveCount(1);
+  await page.bringToFront();
+  await page.waitForTimeout(3_500);
+  await expect(page.getByRole("log").getByText(PAID_TEXT)).toHaveCount(1);
+});
+
+test("two approvers deciding at the same moment pay once", async ({ page, context }) => {
+  const id = await playToApproval(page);
+
+  const first = await context.newPage();
+  const second = await context.newPage();
+  await Promise.all([first.goto("/approvals"), second.goto("/approvals")]);
+  const firstCard = pendingCard(first, id);
+  const secondCard = pendingCard(second, id);
+  await expect(firstCard).toBeVisible();
+  await expect(secondCard).toBeVisible();
+  const requestId = await requestIdOf(firstCard);
+
+  await Promise.all([
+    firstCard.getByRole("button", { name: "Aprovar reembolso" }).click(),
+    secondCard.getByRole("button", { name: "Aprovar reembolso" }).click(),
+  ]);
+
+  await page.bringToFront();
+  await expect(page.getByRole("log").getByText(PAID_TEXT)).toBeVisible();
+  await first.bringToFront();
+  await expect(decidedRow(first, requestId)).toContainText("Pago em");
+
+  await first.waitForTimeout(5_500);
+  await expect(decidedRow(first, requestId)).toHaveCount(1);
+  await page.bringToFront();
+  await page.waitForTimeout(3_500);
+  await expect(page.getByRole("log").getByText(PAID_TEXT)).toHaveCount(1);
+});
+
+test("a rejection reaches the passenger with the reason, and the chat works again", async ({
+  page,
+  context,
+}) => {
+  const id = await playToApproval(page);
+
+  const approvals = await context.newPage();
+  await approvals.goto("/approvals");
+  const card = pendingCard(approvals, id);
+  await expect(card).toBeVisible();
+  const requestId = await requestIdOf(card);
+  await card.getByLabel("Nota para o registro (opcional)").fill("Documentos incompletos");
+  await card.getByRole("button", { name: "Recusar" }).click();
+
+  await page.bringToFront();
+  await expect(page.getByText(PENDING_TEXT)).toBeHidden();
+  await expect(
+    page
+      .getByRole("log")
+      .getByText(
+        "Um atendente analisou o seu pedido e não aprovou o reembolso. Motivo informado: Documentos incompletos",
+      ),
+  ).toBeVisible();
+  await expect(page.getByLabel("Mensagem")).toBeEnabled();
+
+  await approvals.bringToFront();
+  await expect(decidedRow(approvals, requestId)).toContainText("Recusado em");
+});
+
+test("reloading in the middle of a conversation keeps the messages", async ({ page }) => {
+  await page.goto("/");
+  const [opening] = SCENARIOS.refund.lines;
+  await page.getByRole("button", { name: SCENARIOS.refund.title }).click();
+  await page.waitForURL(/[?&]c=/);
+  await say(page, opening);
+  await expect(page.getByRole("log").getByText("Qual você prefere?")).toBeVisible();
+
+  await page.reload();
+
+  await expect(page.getByRole("log").getByText(opening, { exact: true })).toBeVisible();
+  await expect(page.getByRole("log").getByText("Qual você prefere?")).toBeVisible();
+  // The conversation goes on from where it was: the next line is the one on offer.
+  await expect(
+    page.getByRole("button", { name: SCENARIOS.refund.lines[1], exact: true }),
+  ).toBeVisible();
+});
+
+test("Ver conversa opens that conversation's chat in a new page", async ({ page, context }) => {
+  const id = await playToApproval(page);
+
+  const approvals = await context.newPage();
+  await approvals.goto("/approvals");
+  await approvalsLoaded(approvals);
+  const card = pendingCard(approvals, id);
+  await expect(card).toBeVisible();
+
+  const opened = context.waitForEvent("page");
+  await card.getByRole("link", { name: /Ver conversa/ }).click();
+  const chat = await opened;
+  await chat.waitForURL(/[?&]c=/);
+
+  expect(new URL(chat.url()).searchParams.get("c")).toBe(id);
+  await expect(chat.getByRole("log").getByText(SCENARIOS.refund.lines[0], { exact: true })).toBeVisible();
+  await expect(chat.getByText(PENDING_TEXT)).toBeVisible();
+});
