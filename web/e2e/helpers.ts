@@ -1,0 +1,153 @@
+import { expect, type APIRequestContext, type Locator, type Page } from "@playwright/test";
+
+/** Where the API listens: only the cleanup helpers below call it, the screens use their own setting. */
+const API_URL = process.env.E2E_API_URL ?? "http://localhost:8000";
+
+/** The demo scenarios as the picker shows them, with the passenger's two suggested lines in order. */
+export const SCENARIOS = {
+  refund: {
+    title: "Voo atrasou 5 horas",
+    lines: ["Meu voo atrasou 5 horas, quero meu dinheiro de volta.", "Prefiro o reembolso integral."],
+  },
+  cancelled: {
+    title: "Voo cancelado",
+    lines: ["Cancelaram meu voo, preciso chegar a Porto Alegre.", "Pode ser o primeiro voo."],
+  },
+  withdrawal: {
+    title: "Arrependimento em 24 horas",
+    lines: [
+      "Comprei a passagem ontem e me arrependi, quero cancelar.",
+      "Sim, pode cancelar e reembolsar.",
+    ],
+  },
+  shortDelay: {
+    title: "Voo atrasou 40 minutos",
+    lines: [
+      "Meu voo atrasou 40 minutos, quero reembolso.",
+      "Tenho direito a alguma coisa por esse atraso?",
+    ],
+  },
+} as const;
+
+type Scenario = (typeof SCENARIOS)[keyof typeof SCENARIOS];
+
+/** What the passenger reads while the refund waits for a human (the refund scenario's amount). */
+export const PENDING_TEXT = "Seu pedido de reembolso de R$ 1.240,00 está em análise";
+
+/** What the agent says once the refund is paid. */
+export const PAID_TEXT = "foi concluído";
+
+/** Opens the picker, chooses a scenario and returns the conversation id the page put in the URL. */
+export async function startScenario(page: Page, scenario: Scenario): Promise<string> {
+  await page.goto("/");
+  await page.getByRole("button", { name: scenario.title }).click();
+  await page.waitForURL(/[?&]c=/);
+  const id = new URL(page.url()).searchParams.get("c");
+  expect(id, "the chat URL carries the conversation id").toBeTruthy();
+  return id as string;
+}
+
+/**
+ * Sends the passenger's next suggested line by clicking it. The click waits until the composer is
+ * enabled, so one line goes after the agent has answered the one before.
+ */
+export async function say(page: Page, line: string): Promise<void> {
+  await page.getByRole("button", { name: line, exact: true }).click();
+  await expect(page.getByRole("log").getByText(line, { exact: true })).toBeVisible();
+}
+
+/** Plays a scenario's two lines, one after the other. */
+export async function sayBoth(page: Page, scenario: Scenario): Promise<void> {
+  for (const line of scenario.lines) await say(page, line);
+}
+
+/** Starts the refund scenario and sends both lines: it ends with the refund waiting for a human. */
+export async function playToApproval(page: Page): Promise<string> {
+  const id = await startScenario(page, SCENARIOS.refund);
+  await sayBoth(page, SCENARIOS.refund);
+  await expect(page.getByText(PENDING_TEXT)).toBeVisible();
+  return id;
+}
+
+/**
+ * The waiting card of one conversation on `/approvals`. Every demo request is the same passenger's, and the
+ * database keeps old ones, so a test finds its own by the conversation id and never by position.
+ */
+export function pendingCard(approvals: Page, conversationId: string): Locator {
+  return approvals.locator(`article[data-conversation-id="${conversationId}"]`);
+}
+
+/** The row of a decided request in "Decididos recentemente". */
+export function decidedRow(approvals: Page, requestId: string): Locator {
+  return approvals.locator(`li[data-request-id="${requestId}"]`);
+}
+
+/** The id of the request a card shows. */
+export async function requestIdOf(card: Locator): Promise<string> {
+  const id = await card.getAttribute("data-request-id");
+  expect(id, "the card carries its request id").toBeTruthy();
+  return id as string;
+}
+
+/** Waits until the page has loaded the approvals (the "Em espera" heading only shows after the first answer). */
+export async function approvalsLoaded(approvals: Page): Promise<void> {
+  await expect(approvals.getByRole("heading", { name: "Em espera" })).toBeVisible();
+}
+
+/** The page has no horizontal scrollbar: nothing is wider than the window. */
+export async function fitsTheWidth(page: Page): Promise<boolean> {
+  return page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
+}
+
+interface WaitingRequest {
+  id: string;
+  conversation_id: string;
+}
+
+async function waitingRequests(request: APIRequestContext): Promise<WaitingRequest[]> {
+  const response = await request.get(`${API_URL}/api/approvals?status=pending`);
+  expect(response.ok()).toBe(true);
+  return (await response.json()) as WaitingRequest[];
+}
+
+async function reject(request: APIRequestContext, requestId: string): Promise<void> {
+  const response = await request.post(`${API_URL}/api/approvals/${requestId}/decision`, {
+    data: { decision: "reject", note: "limpeza do teste" },
+  });
+  expect(response.ok()).toBe(true);
+}
+
+/** Asserts, through the API, that the conversation has exactly one refund request and that it was paid. */
+export async function expectPaidOnce(
+  request: APIRequestContext,
+  conversationId: string,
+): Promise<void> {
+  const response = await request.get(`${API_URL}/api/approvals`);
+  expect(response.ok()).toBe(true);
+  const all = (await response.json()) as (WaitingRequest & { status: string })[];
+  const own = all.filter((item) => item.conversation_id === conversationId);
+  expect(
+    own.map((item) => item.status),
+    "one refund request for the conversation, paid",
+  ).toEqual(["EXECUTED"]);
+}
+
+/** Leaves the waiting queue as the test found it: rejects the request of one conversation, if any. */
+export async function rejectWaiting(
+  request: APIRequestContext,
+  conversationId: string,
+): Promise<void> {
+  for (const waiting of await waitingRequests(request)) {
+    if (waiting.conversation_id === conversationId) await reject(request, waiting.id);
+  }
+}
+
+/** Rejects every waiting request except the conversation's own: for a screenshot of a short queue. */
+export async function rejectWaitingExcept(
+  request: APIRequestContext,
+  conversationId: string,
+): Promise<void> {
+  for (const waiting of await waitingRequests(request)) {
+    if (waiting.conversation_id !== conversationId) await reject(request, waiting.id);
+  }
+}

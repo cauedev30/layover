@@ -1,0 +1,114 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useState } from "react";
+import { nextSuggestion } from "@/lib/conversation";
+import { useConversation } from "@/lib/useConversation";
+import { BookingCard } from "./BookingCard";
+import { ChatThread } from "./ChatThread";
+import { Composer } from "./Composer";
+import { ModeBanner } from "./ModeBanner";
+import { ScenarioPicker } from "./ScenarioPicker";
+import { UsageFooter } from "./UsageFooter";
+import { WakingNotice } from "./WakingNotice";
+
+/** The chat screen. The conversation id lives in the URL (`/?c=<id>`), so a reload continues it. */
+export function ChatScreen() {
+  const router = useRouter();
+  // `/?c=` (empty) is the same as no id: show the picker.
+  const conversationId = useSearchParams().get("c") || null;
+  const { conversation, sending, waking, error, start, send } = useConversation(conversationId);
+  const [starting, setStarting] = useState<string | null>(null);
+
+  // The screen stays mounted when the URL goes from `/` to `/?c=<id>` and back. `starting` ends once the
+  // URL carries the id (not before: a second click on a card would start a second conversation), so a
+  // return to the picker finds it ready again.
+  if (conversationId !== null && starting !== null) setStarting(null);
+
+  async function begin(scenarioId: string) {
+    setStarting(scenarioId);
+    try {
+      const id = await start(scenarioId);
+      router.replace(`/?c=${encodeURIComponent(id)}`);
+    } catch {
+      // `start` already put the Portuguese message in `error`.
+      setStarting(null);
+    }
+  }
+
+  if (conversationId === null) {
+    return (
+      <ScenarioPicker
+        starting={starting}
+        waking={waking}
+        error={error}
+        onStart={(id) => void begin(id)}
+      />
+    );
+  }
+
+  if (conversation === null) {
+    return (
+      <main className="mx-auto grid max-w-[1120px] gap-4 px-6 pt-10 pb-16">
+        {error ? (
+          <>
+            <p role="alert" className="font-medium text-recusado">
+              {error}
+            </p>
+            <Link href="/" className="font-semibold underline underline-offset-4">
+              Escolher uma situação
+            </Link>
+          </>
+        ) : (
+          <p role="status" className="text-tinta-2">
+            Carregando a conversa…
+          </p>
+        )}
+        {waking && <WakingNotice />}
+      </main>
+    );
+  }
+
+  const waiting = conversation.status !== "active";
+  const typing = sending || conversation.status === "running";
+
+  return (
+    <>
+      {conversation.mode === "scripted" && <ModeBanner />}
+      <main className="mx-auto grid max-w-[1120px] items-start gap-8 px-6 pt-10 pb-16 min-[900px]:grid-cols-[minmax(0,1fr)_340px]">
+        <div>
+          <ChatThread
+            messages={conversation.messages}
+            pendingRefund={conversation.pending_refund}
+            typing={typing}
+          />
+          {waking && (
+            <div className="mt-5">
+              <WakingNotice />
+            </div>
+          )}
+          <div className={conversation.messages.length > 0 ? "mt-7" : undefined}>
+            <Composer
+              suggestion={nextSuggestion(conversation)}
+              waiting={waiting}
+              sending={sending}
+              error={error}
+              onSend={send}
+            />
+          </div>
+          <UsageFooter conversation={conversation} />
+        </div>
+        <aside className="order-first grid gap-3 min-[900px]:sticky min-[900px]:top-6 min-[900px]:order-none">
+          <BookingCard booking={conversation.booking} />
+          <Link
+            href="/"
+            className="justify-self-start text-[14px] text-tinta-2 underline underline-offset-4 hover:text-tinta"
+          >
+            Escolher outra situação
+          </Link>
+        </aside>
+      </main>
+    </>
+  );
+}

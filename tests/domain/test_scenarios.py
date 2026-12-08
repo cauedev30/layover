@@ -192,3 +192,9 @@ def test_every_alternative_for_the_cancelled_flight_leaves_after_it():
     flights = alternative_flights(booking, NOW)
 
     assert all(flight.departure > booking.flight.departure for flight in flights)
+
+
+def test_scenario_route_is_the_route_of_its_flight():
+    for scenario in list_scenarios():
+        flight = build_booking(scenario.id, NOW).flight
+        assert (scenario.origin, scenario.destination) == (flight.origin, flight.destination)

@@ -213,10 +213,37 @@ polling while the status is `awaiting_approval` or `running`.
 `api/routes.py` parses the request, calls one `ConversationService` method and returns what it gives; it
 holds no rule. The service's exceptions become answers in `api/app.py`, with one error shape,
 `{"error": {"code", "message"}}`: `scenario_not_found`, `conversation_not_found` and `approval_not_found`
-(404), `awaiting_approval` and `conversation_busy` (409), and `invalid_request` (422; the message names the fields, never the
-values). The endpoints are plain `def`: the service and the connection pool are synchronous, and FastAPI
-runs them in its thread pool. The responses are the service's views, so `/openapi.json` describes them and
+(404), `awaiting_approval` and `conversation_busy` (409), `invalid_request` (422; the message names the
+fields, never the values), `service_unavailable` (503: the database did not answer) and `internal_error`
+(500: anything else). The 503 and the 500 carry the CORS headers too: a small middleware inside
+`CORSMiddleware` catches what no handler took, because Starlette's own 500 handler sits outside it and the
+browser would report a "CORS failure" that hides the cause. The endpoints are plain `def`: the service and
+the connection pool are synchronous, and FastAPI runs them in its thread pool. The responses are the
+service's views, so `/openapi.json` describes them and
 the web app can generate its types from it.
+
+## The web app
+
+`web/` is a Next.js app exported as a static site (`output: "export"`): there is no server code, so the browser
+only calls the public API and nothing secret can leak from the page. Its TypeScript types are generated from the
+API's OpenAPI document (`python -m layover.api.openapi web/openapi.json`, then `npm run gen:api`), and both
+generated files are checked in. The `web` job in CI regenerates them and fails if they differ, so a change to the
+API that the screen has not caught up with shows up as a red build. `web/lib/api.ts` is the only module that
+calls `fetch`; it turns every error answer into an `ApiError` with the API's error code.
+
+## Three kinds of tests
+
+| Kind | What it runs | Example here |
+|---|---|---|
+| **Unit** | one function, nothing else: no database, no network, no browser | `domain/policy.py` in `tests/domain/test_policy.py` (a booking in, an assessment out); `formatBRL` in `web/lib/format.test.ts` |
+| **Integration** | one piece working with a real neighbour | the refund ledger on a real PostgreSQL, in `tests/storage/test_refunds.py`: a guarded `UPDATE` and a unique index make two payments of one booking impossible (marked `integration`, skipped without `DATABASE_URL`) |
+| **End to end** | the whole product, through the screen, as a visitor uses it | the central story in `web/e2e/central-story.spec.ts` (Playwright): the passenger asks for a refund in one tab, the approver approves in another, and the passenger is told |
+
+The lower the kind, the faster and the more precise a failure is; the higher, the more it proves that the pieces
+work together. The end-to-end tests are the slowest (a browser, the API and the database, and polling that takes
+seconds), so they cover the stories that matter (the central story, one payment under a double click and under two
+approvers, the rejection, the other three scenarios, a phone-sized screen) and leave the rules to the layers below.
+In CI the `e2e` job starts the whole product with `docker compose up` and runs them against it.
 
 ## Three layers of decision
 

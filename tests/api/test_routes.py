@@ -4,16 +4,19 @@ The unmarked tests use a stub service, so they prove the translation alone. The 
 tests run the central story through HTTP on a real service and PostgreSQL.
 """
 
+import asyncio
 from collections.abc import Iterator
 from datetime import UTC, datetime
 from typing import get_args
 from unittest.mock import create_autospec
 
+import psycopg
 import pytest
 from fastapi.testclient import TestClient
+from psycopg_pool import PoolTimeout
 
 from layover.api import app as app_module
-from layover.api.app import _HTTP_CODES, _SERVICE_ERRORS, create_app
+from layover.api.app import _HTTP_CODES, _SERVICE_ERRORS, _InternalErrorMiddleware, create_app
 from layover.api.schemas import ErrorDetail
 from layover.config import Mode, Settings
 from layover.domain.refunds import RefundStatus
@@ -111,6 +114,12 @@ def test_scenarios_lists_the_four_demo_cases(client: TestClient) -> None:
     assert [s["id"] for s in response.json()] == [s.id for s in list_scenarios()]
     assert len(response.json()) == 4
     assert response.json()[0]["suggested_messages"] == list(SCENARIO.suggested_messages)
+
+
+def test_scenarios_carry_the_route_for_the_picker(client: TestClient) -> None:
+    first = client.get("/api/scenarios").json()[0]
+
+    assert (first["id"], first["origin"], first["destination"]) == ("delay-5h", "GRU", "REC")
 
 
 def test_unknown_route_uses_the_error_shape(client: TestClient) -> None:
@@ -417,11 +426,95 @@ def test_openapi_lists_the_running_status_and_every_error_code(client: TestClien
     )
 
 
+# --- trouble the service does not name ----------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        psycopg.OperationalError("server closed the connection: secret detail"),
+        psycopg.InterfaceError("the connection is closed"),
+        PoolTimeout("pool"),
+    ],
+)
+def test_database_trouble_is_503_in_the_error_shape_with_cors(
+    stub: ConversationService, failure: Exception
+) -> None:
+    stub.get.side_effect = failure
+    client = TestClient(create_app(_settings(), stub), raise_server_exceptions=False)
+
+    response = client.get("/api/conversations/c1", headers={"Origin": ORIGIN})
+
+    error = _error(response, 503, "service_unavailable")
+    assert error["message"] == "The database is not answering; try again in a moment."
+    assert response.headers["access-control-allow-origin"] == ORIGIN
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        psycopg.ProgrammingError("relation does not exist: secret detail"),
+        psycopg.DataError("value too long: secret detail"),
+        psycopg.IntegrityError("duplicate key: secret detail"),
+    ],
+)
+def test_a_database_bug_is_500_not_503(
+    stub: ConversationService, failure: Exception, caplog: pytest.LogCaptureFixture
+) -> None:
+    # These are bugs on our side, not an outage: the visitor is not told "no database".
+    stub.get.side_effect = failure
+    client = TestClient(create_app(_settings(), stub), raise_server_exceptions=False)
+
+    response = client.get("/api/conversations/c1", headers={"Origin": ORIGIN})
+
+    error = _error(response, 500, "internal_error")
+    assert "secret detail" not in error["message"]
+    assert response.headers["access-control-allow-origin"] == ORIGIN
+    assert "secret detail" in caplog.text
+
+
+def test_any_other_failure_is_500_in_the_error_shape_with_cors(
+    stub: ConversationService, caplog: pytest.LogCaptureFixture
+) -> None:
+    stub.get.side_effect = RuntimeError("secret detail")
+    client = TestClient(create_app(_settings(), stub), raise_server_exceptions=False)
+
+    response = client.get("/api/conversations/c1", headers={"Origin": ORIGIN})
+
+    error = _error(response, 500, "internal_error")
+    assert "secret detail" not in error["message"]
+    assert response.headers["access-control-allow-origin"] == ORIGIN
+    assert "secret detail" in caplog.text  # the cause is logged, not sent
+
+
+def test_a_failure_after_the_response_started_is_not_answered_a_second_time() -> None:
+    sent: list[dict] = []
+
+    async def app(scope, receive, send) -> None:
+        await send({"type": "http.response.start", "status": 200, "headers": []})
+        raise RuntimeError("late failure")
+
+    async def record(message) -> None:
+        sent.append(message)
+
+    async def no_body():
+        return {"type": "http.request", "body": b"", "more_body": False}
+
+    scope = {"type": "http", "method": "GET", "path": "/stream"}
+
+    with pytest.raises(RuntimeError, match="late failure"):
+        asyncio.run(_InternalErrorMiddleware(app)(scope, no_body, record))
+
+    # The status line is out, so no 500 can follow it: the failure goes on, nothing is added.
+    assert [m["type"] for m in sent] == ["http.response.start"]
+
+
 def test_the_error_code_type_lists_every_code_the_api_can_emit() -> None:
     declared = set(get_args(ErrorDetail.model_fields["code"].annotation))
     emitted = {code for _, code, _ in _SERVICE_ERRORS.values()}
     emitted |= set(_HTTP_CODES.values())
-    emitted |= {"invalid_request", "http_error"}  # the validation handler and the fallback
+    # the validation handler, the HTTP fallback, and the database and catch-all handlers
+    emitted |= {"invalid_request", "http_error", "service_unavailable", "internal_error"}
 
     assert emitted <= declared
     assert declared <= emitted  # and nothing is declared that no handler can send

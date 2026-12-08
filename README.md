@@ -6,6 +6,43 @@ A LangGraph agent for a fictional airline, "Layover Linhas Aéreas", that answer
 
 **Work in progress.**
 
+## Run it without an API key
+
+You need Docker and nothing else: the model is a scripted fake, so there is no key, no account and no cost.
+
+```
+docker compose up -d --wait --build
+```
+
+Open http://localhost:3000 and play both roles:
+
+1. In the first tab, choose **"Voo atrasou 5 horas"** and click the suggested line, then the next one
+   that appears. The refund is above the limit (R$ 500,00), so the agent does not pay: the screen says the
+   request is under review.
+2. In a second tab, open **Aprovações**, find the waiting request and click **Aprovar reembolso** (or **Recusar**,
+   with a note).
+3. Go back to the first tab: it updates by itself and the agent tells the passenger what was decided.
+
+![The four situations the visitor can play](docs/images/picker.png)
+
+![The passenger waits for a human to decide the refund](docs/images/chat-pending.png)
+
+![The approver sees the waiting request and decides](docs/images/approvals.png)
+
+The same story runs as an end-to-end test in CI (the `e2e` job). To run the tests yourself, with the API running
+on port 8000 (the stack above, or `uvicorn` as in "Run it locally"):
+
+```
+cd web
+npm ci
+npx playwright install chromium
+npm run e2e
+```
+
+Without `E2E_BASE_URL`, the tests build the page and serve it on port 3000 themselves; with it, they visit the
+page that is already up (`E2E_BASE_URL=http://localhost:3000 npm run e2e`). The tests add conversations and refund
+requests to whatever database the API uses.
+
 Run the tests with `uv run pytest`. The tests marked `integration` need a PostgreSQL with pgvector and are skipped
 without one. To run them locally:
 
@@ -42,11 +79,31 @@ uv run uvicorn --factory layover.api.app:app_from_env
 `bootstrap` makes the tables and loads Resolution 400; run it once per database (running it again is safe: it only loads the rules again when the embedder differs).
 
 To run the API in a container instead (it builds the image, starts PostgreSQL and the API, and runs the
-bootstrap on every start), use `docker compose up -d --wait --build`; `python3 scripts/kill_test.py` then kills
-the API container in the middle of an approval and checks that the conversation and the refund survive.
+bootstrap on every start), use `docker compose up -d --wait --build db api` (without `db api` it also builds and
+starts the page); `python3 scripts/kill_test.py` then kills the API container in the middle of an approval and
+checks that the conversation and the refund survive.
+
+`python -m layover.api.openapi web/openapi.json` writes the API's OpenAPI document (it needs no database). The web
+app generates its TypeScript types from that file, and CI fails when the checked-in copy is out of date.
 
 The API listens on `http://localhost:8000`; `http://localhost:8000/docs` lists the routes. The browser may call it
 from the origins in `LAYOVER_CORS_ORIGINS` (default `http://localhost:3000`).
+
+### Web app
+
+The screens live in `web/` (Next.js, TypeScript, Tailwind). With the API running on port 8000:
+
+```
+cd web
+npm ci
+npm run dev
+```
+
+The page is a static site (`npm run build` writes `web/out/`): it has no server code and holds no secret. The one
+setting it reads is `NEXT_PUBLIC_API_URL` (default `http://localhost:8000`), the API's address; that address is
+public by design, because the browser has to call it. The API must list the page's origin in
+`LAYOVER_CORS_ORIGINS` (default `http://localhost:3000`, where `npm run dev` serves it). `npm run lint`,
+`npm run typecheck`, `npm test` and `npm run build` are the checks CI runs.
 
 The refund story (`delay-5h`) over HTTP, in a second terminal:
 
@@ -67,14 +124,14 @@ curl -s localhost:8000/api/conversations/$ID
 | Route | Does |
 |---|---|
 | `GET /health` | `{"status": "ok"}` |
-| `GET /api/scenarios` | the four demo scenarios |
+| `GET /api/scenarios` | the four demo scenarios, each with its `origin` and `destination` airport codes |
 | `POST /api/conversations` | starts a conversation (`201`) |
 | `GET /api/conversations/{id}` | the conversation as it is now; `status` is `active`, `awaiting_approval` or `running` (keep polling while it is one of the last two) |
 | `POST /api/conversations/{id}/messages` | the passenger's next line (1 to 1,000 characters); `409 awaiting_approval` while a refund waits for a human, `409 conversation_busy` while another request is running the conversation (send again in a moment) |
 | `GET /api/approvals?status=pending` | the refund requests; `status` is `pending`, `approved`, `auto_approved`, `rejected` or `executed`, and absent means all. The query is lowercase, but the `status` in each answer is uppercase (`"EXECUTED"`) |
 | `POST /api/approvals/{request_id}/decision` | `{"decision": "approve" or "reject", "note": ...}`; deciding twice changes nothing |
 
-Every error has the shape `{"error": {"code": "...", "message": "..."}}`. The codes are `scenario_not_found`, `conversation_not_found` and `approval_not_found` (404), `awaiting_approval` and `conversation_busy` (409), and `invalid_request` (422). A wrong path answers `not_found` (404), a wrong method `method_not_allowed` (405), and any other HTTP error `http_error`.
+Every error has the shape `{"error": {"code": "...", "message": "..."}}`. The codes are `scenario_not_found`, `conversation_not_found` and `approval_not_found` (404), `awaiting_approval` and `conversation_busy` (409), `invalid_request` (422), `service_unavailable` (503, the database did not answer) and `internal_error` (500, anything else; both carry the CORS headers). A wrong path answers `not_found` (404), a wrong method `method_not_allowed` (405), and any other HTTP error `http_error`.
 
 ## Try the agent in the terminal
 

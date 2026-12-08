@@ -1,0 +1,93 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { getConversation, listScenarios, startConversation } from "@/lib/api";
+import type { ConversationView, Scenario } from "@/lib/api";
+import { ChatScreen } from "./ChatScreen";
+
+// The URL is the test's to move: `router.replace` writes it, and the test re-renders to let React read it.
+let search = "";
+const replace = vi.fn((url: string) => {
+  search = url.split("?")[1] ?? "";
+});
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ replace }),
+  useSearchParams: () => new URLSearchParams(search),
+}));
+
+vi.mock("@/lib/api", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/api")>();
+  return { ...actual, listScenarios: vi.fn(), startConversation: vi.fn(), getConversation: vi.fn() };
+});
+
+const scenario: Scenario = {
+  id: "delay-5h",
+  title: "Voo atrasou 5 horas",
+  description: "Um atraso longo.",
+  origin: "GRU",
+  destination: "REC",
+  booking_code: "LAY001",
+  suggested_messages: [],
+};
+
+const conversation = {
+  id: "c1",
+  scenario_id: "delay-5h",
+  status: "active",
+  mode: "scripted",
+  booking: {
+    code: "LAY001",
+    fare_cents: 124000,
+    passenger_name: "Helena Duarte",
+    purchased_at: "2026-11-07T12:00:00Z",
+    status: "CONFIRMED",
+    flight: {
+      number: "VOO1001",
+      origin: "GRU",
+      destination: "REC",
+      departure: "2026-12-07T09:00:00Z",
+      delay_minutes: 300,
+      status: "DELAYED",
+    },
+  },
+  messages: [],
+  pending_refund: null,
+  suggested_messages: [],
+  usage: { input_tokens: 0, output_tokens: 0, cost_usd: 0, model_ms: 0 },
+} as ConversationView;
+
+beforeEach(() => {
+  search = "";
+  replace.mockClear();
+  vi.mocked(listScenarios).mockResolvedValue([scenario]);
+  vi.mocked(startConversation).mockResolvedValue(conversation);
+  vi.mocked(getConversation).mockResolvedValue(conversation);
+});
+
+afterEach(() => {
+  cleanup();
+  vi.resetAllMocks();
+});
+
+describe("ChatScreen", () => {
+  it("shows the scenario cards enabled again after the URL goes back from a conversation to the picker", async () => {
+    const { rerender } = render(<ChatScreen />);
+    const card = await screen.findByRole("button", { name: /Voo atrasou 5 horas/ });
+
+    await act(async () => fireEvent.click(card));
+    expect(replace).toHaveBeenCalledWith("/?c=c1");
+
+    // The URL gained the id: the conversation takes the place of the picker.
+    await act(async () => rerender(<ChatScreen />));
+    expect(await screen.findByText("Escolher outra situação")).toBeTruthy();
+
+    // "Escolher outra situação": same component, no id.
+    search = "";
+    await act(async () => rerender(<ChatScreen />));
+
+    const again = await screen.findByRole("button", { name: /Voo atrasou 5 horas/ });
+    expect((again as HTMLButtonElement).disabled).toBe(false);
+    expect(screen.queryByText("Abrindo o atendimento…")).toBeNull();
+  });
+});

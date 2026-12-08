@@ -30,6 +30,8 @@ ErrorCode = Literal[
     "not_found",
     "method_not_allowed",
     "http_error",
+    "service_unavailable",
+    "internal_error",
 ]
 
 

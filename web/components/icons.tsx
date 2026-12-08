@@ -1,0 +1,97 @@
+// Inline SVG icons: no icon library. All are decorative (aria-hidden); the text next to them carries the meaning.
+
+type IconProps = { size?: number; className?: string };
+
+function stroked(size: number, className: string | undefined, children: React.ReactNode) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className={className}
+    >
+      {children}
+    </svg>
+  );
+}
+
+export function PlaneIcon({ size = 18, className }: IconProps) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+      className={className}
+    >
+      <path
+        d="M21 16v-2l-8-5V3.5a1.5 1.5 0 0 0-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5z"
+        fill="currentColor"
+      />
+    </svg>
+  );
+}
+
+export function ExternalIcon({ size = 14, className }: IconProps) {
+  return stroked(
+    size,
+    className,
+    <path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" />,
+  );
+}
+
+export function DocumentIcon({ size = 14, className }: IconProps) {
+  return stroked(
+    size,
+    className,
+    <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5M9 13h6M9 17h6" />,
+  );
+}
+
+export function InfoIcon({ size = 16, className }: IconProps) {
+  return stroked(
+    size,
+    className,
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 11v6M12 7.5v.5" />
+    </>,
+  );
+}
+
+export function SendIcon({ size = 18, className }: IconProps) {
+  return stroked(size, className, <path d="M4 12h15M13 6l6 6-6 6" strokeWidth={2.2} />);
+}
+
+/** The holding pattern (the oval a plane flies while it waits for clearance): the logo. */
+export function HoldingPatternIcon({
+  width = 34,
+  className,
+}: {
+  width?: number;
+  className?: string;
+}) {
+  return (
+    <svg
+      width={width}
+      height={(width * 32) / 48}
+      viewBox="0 0 48 32"
+      aria-hidden="true"
+      className={className}
+    >
+      <path
+        d="M14 6 H34 A10 10 0 0 1 34 26 H14 A10 10 0 0 1 14 6 Z"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth={3}
+      />
+      <circle cx="34" cy="6" r="4" fill="#F2C230" />
+    </svg>
+  );
+}

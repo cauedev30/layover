@@ -1,0 +1,79 @@
+@import "tailwindcss";
+
+@theme {
+  --color-fundo: #eef2f5;
+  --color-superficie: #ffffff;
+  --color-tinta: #14304a;
+  --color-tinta-2: #5b6b7b;
+  --color-borda: #d6dee4;
+
+  /* Yellow means "waiting for a human" and nothing else (plus the active nav underline). */
+  --color-espera: #f2c230;
+  --color-espera-fundo: #fdf3cf;
+  --color-espera-texto: #6b5200;
+
+  --color-liberado: #2e7d5b;
+  --color-liberado-fundo: #e3f1ea;
+  --color-recusado: #b23a35;
+  --color-recusado-fundo: #f8e3e2;
+
+  /* "Approved, payment in progress" pill: --color-tinta text on this background. */
+  --color-aprovado-fundo: #e4ecf3;
+  /* The scripted-mode notice under the header. */
+  --color-faixa: #dce5ec;
+
+  --radius-bloco: 16px;
+  --radius-cartao: 12px;
+  --radius-controle: 8px;
+  --radius-etiqueta: 6px;
+
+  --shadow-cartao: 0 1px 2px rgb(20 48 74 / 0.06), 0 4px 16px rgb(20 48 74 / 0.05);
+
+  --font-sans: "Instrument Sans", ui-sans-serif, system-ui, sans-serif;
+  /* B612 is for airport, booking and flight codes only. */
+  --font-code: "B612", ui-monospace, monospace;
+}
+
+body {
+  background: var(--color-fundo);
+  color: var(--color-tinta);
+  font-family: var(--font-sans);
+  font-size: 16px;
+  line-height: 1.55;
+}
+
+/* In the base layer so a utility such as `outline-none` can still win (the composer's input
+   hands its focus ring to the box around it). */
+@layer base {
+  :focus-visible {
+    outline: 3px solid #4c8bd1;
+    outline-offset: 2px;
+  }
+}
+
+/* The holding-pattern dot flies the oval (the path is the one drawn in HoldingPattern). */
+.holding-dot {
+  offset-path: path("M14 6 H34 A10 10 0 0 1 34 26 H14 A10 10 0 0 1 14 6 Z");
+  animation: holding-lap 4s linear infinite;
+}
+
+@keyframes holding-lap {
+  to {
+    offset-distance: 100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .holding-dot {
+    animation: none;
+    offset-distance: 20%;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

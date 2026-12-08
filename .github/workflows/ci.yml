@@ -45,12 +45,107 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # Only what the test needs: the page is the `e2e` job's business.
       - name: Start PostgreSQL and the API
-        run: docker compose up -d --wait --build
+        run: docker compose up -d --wait --build db api
 
       # Standard library only, so no install step: it runs with the runner's python3.
       - name: Kill the API in the middle of an approval
         run: python3 scripts/kill_test.py
+
+      - name: Container logs
+        if: failure()
+        run: docker compose logs
+
+  # The web app: its types come from the API's OpenAPI document, so the job also checks that the
+  # checked-in copies are current.
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v10.4.0
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install the Python dependencies
+        run: uv sync --locked
+
+      # Needs no database: building the app does not open a connection.
+      - name: Export the OpenAPI document
+        run: uv run python -m layover.api.openapi web/openapi.json
+
+      - name: Install the web dependencies
+        working-directory: web
+        run: npm ci
+
+      - name: Generate the API types
+        working-directory: web
+        run: npm run gen:api
+
+      # Fails when someone changed the API and forgot to regenerate: run
+      # `python -m layover.api.openapi web/openapi.json` and `npm run gen:api` in web/, then commit.
+      - name: Check that the generated files are current
+        run: git diff --exit-code -- web/openapi.json web/lib/api-types.ts
+
+      - name: Lint
+        working-directory: web
+        run: npm run lint
+
+      - name: Typecheck
+        working-directory: web
+        run: npm run typecheck
+
+      - name: Unit tests
+        working-directory: web
+        run: npm test
+
+      - name: Build
+        working-directory: web
+        run: npm run build
+
+  # Acceptance criteria 1 and 2: from a clean checkout, `docker compose up` brings the whole product, with no key,
+  # and a robot plays the passenger in one tab and the human approver in another.
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Start PostgreSQL, the API and the page
+        run: docker compose up -d --wait --build
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install the web dependencies
+        working-directory: web
+        run: npm ci
+
+      - name: Install the browser
+        working-directory: web
+        run: npx playwright install --with-deps chromium
+
+      - name: End-to-end tests
+        working-directory: web
+        env:
+          E2E_BASE_URL: http://localhost:3000
+        run: npm run e2e
+
+      - name: Upload the Playwright report
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-report
+          path: web/playwright-report/
+          retention-days: 7
 
       - name: Container logs
         if: failure()
