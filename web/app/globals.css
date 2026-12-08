@@ -1,0 +1,58 @@
+@import "tailwindcss";
+
+@theme {
+  --color-fundo: #eef2f5;
+  --color-superficie: #ffffff;
+  --color-tinta: #14304a;
+  --color-tinta-2: #5b6b7b;
+  --color-borda: #d6dee4;
+
+  /* Yellow means "waiting for a human" and nothing else (plus the active nav underline). */
+  --color-espera: #f2c230;
+  --color-espera-fundo: #fdf3cf;
+  --color-espera-texto: #6b5200;
+
+  --color-liberado: #2e7d5b;
+  --color-liberado-fundo: #e3f1ea;
+  --color-recusado: #b23a35;
+  --color-recusado-fundo: #f8e3e2;
+
+  /* "Approved, payment in progress" pill: --color-tinta text on this background. */
+  --color-aprovado-fundo: #e4ecf3;
+  /* The scripted-mode notice under the header. */
+  --color-faixa: #dce5ec;
+
+  --radius-bloco: 16px;
+  --radius-cartao: 12px;
+  --radius-controle: 8px;
+  --radius-etiqueta: 6px;
+
+  --shadow-cartao: 0 1px 2px rgb(20 48 74 / 0.06), 0 4px 16px rgb(20 48 74 / 0.05);
+
+  --font-sans: "Instrument Sans", ui-sans-serif, system-ui, sans-serif;
+  /* B612 is for airport, booking and flight codes only. */
+  --font-code: "B612", ui-monospace, monospace;
+}
+
+body {
+  background: var(--color-fundo);
+  color: var(--color-tinta);
+  font-family: var(--font-sans);
+  font-size: 16px;
+  line-height: 1.55;
+}
+
+:focus-visible {
+  outline: 3px solid #4c8bd1;
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
