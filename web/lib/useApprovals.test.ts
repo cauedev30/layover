@@ -2,7 +2,7 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError, decide as decideCall, listApprovals } from "./api";
-import type { ApprovalView, RefundStatusName } from "./api";
+import type { ApprovalView } from "./api";
 import { useApprovals } from "./useApprovals";
 
 vi.mock("./api", async (importOriginal) => {
@@ -34,8 +34,8 @@ function approval(overrides: Partial<ApprovalView> = {}): ApprovalView {
   };
 }
 
-/** The server: `pending` and `all` are what the next lists answer. */
-let server: { pending: ApprovalView[]; all: ApprovalView[] };
+/** The server: `all` is what the next list answers (the hook derives the waiting requests from it). */
+let server: { all: ApprovalView[] };
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -57,11 +57,9 @@ const calls = () => listMock.mock.calls.length;
 
 beforeEach(() => {
   vi.useFakeTimers();
-  server = { pending: [approval()], all: [approval()] };
+  server = { all: [approval()] };
   listMock.mockReset();
-  listMock.mockImplementation((status?: RefundStatusName) =>
-    Promise.resolve(status === "pending" ? server.pending : server.all),
-  );
+  listMock.mockImplementation(() => Promise.resolve(server.all));
   decideMock.mockReset();
 });
 
@@ -70,13 +68,10 @@ afterEach(() => {
 });
 
 describe("useApprovals loading and polling", () => {
-  it("loads the pending and the decided lists at once", async () => {
-    server.pending = [
+  it("loads one list and derives the waiting and the decided requests from it", async () => {
+    server.all = [
       approval({ id: "late", created_at: "2026-12-07T18:00:00Z" }),
       approval({ id: "early" }),
-    ];
-    server.all = [
-      ...server.pending,
       approval({ id: "done", status: "REJECTED", decided_at: "2026-12-07T16:05:00Z" }),
       approval({ id: "auto", status: "AUTO_APPROVED" }),
     ];
@@ -84,7 +79,7 @@ describe("useApprovals loading and polling", () => {
     expect(result.current.loaded).toBe(false);
     await advance(0);
 
-    expect(listMock).toHaveBeenCalledWith("pending");
+    expect(listMock).toHaveBeenCalledTimes(1);
     expect(listMock).toHaveBeenCalledWith();
     expect(result.current.loaded).toBe(true);
     expect(result.current.pending.map((r) => r.id)).toEqual(["early", "late"]);
@@ -95,14 +90,14 @@ describe("useApprovals loading and polling", () => {
   it("polls every 5 seconds", async () => {
     renderHook(() => useApprovals());
     await advance(0);
-    expect(calls()).toBe(2);
+    expect(calls()).toBe(1);
 
     await advance(4999);
-    expect(calls()).toBe(2);
+    expect(calls()).toBe(1);
     await advance(1);
-    expect(calls()).toBe(4);
+    expect(calls()).toBe(2);
     await advance(5000);
-    expect(calls()).toBe(6);
+    expect(calls()).toBe(3);
   });
 
   it("never has two polls in flight: the next one starts 5 s after the previous ended", async () => {
@@ -111,20 +106,18 @@ describe("useApprovals loading and polling", () => {
     listMock.mockImplementation(() => slow.promise);
     renderHook(() => useApprovals());
     await advance(0);
-    expect(calls()).toBe(2);
+    expect(calls()).toBe(1);
 
     await advance(20000);
-    expect(calls()).toBe(2);
+    expect(calls()).toBe(1);
 
-    listMock.mockImplementation((status) =>
-      Promise.resolve(status === "pending" ? server.pending : server.all),
-    );
+    listMock.mockImplementation(() => Promise.resolve(server.all));
     slow.resolve([]);
     await advance(0);
     await advance(4999);
-    expect(calls()).toBe(2);
+    expect(calls()).toBe(1);
     await advance(1);
-    expect(calls()).toBe(4);
+    expect(calls()).toBe(2);
   });
 
   it("stops polling on unmount", async () => {
@@ -132,7 +125,7 @@ describe("useApprovals loading and polling", () => {
     await advance(0);
     unmount();
     await advance(30000);
-    expect(calls()).toBe(2);
+    expect(calls()).toBe(1);
   });
 
   it("shows a poll error and keeps the lists it had, then recovers", async () => {
@@ -144,9 +137,7 @@ describe("useApprovals loading and polling", () => {
     expect(result.current.error).toMatch(/Não foi possível falar com o atendimento/);
     expect(result.current.pending).toHaveLength(1);
 
-    listMock.mockImplementation((status) =>
-      Promise.resolve(status === "pending" ? server.pending : server.all),
-    );
+    listMock.mockImplementation(() => Promise.resolve(server.all));
     await advance(5000);
     expect(result.current.error).toBeNull();
   });
@@ -167,7 +158,6 @@ describe("useApprovals decide", () => {
     expect(decideMock).toHaveBeenCalledWith("r1", "approve", "ok");
     expect(result.current.deciding.has("r1")).toBe(true);
 
-    server.pending = [];
     server.all = [
       approval({
         status: "EXECUTED",
@@ -200,14 +190,13 @@ describe("useApprovals decide", () => {
     await advance(0);
     expect(result.current.pending).toHaveLength(1);
 
-    server.pending = [];
     server.all = [approval({ status: "APPROVED", decided_at: "2026-12-07T17:31:00Z" })];
     const before = calls();
     await act(async () => {
       await result.current.decide("r1", "approve", "");
     });
 
-    expect(calls()).toBe(before + 2);
+    expect(calls()).toBe(before + 1);
     expect(result.current.pending).toHaveLength(0);
     expect(result.current.decided.map((r) => r.status)).toEqual(["APPROVED"]);
     expect(result.current.deciding.size).toBe(0);
@@ -220,14 +209,13 @@ describe("useApprovals decide", () => {
     await advance(0);
 
     // Meanwhile another tab decided it.
-    server.pending = [];
     server.all = [approval({ status: "REJECTED", decided_at: "2026-12-07T17:31:00Z" })];
     const before = calls();
     await act(async () => {
       await result.current.decide("r1", "approve", "");
     });
 
-    expect(calls()).toBe(before + 2);
+    expect(calls()).toBe(before + 1);
     expect(result.current.error).toBe("Este pedido não existe mais.");
     expect(result.current.pending).toHaveLength(0);
     expect(result.current.deciding.size).toBe(0);
@@ -238,7 +226,6 @@ describe("useApprovals decide", () => {
     const { result } = renderHook(() => useApprovals());
     await advance(0);
 
-    server.pending = [];
     server.all = [approval({ status: "REJECTED", decided_at: "2026-12-07T17:31:00Z" })];
     await act(async () => {
       await result.current.decide("r1", "approve", "");
@@ -268,7 +255,6 @@ describe("useApprovals decide", () => {
     decideMock.mockRejectedValue(new ApiError("approval_not_found", "gone", 404));
     const { result } = renderHook(() => useApprovals());
     await advance(0);
-    server.pending = [];
     server.all = [];
     await act(async () => {
       await result.current.decide("r1", "approve", "");
@@ -288,15 +274,12 @@ describe("useApprovals decide", () => {
     await advance(0);
 
     // The next poll starts and hangs, holding the old (pre-decision) answer.
-    listMock
-      .mockImplementationOnce(() => stale.promise)
-      .mockImplementationOnce(() => stale.promise);
+    listMock.mockImplementationOnce(() => stale.promise);
     await advance(5000);
 
     decideMock.mockResolvedValue(
       approval({ status: "REJECTED", decided_at: "2026-12-07T17:31:00Z" }),
     );
-    server.pending = [];
     server.all = [approval({ status: "REJECTED", decided_at: "2026-12-07T17:31:00Z" })];
     let done = false;
     await act(async () => {

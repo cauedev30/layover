@@ -1,5 +1,5 @@
-// The approvals screen's whole relationship with the API: list the waiting and the decided requests
-// every 5 s, and send the approver's decision.
+// The approvals screen's whole relationship with the API: list the requests every 5 s (one request;
+// the waiting and the decided ones come from the same answer) and send the approver's decision.
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { decide as decideRequest, describeError, listApprovals } from "./api";
@@ -34,14 +34,10 @@ export function useApprovals() {
     };
   }, []);
 
-  const load = useCallback(async () => {
-    const request = Promise.all([listApprovals("pending"), listApprovals()]);
-    const [waiting, all] = await watchFirst(request);
-    return { waiting, all };
-  }, [watchFirst]);
+  const load = useCallback(() => watchFirst(listApprovals()), [watchFirst]);
 
   /**
-   * One request pair at a time. Asking while one is in flight does not start a second: it asks for
+   * One request at a time. Asking while one is in flight does not start a second: it asks for
    * one more round when the first ends (what the first saw may predate the change that made us ask),
    * and the returned promise settles only after that round.
    */
@@ -55,9 +51,10 @@ export function useApprovals() {
         do {
           again.current = false;
           try {
-            const { waiting, all } = await load();
+            const all = await load();
             if (!alive.current) return;
             if (again.current) continue; // a fresher answer is already on its way
+            const waiting = all.filter((request) => request.status === "PENDING");
             setPending(oldestFirst(waiting));
             setDecided(decidedByHuman(all));
             setLoaded(true);
