@@ -2,10 +2,9 @@ import path from "node:path";
 import { test } from "@playwright/test";
 import { SCENARIOS, pendingCard, playToApproval, rejectWaiting, rejectWaitingExcept } from "./helpers";
 
-// The pictures in the README. They are retaken by hand (`npm run screenshots`), never by CI. The last one
-// needs a short waiting queue, so this test first rejects every other waiting request: run it against a
-// demo database only.
-test.skip(!process.env.SCREENSHOTS, "set SCREENSHOTS=1 to retake the README pictures");
+// The pictures in the README. They are retaken by hand (`npm run screenshots`, its own Playwright project),
+// never by CI. The last one needs a short waiting queue, so this test first rejects every other waiting
+// request: run it against a demo database only.
 test.use({ viewport: { width: 1280, height: 800 } });
 
 const IMAGES = path.join(__dirname, "..", "..", "docs", "images");

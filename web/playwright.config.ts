@@ -19,7 +19,11 @@ export default defineConfig({
     baseURL,
     trace: "retain-on-failure",
   },
-  projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
+  projects: [
+    // The stories. The README pictures are a separate project, retaken by hand with `npm run screenshots`.
+    { name: "default", testIgnore: "screenshots.spec.ts", use: { ...devices["Desktop Chrome"] } },
+    { name: "screenshots", testMatch: "screenshots.spec.ts", use: { ...devices["Desktop Chrome"] } },
+  ],
   webServer: process.env.E2E_BASE_URL
     ? undefined
     : {

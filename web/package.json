@@ -9,8 +9,8 @@
     "typecheck": "next typegen && tsc --noEmit",
     "test": "vitest run",
     "gen:api": "openapi-typescript openapi.json -o lib/api-types.ts",
-    "e2e": "playwright test",
-    "screenshots": "SCREENSHOTS=1 playwright test screenshots"
+    "e2e": "playwright test --project=default",
+    "screenshots": "playwright test --project=screenshots"
   },
   "dependencies": {
     "@fontsource/b612": "^5.3.1",
