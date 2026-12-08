@@ -431,7 +431,11 @@ def test_openapi_lists_the_running_status_and_every_error_code(client: TestClien
 
 @pytest.mark.parametrize(
     "failure",
-    [psycopg.OperationalError("server closed the connection: secret detail"), PoolTimeout("pool")],
+    [
+        psycopg.OperationalError("server closed the connection: secret detail"),
+        psycopg.InterfaceError("the connection is closed"),
+        PoolTimeout("pool"),
+    ],
 )
 def test_database_trouble_is_503_in_the_error_shape_with_cors(
     stub: ConversationService, failure: Exception
@@ -444,6 +448,29 @@ def test_database_trouble_is_503_in_the_error_shape_with_cors(
     error = _error(response, 503, "service_unavailable")
     assert error["message"] == "The database is not answering; try again in a moment."
     assert response.headers["access-control-allow-origin"] == ORIGIN
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        psycopg.ProgrammingError("relation does not exist: secret detail"),
+        psycopg.DataError("value too long: secret detail"),
+        psycopg.IntegrityError("duplicate key: secret detail"),
+    ],
+)
+def test_a_database_bug_is_500_not_503(
+    stub: ConversationService, failure: Exception, caplog: pytest.LogCaptureFixture
+) -> None:
+    # These are bugs on our side, not an outage: the visitor is not told "no database".
+    stub.get.side_effect = failure
+    client = TestClient(create_app(_settings(), stub), raise_server_exceptions=False)
+
+    response = client.get("/api/conversations/c1", headers={"Origin": ORIGIN})
+
+    error = _error(response, 500, "internal_error")
+    assert "secret detail" not in error["message"]
+    assert response.headers["access-control-allow-origin"] == ORIGIN
+    assert "secret detail" in caplog.text
 
 
 def test_any_other_failure_is_500_in_the_error_shape_with_cors(
