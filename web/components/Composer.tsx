@@ -33,12 +33,18 @@ export function Composer({
     wasDisabled.current = disabled;
   }, [disabled]);
 
-  async function submit(raw: string) {
-    const value = raw.trim();
+  // What the passenger typed is cleared on send and put back if the send fails.
+  async function sendTyped() {
+    const value = text.trim();
     if (value === "" || disabled) return;
     setText("");
     const back = await onSend(value);
     if (back !== null) setText(back);
+  }
+
+  // A suggestion is sent as it is and leaves a draft in the input alone.
+  function sendSuggestion(line: string) {
+    if (!disabled) void onSend(line);
   }
 
   return (
@@ -53,7 +59,7 @@ export function Composer({
           <button
             type="button"
             disabled={disabled}
-            onClick={() => void submit(suggestion)}
+            onClick={() => sendSuggestion(suggestion)}
             className="cursor-pointer rounded-full border border-borda bg-superficie px-3.5 py-[7px] text-left text-[14px] hover:border-tinta disabled:cursor-not-allowed disabled:opacity-60"
           >
             {suggestion}
@@ -63,7 +69,7 @@ export function Composer({
       <form
         onSubmit={(event) => {
           event.preventDefault();
-          void submit(text);
+          void sendTyped();
         }}
         className={`flex gap-2 rounded-cartao border border-borda p-1.5 focus-within:border-tinta ${
           waiting ? "bg-[#F4F6F8]" : "bg-superficie shadow-cartao"
