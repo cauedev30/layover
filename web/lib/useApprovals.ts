@@ -1,0 +1,114 @@
+// The approvals screen's whole relationship with the API: list the waiting and the decided requests
+// every 5 s, and send the approver's decision.
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { decide as decideRequest, describeError, listApprovals } from "./api";
+import type { ApprovalView } from "./api";
+import { decidedByHuman, oldestFirst } from "./approvals";
+import { useWaking } from "./useWaking";
+
+/** Pause between the end of one poll and the start of the next. */
+const POLL_MS = 5000;
+
+export function useApprovals() {
+  const [pending, setPending] = useState<ApprovalView[]>([]);
+  const [decided, setDecided] = useState<ApprovalView[]>([]);
+  const [loaded, setLoaded] = useState(false);
+  const [deciding, setDeciding] = useState<ReadonlySet<string>>(new Set());
+  // Two messages, so a refresh that works does not wipe a decision that failed.
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [decideError, setDecideError] = useState<string | null>(null);
+  const { waking, watch: watchFirst } = useWaking();
+
+  const alive = useRef(true);
+  const inflight = useRef<Promise<void> | null>(null);
+  const again = useRef(false);
+  const decidingNow = useRef(new Set<string>());
+
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+
+  const load = useCallback(async () => {
+    const request = Promise.all([listApprovals("pending"), listApprovals()]);
+    const [waiting, all] = await watchFirst(request);
+    return { waiting, all };
+  }, [watchFirst]);
+
+  /**
+   * One request pair at a time. Asking while one is in flight does not start a second: it asks for
+   * one more round when the first ends (what the first saw may predate the change that made us ask),
+   * and the returned promise settles only after that round.
+   */
+  const refresh = useCallback((): Promise<void> => {
+    if (inflight.current !== null) {
+      again.current = true;
+      return inflight.current;
+    }
+    const run = (async () => {
+      try {
+        do {
+          again.current = false;
+          try {
+            const { waiting, all } = await load();
+            if (!alive.current) return;
+            if (again.current) continue; // a fresher answer is already on its way
+            setPending(oldestFirst(waiting));
+            setDecided(decidedByHuman(all));
+            setLoaded(true);
+            setLoadError(null);
+          } catch (error) {
+            if (!alive.current) return;
+            setLoadError(describeError(error));
+          }
+        } while (again.current && alive.current);
+      } finally {
+        inflight.current = null;
+      }
+    })();
+    inflight.current = run;
+    return run;
+  }, [load]);
+
+  // A timeout chain instead of an interval: the next poll starts 5 s after the previous one ended.
+  useEffect(() => {
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const tick = async () => {
+      await refresh();
+      if (!cancelled) timer = setTimeout(tick, POLL_MS);
+    };
+    void tick();
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [refresh]);
+
+  const decide = useCallback(
+    async (requestId: string, decision: "approve" | "reject", note: string): Promise<void> => {
+      if (decidingNow.current.has(requestId)) return;
+      decidingNow.current.add(requestId);
+      setDeciding(new Set(decidingNow.current));
+      setDecideError(null);
+      try {
+        await decideRequest(requestId, decision, note.trim() === "" ? null : note.trim());
+      } catch (error) {
+        if (alive.current) setDecideError(describeError(error));
+      }
+      // After success and after failure alike: a request another tab already decided must leave the screen.
+      try {
+        await refresh();
+      } finally {
+        decidingNow.current.delete(requestId);
+        if (alive.current) setDeciding(new Set(decidingNow.current));
+      }
+    },
+    [refresh],
+  );
+
+  return { pending, decided, loaded, waking, deciding, error: decideError ?? loadError, decide };
+}
