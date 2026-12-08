@@ -7,6 +7,10 @@ import { formatArticle, formatBRL, formatDelay, formatTime } from "@/lib/format"
 import { ExternalIcon } from "./icons";
 import { StatusPill } from "./StatusPill";
 
+// Shades with no token in the design file (taken from the approved mockup): #F3F6F8 recommendation box,
+// #F4F6F8 disabled input, #0E2438 primary hover, #B8C3CC disabled button, #E2B7B4 reject border,
+// #8A97A3 disabled reject text. The focus ring is the global one in globals.css.
+
 /** A refund request above the limit, with everything the approver needs to decide without opening the chat. */
 export function ApprovalCard({
   request,
@@ -78,12 +82,12 @@ export function ApprovalCard({
           id={noteId}
           type="text"
           value={note}
-          maxLength={500}
+          maxLength={500} // a UI cap for the note; the API itself sets no limit
           autoComplete="off"
           disabled={deciding}
           placeholder="Nota para o registro (opcional)"
           onChange={(event) => setNote(event.target.value)}
-          className="min-w-0 flex-[1_1_260px] rounded-controle border border-borda bg-superficie px-3.5 py-[11px] text-tinta outline-none placeholder:text-tinta-2 focus:border-tinta disabled:bg-[#F4F6F8] focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-[#4C8BD1]"
+          className="min-w-0 flex-[1_1_260px] rounded-controle border border-borda bg-superficie px-3.5 py-[11px] text-tinta placeholder:text-tinta-2 focus:border-tinta disabled:bg-[#F4F6F8]"
         />
         <button
           type="button"

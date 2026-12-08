@@ -35,38 +35,38 @@ export default function ApprovalsPage() {
           </div>
         )}
 
-        <h2 className="mt-10 mb-3.5 flex items-baseline gap-2.5 text-[18px] font-semibold">
-          Em espera
-          {loaded && (
-            <small className="text-[14px] font-medium text-tinta-2">{count(pending.length)}</small>
-          )}
-        </h2>
-        {!loaded ? (
-          !error && (
-            <p role="status" className="text-tinta-2">
-              Carregando os pedidos…
-            </p>
-          )
-        ) : pending.length === 0 ? (
-          <p className="rounded-cartao border border-dashed border-borda px-6 py-8 text-tinta-2">
-            Nenhum pedido esperando. Quando um passageiro pedir um reembolso acima do limite, ele
-            aparece aqui.
+        {!loaded && !error && (
+          <p role="status" className="mt-10 text-tinta-2">
+            Carregando os pedidos…
           </p>
-        ) : (
-          <div className="grid gap-4">
-            {pending.map((request) => (
-              <ApprovalCard
-                key={request.id}
-                request={request}
-                deciding={deciding.has(request.id)}
-                onDecide={(decision, note) => void decide(request.id, decision, note)}
-              />
-            ))}
-          </div>
         )}
 
         {loaded && (
           <>
+            <h2 className="mt-10 mb-3.5 flex items-baseline gap-2.5 text-[18px] font-semibold">
+              Em espera
+              <small className="text-[14px] font-medium text-tinta-2">
+                {count(pending.length)}
+              </small>
+            </h2>
+            {pending.length === 0 ? (
+              <p className="rounded-cartao border border-dashed border-borda px-6 py-8 text-tinta-2">
+                Nenhum pedido esperando. Quando um passageiro pedir um reembolso acima do limite,
+                ele aparece aqui.
+              </p>
+            ) : (
+              <div className="grid gap-4">
+                {pending.map((request) => (
+                  <ApprovalCard
+                    key={request.id}
+                    request={request}
+                    deciding={deciding.has(request.id)}
+                    onDecide={(decision, note) => void decide(request.id, decision, note)}
+                  />
+                ))}
+              </div>
+            )}
+
             <h2 className="mt-10 mb-3.5 flex items-baseline gap-2.5 text-[18px] font-semibold">
               Decididos recentemente
               <small className="text-[14px] font-medium text-tinta-2">os últimos 10</small>
