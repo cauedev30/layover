@@ -14,9 +14,9 @@ export function AgentAvatar() {
 export function MessageBubble({ message }: { message: MessageView }) {
   if (message.role === "passenger") {
     return (
-      <div className="grid max-w-[600px] gap-1.5 justify-self-end justify-items-end">
+      <div className="grid max-w-[600px] min-w-0 gap-1.5 justify-self-end justify-items-end">
         <div className="text-[13px] text-tinta-2">Você</div>
-        <div className="rounded-cartao rounded-tr-[4px] bg-tinta px-[18px] py-3.5 leading-[1.6] text-white">
+        <div className="rounded-cartao rounded-tr-[4px] bg-tinta px-[18px] py-3.5 leading-[1.6] whitespace-pre-line text-white [overflow-wrap:anywhere]">
           {message.text}
         </div>
       </div>
@@ -24,12 +24,12 @@ export function MessageBubble({ message }: { message: MessageView }) {
   }
 
   return (
-    <div className="grid max-w-[600px] gap-1.5">
+    <div className="grid max-w-[600px] min-w-0 gap-1.5">
       <div className="flex items-center gap-2 text-[13px] text-tinta-2">
         <AgentAvatar />
         Atendimento Layover
       </div>
-      <div className="rounded-cartao rounded-tl-[4px] border border-borda bg-superficie px-[18px] py-3.5 leading-[1.6] shadow-cartao">
+      <div className="rounded-cartao rounded-tl-[4px] border border-borda bg-superficie px-[18px] py-3.5 leading-[1.6] shadow-cartao [overflow-wrap:anywhere]">
         <p className="whitespace-pre-line">{message.text}</p>
         {message.articles.length > 0 && (
           <div className="mt-3 flex flex-wrap gap-2">
