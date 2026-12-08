@@ -19,6 +19,8 @@ class Scenario(BaseModel):
     title: str
     description: str
     booking_code: str
+    origin: str
+    destination: str
     suggested_messages: tuple[str, ...]
 
 
@@ -29,8 +31,6 @@ class _Spec:
     scenario: Scenario
     passenger_name: str
     flight_number: str
-    origin: str
-    destination: str
     flight_status: FlightStatus
     delay_minutes: int
     fare_cents: int
@@ -45,6 +45,8 @@ _SPECS: tuple[_Spec, ...] = (
             title="Voo atrasou 5 horas",
             description="O voo atrasou 5 horas e o passageiro quer o dinheiro de volta.",
             booking_code="LAY001",
+            origin="GRU",
+            destination="REC",
             suggested_messages=(
                 "Meu voo atrasou 5 horas, quero meu dinheiro de volta.",
                 "Prefiro o reembolso integral.",
@@ -52,8 +54,6 @@ _SPECS: tuple[_Spec, ...] = (
         ),
         passenger_name="Helena Duarte",
         flight_number="VOO1001",
-        origin="GRU",
-        destination="REC",
         flight_status=FlightStatus.DELAYED,
         delay_minutes=300,
         fare_cents=124_000,
@@ -66,6 +66,8 @@ _SPECS: tuple[_Spec, ...] = (
             title="Voo cancelado",
             description="A companhia cancelou o voo e o passageiro precisa chegar ao destino.",
             booking_code="LAY002",
+            origin="CNF",
+            destination="POA",
             suggested_messages=(
                 "Cancelaram meu voo, preciso chegar a Porto Alegre.",
                 "Pode ser o primeiro voo.",
@@ -73,8 +75,6 @@ _SPECS: tuple[_Spec, ...] = (
         ),
         passenger_name="Rafael Nogueira",
         flight_number="VOO1002",
-        origin="CNF",
-        destination="POA",
         flight_status=FlightStatus.CANCELLED,
         delay_minutes=0,
         fare_cents=89_000,
@@ -87,6 +87,8 @@ _SPECS: tuple[_Spec, ...] = (
             title="Arrependimento em 24 horas",
             description="O passageiro comprou há 20 horas, o voo é daqui a 15 dias e ele desistiu.",
             booking_code="LAY003",
+            origin="SSA",
+            destination="BSB",
             suggested_messages=(
                 "Comprei a passagem ontem e me arrependi, quero cancelar.",
                 "Sim, pode cancelar e reembolsar.",
@@ -94,8 +96,6 @@ _SPECS: tuple[_Spec, ...] = (
         ),
         passenger_name="Beatriz Carvalho",
         flight_number="VOO1003",
-        origin="SSA",
-        destination="BSB",
         flight_status=FlightStatus.ON_TIME,
         delay_minutes=0,
         fare_cents=38_000,
@@ -108,6 +108,8 @@ _SPECS: tuple[_Spec, ...] = (
             title="Voo atrasou 40 minutos",
             description="O voo atrasou só 40 minutos, mas o passageiro pede reembolso.",
             booking_code="LAY004",
+            origin="BSB",
+            destination="GRU",
             suggested_messages=(
                 "Meu voo atrasou 40 minutos, quero reembolso.",
                 "Tenho direito a alguma coisa por esse atraso?",
@@ -115,8 +117,6 @@ _SPECS: tuple[_Spec, ...] = (
         ),
         passenger_name="Thiago Menezes",
         flight_number="VOO1004",
-        origin="BSB",
-        destination="GRU",
         flight_status=FlightStatus.DELAYED,
         delay_minutes=40,
         fare_cents=64_000,
@@ -181,8 +181,8 @@ def build_booking(scenario_id: str, now: datetime) -> Booking:
         code=spec.scenario.booking_code,
         passenger_name=spec.passenger_name,
         flight_number=spec.flight_number,
-        origin=spec.origin,
-        destination=spec.destination,
+        origin=spec.scenario.origin,
+        destination=spec.scenario.destination,
         flight_status=spec.flight_status,
         delay_minutes=spec.delay_minutes,
         fare_cents=spec.fare_cents,

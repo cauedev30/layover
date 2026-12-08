@@ -213,8 +213,10 @@ polling while the status is `awaiting_approval` or `running`.
 `api/routes.py` parses the request, calls one `ConversationService` method and returns what it gives; it
 holds no rule. The service's exceptions become answers in `api/app.py`, with one error shape,
 `{"error": {"code", "message"}}`: `scenario_not_found`, `conversation_not_found` and `approval_not_found`
-(404), `awaiting_approval` and `conversation_busy` (409), and `invalid_request` (422; the message names the fields, never the
-values). The endpoints are plain `def`: the service and the connection pool are synchronous, and FastAPI
+(404), `awaiting_approval` and `conversation_busy` (409), `invalid_request` (422; the message names the fields, never the
+values), `service_unavailable` (503: the database did not answer) and `internal_error` (500: anything else). The 503 and
+the 500 carry the CORS headers too: a small middleware inside `CORSMiddleware` catches what no handler took, because
+Starlette's own 500 handler sits outside it and the browser would report a "CORS failure" that hides the cause. The endpoints are plain `def`: the service and the connection pool are synchronous, and FastAPI
 runs them in its thread pool. The responses are the service's views, so `/openapi.json` describes them and
 the web app can generate its types from it.
 

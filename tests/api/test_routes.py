@@ -9,8 +9,10 @@ from datetime import UTC, datetime
 from typing import get_args
 from unittest.mock import create_autospec
 
+import psycopg
 import pytest
 from fastapi.testclient import TestClient
+from psycopg_pool import PoolTimeout
 
 from layover.api import app as app_module
 from layover.api.app import _HTTP_CODES, _SERVICE_ERRORS, create_app
@@ -111,6 +113,12 @@ def test_scenarios_lists_the_four_demo_cases(client: TestClient) -> None:
     assert [s["id"] for s in response.json()] == [s.id for s in list_scenarios()]
     assert len(response.json()) == 4
     assert response.json()[0]["suggested_messages"] == list(SCENARIO.suggested_messages)
+
+
+def test_scenarios_carry_the_route_for_the_picker(client: TestClient) -> None:
+    first = client.get("/api/scenarios").json()[0]
+
+    assert (first["id"], first["origin"], first["destination"]) == ("delay-5h", "GRU", "REC")
 
 
 def test_unknown_route_uses_the_error_shape(client: TestClient) -> None:
@@ -417,11 +425,46 @@ def test_openapi_lists_the_running_status_and_every_error_code(client: TestClien
     )
 
 
+# --- trouble the service does not name ----------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [psycopg.OperationalError("server closed the connection: secret detail"), PoolTimeout("pool")],
+)
+def test_database_trouble_is_503_in_the_error_shape_with_cors(
+    stub: ConversationService, failure: Exception
+) -> None:
+    stub.get.side_effect = failure
+    client = TestClient(create_app(_settings(), stub), raise_server_exceptions=False)
+
+    response = client.get("/api/conversations/c1", headers={"Origin": ORIGIN})
+
+    error = _error(response, 503, "service_unavailable")
+    assert error["message"] == "The database is not answering; try again in a moment."
+    assert response.headers["access-control-allow-origin"] == ORIGIN
+
+
+def test_any_other_failure_is_500_in_the_error_shape_with_cors(
+    stub: ConversationService, caplog: pytest.LogCaptureFixture
+) -> None:
+    stub.get.side_effect = RuntimeError("secret detail")
+    client = TestClient(create_app(_settings(), stub), raise_server_exceptions=False)
+
+    response = client.get("/api/conversations/c1", headers={"Origin": ORIGIN})
+
+    error = _error(response, 500, "internal_error")
+    assert "secret detail" not in error["message"]
+    assert response.headers["access-control-allow-origin"] == ORIGIN
+    assert "secret detail" in caplog.text  # the cause is logged, not sent
+
+
 def test_the_error_code_type_lists_every_code_the_api_can_emit() -> None:
     declared = set(get_args(ErrorDetail.model_fields["code"].annotation))
     emitted = {code for _, code, _ in _SERVICE_ERRORS.values()}
     emitted |= set(_HTTP_CODES.values())
-    emitted |= {"invalid_request", "http_error"}  # the validation handler and the fallback
+    # the validation handler, the HTTP fallback, and the database and catch-all handlers
+    emitted |= {"invalid_request", "http_error", "service_unavailable", "internal_error"}
 
     assert emitted <= declared
     assert declared <= emitted  # and nothing is declared that no handler can send

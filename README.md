@@ -45,6 +45,9 @@ To run the API in a container instead (it builds the image, starts PostgreSQL an
 bootstrap on every start), use `docker compose up -d --wait --build`; `python3 scripts/kill_test.py` then kills
 the API container in the middle of an approval and checks that the conversation and the refund survive.
 
+`python -m layover.api.openapi web/openapi.json` writes the API's OpenAPI document (it needs no database). The web
+app generates its TypeScript types from that file, and CI fails when the checked-in copy is out of date.
+
 The API listens on `http://localhost:8000`; `http://localhost:8000/docs` lists the routes. The browser may call it
 from the origins in `LAYOVER_CORS_ORIGINS` (default `http://localhost:3000`).
 
@@ -67,7 +70,7 @@ curl -s localhost:8000/api/conversations/$ID
 | Route | Does |
 |---|---|
 | `GET /health` | `{"status": "ok"}` |
-| `GET /api/scenarios` | the four demo scenarios |
+| `GET /api/scenarios` | the four demo scenarios, each with its `origin` and `destination` airport codes |
 | `POST /api/conversations` | starts a conversation (`201`) |
 | `GET /api/conversations/{id}` | the conversation as it is now; `status` is `active`, `awaiting_approval` or `running` (keep polling while it is one of the last two) |
 | `POST /api/conversations/{id}/messages` | the passenger's next line (1 to 1,000 characters); `409 awaiting_approval` while a refund waits for a human, `409 conversation_busy` while another request is running the conversation (send again in a moment) |
