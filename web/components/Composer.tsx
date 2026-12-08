@@ -71,7 +71,7 @@ export function Composer({
           event.preventDefault();
           void sendTyped();
         }}
-        className={`flex gap-2 rounded-cartao border border-borda p-1.5 focus-within:border-tinta ${
+        className={`flex gap-2 rounded-cartao border border-borda p-1.5 focus-within:border-tinta focus-within:outline-3 focus-within:outline-solid focus-within:outline-[#4C8BD1] focus-within:outline-offset-2 ${
           waiting ? "bg-[#F4F6F8]" : "bg-superficie shadow-cartao"
         }`}
       >

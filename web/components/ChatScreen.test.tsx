@@ -27,6 +27,8 @@ const scenario: Scenario = {
   description: "Um atraso longo.",
   origin: "GRU",
   destination: "REC",
+  booking_code: "LAY001",
+  suggested_messages: [],
 };
 
 const conversation = {
