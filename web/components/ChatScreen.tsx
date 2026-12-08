@@ -75,13 +75,15 @@ export function ChatScreen() {
               <WakingNotice />
             </div>
           )}
-          <Composer
-            suggestions={remainingSuggestions(conversation)}
-            waiting={waiting}
-            sending={sending}
-            error={error}
-            onSend={send}
-          />
+          <div className={conversation.messages.length > 0 ? "mt-7" : undefined}>
+            <Composer
+              suggestions={remainingSuggestions(conversation)}
+              waiting={waiting}
+              sending={sending}
+              error={error}
+              onSend={send}
+            />
+          </div>
           <UsageFooter conversation={conversation} />
         </div>
         <aside className="order-first grid gap-3 min-[900px]:sticky min-[900px]:top-6 min-[900px]:order-none">

@@ -42,7 +42,7 @@ export function Composer({
   }
 
   return (
-    <div className="mt-7">
+    <div>
       {error && (
         <p role="alert" className="mb-2.5 text-[14px] font-medium text-recusado">
           {error}

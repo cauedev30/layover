@@ -84,7 +84,7 @@ export function ScenarioPicker({
                 data-scenario-id={scenario.id}
                 disabled={starting !== null}
                 onClick={() => onStart(scenario.id)}
-                className="grid cursor-pointer gap-[18px] rounded-cartao border border-borda bg-superficie px-6 py-[22px] text-left shadow-cartao hover:border-tinta disabled:cursor-wait disabled:opacity-70"
+                className="grid h-full cursor-pointer content-start gap-[18px] rounded-cartao border border-borda bg-superficie px-6 py-[22px] text-left shadow-cartao hover:border-tinta disabled:cursor-wait disabled:opacity-70"
               >
                 <Route origin={scenario.origin} destination={scenario.destination} />
                 <span>

@@ -42,9 +42,13 @@ body {
   line-height: 1.55;
 }
 
-:focus-visible {
-  outline: 3px solid #4c8bd1;
-  outline-offset: 2px;
+/* In the base layer so a utility such as `outline-none` can still win (the composer's input
+   hands its focus ring to the box around it). */
+@layer base {
+  :focus-visible {
+    outline: 3px solid #4c8bd1;
+    outline-offset: 2px;
+  }
 }
 
 /* The holding-pattern dot flies the oval (the path is the one drawn in HoldingPattern). */
