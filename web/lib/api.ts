@@ -2,7 +2,9 @@
 
 import type { components } from "./api-types";
 
-export const API_URL = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000").replace(/\/+$/, "");
+// `||`, not `??`: an empty variable (a blank line in a CI setting) counts as unset. Next inlines
+// `process.env.NEXT_PUBLIC_*` at build time, so the name must stay spelled out in full here.
+export const API_URL = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000").replace(/\/+$/, "");
 
 type Schemas = components["schemas"];
 

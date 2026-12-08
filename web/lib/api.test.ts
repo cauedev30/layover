@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  API_URL,
   ApiError,
   decide,
   describeError,
@@ -10,7 +11,7 @@ import {
   startConversation,
 } from "./api";
 
-const BASE = "http://localhost:8000";
+const BASE = API_URL;
 
 function stubFetch(response: Response | Error) {
   const fetchMock = vi.fn<typeof fetch>(async () => {
@@ -125,6 +126,12 @@ describe("errors", () => {
     await expect(getConversation("c1")).rejects.toMatchObject({ code: "http_error", status: 500 });
   });
 
+  it("throws http_error when a 2xx answer is not JSON", async () => {
+    stubFetch(new Response("ok", { status: 200 }));
+
+    await expect(listScenarios()).rejects.toMatchObject({ code: "http_error", status: 200 });
+  });
+
   it("throws network_error with status 0 when fetch rejects", async () => {
     stubFetch(new TypeError("Failed to fetch"));
 
@@ -132,6 +139,31 @@ describe("errors", () => {
 
     expect(failure).toBeInstanceOf(ApiError);
     expect(failure).toMatchObject({ code: "network_error", status: 0 });
+  });
+});
+
+describe("API_URL", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  });
+
+  it("falls back to localhost when the variable is empty", async () => {
+    vi.stubEnv("NEXT_PUBLIC_API_URL", "");
+    vi.resetModules();
+
+    const fresh = await import("./api");
+
+    expect(fresh.API_URL).toBe("http://localhost:8000");
+  });
+
+  it("uses the variable when it is set, without a trailing slash", async () => {
+    vi.stubEnv("NEXT_PUBLIC_API_URL", "https://api.example.test/");
+    vi.resetModules();
+
+    const fresh = await import("./api");
+
+    expect(fresh.API_URL).toBe("https://api.example.test");
   });
 });
 

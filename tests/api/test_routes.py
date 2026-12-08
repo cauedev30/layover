@@ -4,6 +4,7 @@ The unmarked tests use a stub service, so they prove the translation alone. The 
 tests run the central story through HTTP on a real service and PostgreSQL.
 """
 
+import asyncio
 from collections.abc import Iterator
 from datetime import UTC, datetime
 from typing import get_args
@@ -15,7 +16,7 @@ from fastapi.testclient import TestClient
 from psycopg_pool import PoolTimeout
 
 from layover.api import app as app_module
-from layover.api.app import _HTTP_CODES, _SERVICE_ERRORS, create_app
+from layover.api.app import _HTTP_CODES, _SERVICE_ERRORS, _InternalErrorMiddleware, create_app
 from layover.api.schemas import ErrorDetail
 from layover.config import Mode, Settings
 from layover.domain.refunds import RefundStatus
@@ -457,6 +458,28 @@ def test_any_other_failure_is_500_in_the_error_shape_with_cors(
     assert "secret detail" not in error["message"]
     assert response.headers["access-control-allow-origin"] == ORIGIN
     assert "secret detail" in caplog.text  # the cause is logged, not sent
+
+
+def test_a_failure_after_the_response_started_is_not_answered_a_second_time() -> None:
+    sent: list[dict] = []
+
+    async def app(scope, receive, send) -> None:
+        await send({"type": "http.response.start", "status": 200, "headers": []})
+        raise RuntimeError("late failure")
+
+    async def record(message) -> None:
+        sent.append(message)
+
+    async def no_body():
+        return {"type": "http.request", "body": b"", "more_body": False}
+
+    scope = {"type": "http", "method": "GET", "path": "/stream"}
+
+    with pytest.raises(RuntimeError, match="late failure"):
+        asyncio.run(_InternalErrorMiddleware(app)(scope, no_body, record))
+
+    # The status line is out, so no 500 can follow it: the failure goes on, nothing is added.
+    assert [m["type"] for m in sent] == ["http.response.start"]
 
 
 def test_the_error_code_type_lists_every_code_the_api_can_emit() -> None:
