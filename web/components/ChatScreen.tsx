@@ -21,6 +21,11 @@ export function ChatScreen() {
   const { conversation, sending, waking, error, start, send } = useConversation(conversationId);
   const [starting, setStarting] = useState<string | null>(null);
 
+  // The screen stays mounted when the URL goes from `/` to `/?c=<id>` and back. `starting` ends once the
+  // URL carries the id (not before: a second click on a card would start a second conversation), so a
+  // return to the picker finds it ready again.
+  if (conversationId !== null && starting !== null) setStarting(null);
+
   async function begin(scenarioId: string) {
     setStarting(scenarioId);
     try {

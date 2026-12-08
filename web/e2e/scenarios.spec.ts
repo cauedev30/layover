@@ -50,3 +50,19 @@ test("a cancelled flight is rebooked, and the booking says so", async ({ page })
   await expect(page.getByRole("log").getByText("reacomodei você")).toBeVisible();
   await expect(page.getByRole("region", { name: "Sua reserva" }).getByText("Reacomodado")).toBeVisible();
 });
+
+test("after one scenario, the picker offers all the situations again", async ({ page }) => {
+  await startScenario(page, SCENARIOS.cancelled);
+  await sayBoth(page, SCENARIOS.cancelled);
+  await expect(page.getByRole("log").getByText("reacomodei você")).toBeVisible();
+
+  await page.getByRole("link", { name: "Escolher outra situação" }).click();
+  await expect(page).toHaveURL(/\/$/);
+  const second = page.getByRole("button", { name: SCENARIOS.shortDelay.title });
+  await expect(second).toBeEnabled();
+
+  await second.click();
+  await page.waitForURL(/[?&]c=/);
+  await expect(page.getByRole("region", { name: "Sua reserva" })).toBeVisible();
+  await expect(page.getByRole("button", { name: SCENARIOS.shortDelay.lines[0], exact: true })).toBeVisible();
+});
