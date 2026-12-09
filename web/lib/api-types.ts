@@ -128,6 +128,33 @@ export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         /**
+         * ApprovalStep
+         * @description The human's decision, written on resume; `waited_seconds` is how long the human took.
+         */
+        ApprovalStep: {
+            /** Approved */
+            approved: boolean;
+            /** Duration Ms */
+            duration_ms: number;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "approval";
+            /**
+             * Node
+             * @default human_approval
+             * @constant
+             */
+            node: "human_approval";
+            /** Note */
+            note: string | null;
+            /** Turn */
+            turn: number;
+            /** Waited Seconds */
+            waited_seconds: number | null;
+        };
+        /**
          * ApprovalView
          * @description A `RefundRequest` as the API shows it: the conversation's id is the thread's id.
          */
@@ -205,6 +232,8 @@ export interface components {
              * @enum {string}
              */
             status: "active" | "awaiting_approval" | "running";
+            /** Steps */
+            steps: (components["schemas"]["ModelStepView"] | components["schemas"]["ToolStep"] | components["schemas"]["PolicyStep"] | components["schemas"]["ApprovalStep"] | components["schemas"]["RefundStep"])[];
             /** Suggested Messages */
             suggested_messages: string[];
             usage: components["schemas"]["UsageView"];
@@ -224,6 +253,16 @@ export interface components {
             /** Note */
             note?: string | null;
         };
+        /**
+         * Denial
+         * @description Why a refund or rebooking was refused.
+         *
+         *     `FLIGHT_NOT_DISRUPTED`: the flight ran on time. `BASIS_MISMATCH`: the flight was
+         *     disrupted, but not in the way the passenger claimed (a delay claimed on a cancelled
+         *     flight, or a cancellation claimed on a delayed one).
+         * @enum {string}
+         */
+        Denial: "DELAY_NOT_OVER_4H" | "FLIGHT_NOT_DISRUPTED" | "BASIS_MISMATCH" | "WITHDRAWAL_WINDOW_EXPIRED" | "WITHDRAWAL_TOO_CLOSE_TO_DEPARTURE" | "ALREADY_REFUNDED" | "ALREADY_REBOOKED";
         /**
          * ErrorBody
          * @description Every error answer has this shape.
@@ -285,12 +324,94 @@ export interface components {
          * @enum {string}
          */
         Mode: "live" | "scripted";
+        /**
+         * ModelStepView
+         * @description A model step with what its tokens cost. The price is configuration, so the state keeps only
+         *     the tokens and the view works the cost out.
+         */
+        ModelStepView: {
+            /** Cost Usd */
+            cost_usd: number;
+            /** Duration Ms */
+            duration_ms: number;
+            /** Input Tokens */
+            input_tokens: number;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "model";
+            /** Limited */
+            limited: boolean;
+            /**
+             * Node
+             * @default agent
+             * @constant
+             */
+            node: "agent";
+            /** Output Tokens */
+            output_tokens: number;
+            /** Tool Calls */
+            tool_calls: string[];
+            /** Turn */
+            turn: number;
+        };
+        /**
+         * Passage
+         * @description A passage of the Resolution the rule search brought back.
+         */
+        Passage: {
+            /** Article */
+            article: string | null;
+            /** Heading */
+            heading: string;
+            /** Text */
+            text: string;
+        };
         /** PendingRefundView */
         PendingRefundView: {
             /** Amount Cents */
             amount_cents: number;
             /** Request Id */
             request_id: string;
+        };
+        /**
+         * PolicyStep
+         * @description The code's verdict on a refund request. A field the code did not know is None.
+         */
+        PolicyStep: {
+            /** Amount Cents */
+            amount_cents: number | null;
+            /** Approval Limit Cents */
+            approval_limit_cents: number;
+            /** Article */
+            article: string | null;
+            basis: components["schemas"]["RefundBasis"] | null;
+            /** Booking Code */
+            booking_code: string | null;
+            denial: components["schemas"]["Denial"] | null;
+            /** Duration Ms */
+            duration_ms: number;
+            /** Eligible */
+            eligible: boolean | null;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "policy";
+            /**
+             * Node
+             * @default check_refund
+             * @constant
+             */
+            node: "check_refund";
+            /**
+             * Outcome
+             * @enum {string}
+             */
+            outcome: "denied" | "auto" | "needs_approval" | "already_paid" | "invalid";
+            /** Turn */
+            turn: number;
         };
         /**
          * RefundBasis
@@ -304,6 +425,34 @@ export interface components {
          * @enum {string}
          */
         RefundStatus: "PENDING" | "APPROVED" | "AUTO_APPROVED" | "REJECTED" | "EXECUTED";
+        /**
+         * RefundStep
+         * @description The payment: `executed`, `replayed` (it had already been paid) or `failed` (nothing paid).
+         */
+        RefundStep: {
+            /** Amount Cents */
+            amount_cents: number;
+            /** Duration Ms */
+            duration_ms: number;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "refund";
+            /**
+             * Node
+             * @default execute_refund
+             * @constant
+             */
+            node: "execute_refund";
+            /**
+             * Outcome
+             * @enum {string}
+             */
+            outcome: "executed" | "replayed" | "failed";
+            /** Turn */
+            turn: number;
+        };
         /**
          * Scenario
          * @description A demo case the web UI offers; texts are in Portuguese.
@@ -331,6 +480,41 @@ export interface components {
         SendMessageRequest: {
             /** Text */
             text: string;
+        };
+        /**
+         * ToolStep
+         * @description One tool call. `ok` is false when the call was refused: bad arguments, an unknown tool.
+         *
+         *     `node` is `agent` for a call the provider sent with broken JSON, which that node answered.
+         */
+        ToolStep: {
+            /** Args */
+            args: {
+                [key: string]: unknown;
+            };
+            /** Duration Ms */
+            duration_ms: number;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "tool";
+            /**
+             * Node
+             * @default tools
+             * @enum {string}
+             */
+            node: "tools" | "agent";
+            /** Ok */
+            ok: boolean;
+            /** Passages */
+            passages?: components["schemas"]["Passage"][] | null;
+            /** Result */
+            result: string;
+            /** Tool */
+            tool: string;
+            /** Turn */
+            turn: number;
         };
         /** UsageView */
         UsageView: {

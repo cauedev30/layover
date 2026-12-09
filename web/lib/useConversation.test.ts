@@ -44,6 +44,7 @@ function view(overrides: Partial<ConversationView> = {}): ConversationView {
     pending_refund: null,
     suggested_messages: [],
     usage: { input_tokens: 0, output_tokens: 0, cost_usd: 0, model_ms: 0 },
+    steps: [],
     ...overrides,
   };
 }
