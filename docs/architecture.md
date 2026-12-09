@@ -136,10 +136,23 @@ for tests and `scripted` mode.
   "Unsupported parameter"; checked on 2026-12-08), so the code sends 0 only when the effort is `none`.
 - **Token cap: 4000 per answer** (`LAYOVER_CHAT_MAX_OUTPUT_TOKENS`). An answer is a few hundred tokens; the
   rest is headroom for reasoning tokens, which count against the cap and would otherwise cut the answer.
-- **Time budget.** The conversation lease lasts 2 minutes (`RUN_LEASE`). The OpenAI client's own defaults
-  (about 10 minutes, 2 retries) would outlive it, so the chat model and the embedder (`OpenAIEmbedder`) both
-  get `LAYOVER_OPENAI_TIMEOUT_SECONDS` (15) and `LAYOVER_OPENAI_MAX_RETRIES` (1). A call that stalls fails
-  in about 31 seconds at most. A normal turn is two to four model calls of a few seconds each.
+- **Time budget.** The conversation lease lasts 2 minutes (`RUN_LEASE`), and one run of the graph must never
+  outlast it, also when OpenAI stalls. Three limits work together:
+  - Each OpenAI call (the chat model and the embedder, `OpenAIEmbedder`) gets
+    `LAYOVER_OPENAI_TIMEOUT_SECONDS` (15) and `LAYOVER_OPENAI_MAX_RETRIES` (1), because the client's own
+    defaults (about 10 minutes, 2 retries) would outlive the lease. One call is then at most
+    15 x (1 + 1) = 30 seconds.
+  - The service sets a deadline whenever it starts a run (a new message, a resume after a decision, the end of
+    a cut run): `LAYOVER_RUN_DEADLINE_SECONDS` (50) from now, passed in the run's `config["configurable"]`, not
+    in the checkpointed state. The `agent` node checks it before each model call, and past it the turn ends
+    with the fixed apology (the same path as the per-turn call limit). The `tools` node checks it before
+    `search_rules`, the only tool that calls OpenAI, and answers that call with an error text instead. A run
+    with no deadline in its config (the demo, most tests) behaves as before.
+  - `build_service` refuses to start when `deadline + timeout x (retries + 1)` reaches the lease.
+
+  **Worst case with the defaults: 50 + 30 = 80 seconds**, 40 under the lease: a call that starts just before
+  the deadline can still take its whole budget, and nothing starts after it. A normal turn is two to four
+  model calls of a few seconds each.
 - **Cost.** `cost_usd(input_tokens, output_tokens, settings)` multiplies the tokens by the prices in the
   settings (US$ per million tokens, checked 2026-12-08: input 0.10, cached input 0.01, output 0.50). The
   state keeps only tokens, since prices are configuration. LangChain's `output_tokens` already includes the
