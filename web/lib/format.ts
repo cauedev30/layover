@@ -86,3 +86,24 @@ export function formatSeconds(milliseconds: number): string {
   }).format(milliseconds / 1000);
   return `${seconds} s`;
 }
+
+/** How long the graph waited for a human: "45 s", "3 min 30 s", "1 h 2 min". */
+export function formatWaited(totalSeconds: number): string {
+  const seconds = Math.round(totalSeconds);
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.floor((seconds % 3600) / 60);
+  const rest = seconds % 60;
+  // Past an hour the seconds are noise.
+  const pieces: [number, string][] =
+    hours > 0
+      ? [
+          [hours, "h"],
+          [minutes, "min"],
+        ]
+      : [
+          [minutes, "min"],
+          [rest, "s"],
+        ];
+  const shown = pieces.filter(([amount]) => amount > 0).map(([amount, unit]) => `${amount} ${unit}`);
+  return shown.length > 0 ? shown.join(" ") : "0 s";
+}

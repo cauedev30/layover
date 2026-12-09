@@ -9,6 +9,7 @@ import {
   formatTime,
   formatTokens,
   formatUSD,
+  formatWaited,
 } from "./format";
 
 const SP = "America/Sao_Paulo";
@@ -102,5 +103,23 @@ describe("formatSeconds", () => {
     expect(formatSeconds(4200)).toBe("4,2 s");
     expect(formatSeconds(1840)).toBe("1,8 s");
     expect(formatSeconds(0)).toBe("0,0 s");
+  });
+});
+
+describe("formatWaited", () => {
+  it("says how long a wait lasted, in the largest units that matter", () => {
+    expect(formatWaited(45)).toBe("45 s");
+    expect(formatWaited(210)).toBe("3 min 30 s");
+    expect(formatWaited(3720)).toBe("1 h 2 min");
+  });
+
+  it("leaves out a unit that is zero", () => {
+    expect(formatWaited(120)).toBe("2 min");
+    expect(formatWaited(3600)).toBe("1 h");
+    expect(formatWaited(0)).toBe("0 s");
+  });
+
+  it("rounds a fraction of a second", () => {
+    expect(formatWaited(44.6)).toBe("45 s");
   });
 });
