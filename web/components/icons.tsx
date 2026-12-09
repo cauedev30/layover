@@ -95,3 +95,65 @@ export function HoldingPatternIcon({
     </svg>
   );
 }
+
+/** The chevron of a button that opens and closes something. It points down; turn it with a class. */
+export function ChevronIcon({ size = 16, className }: IconProps) {
+  return stroked(size, className, <path d="M6 9l6 6 6-6" />);
+}
+
+export function BackIcon({ size = 18, className }: IconProps) {
+  return stroked(size, className, <path d="M15 6l-6 6 6 6" strokeWidth={2.2} />);
+}
+
+// The marks at the start of each step in the Bastidores panel.
+
+/** The model: a speech bubble. */
+export function ModelMark({ size = 12, className }: IconProps) {
+  return stroked(size, className, <path d="M5 6h14v9H10l-4 3v-3H5z" />);
+}
+
+/** A tool: a wrench. */
+export function ToolMark({ size = 12, className }: IconProps) {
+  return stroked(
+    size,
+    className,
+    <path d="M14.5 5.5a4 4 0 0 0-5 5L4 16l4 4 5.5-5.5a4 4 0 0 0 5-5l-2.5 2.5-2.5-.5-.5-2.5z" />,
+  );
+}
+
+/** The rule search: a magnifying glass. */
+export function SearchMark({ size = 12, className }: IconProps) {
+  return stroked(
+    size,
+    className,
+    <>
+      <circle cx="10.5" cy="10.5" r="5.5" />
+      <path d="M15 15l5 5" />
+    </>,
+  );
+}
+
+/** The policy: code brackets, because the code decides. */
+export function CodeMark({ size = 12, className }: IconProps) {
+  return stroked(size, className, <path d="M9 7l-5 5 5 5M15 7l5 5-5 5" strokeWidth={2.2} />);
+}
+
+/** The human's decision: a person. */
+export function PersonMark({ size = 12, className }: IconProps) {
+  return stroked(
+    size,
+    className,
+    <>
+      <circle cx="12" cy="8" r="3.5" />
+      <path d="M5 20c1-4 4-5.5 7-5.5s6 1.5 7 5.5" />
+    </>,
+  );
+}
+
+export function CheckMark({ size = 12, className }: IconProps) {
+  return stroked(size, className, <path d="M5 12.5l4.5 4.5L19 7.5" strokeWidth={2.4} />);
+}
+
+export function CrossMark({ size = 12, className }: IconProps) {
+  return stroked(size, className, <path d="M7 7l10 10M17 7L7 17" strokeWidth={2.4} />);
+}
