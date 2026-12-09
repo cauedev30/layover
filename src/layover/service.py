@@ -32,6 +32,7 @@ from pydantic import AwareDatetime, BaseModel
 from layover.agent.deps import Clock, Deps
 from layover.agent.graph import build_graph, run_graph
 from layover.agent.models import build_chat_model, cost_usd
+from layover.agent.nodes import RUN_DEADLINE
 from layover.agent.scripted import ScriptedChatModel
 from layover.agent.scripts import SCENARIO_SCRIPTS
 from layover.citations import extract_articles
@@ -75,6 +76,23 @@ class ModeUnavailable(Exception):
 # How long a request may hold a conversation's graph. A run takes seconds; the lease only has to
 # outlive one, and it frees a conversation whose process died.
 RUN_LEASE = timedelta(minutes=2)
+
+
+def check_time_budget(settings: Settings) -> None:
+    """Refuse settings under which a run could outlast `RUN_LEASE`.
+
+    The deadline stops a run from starting a model call or a rule search, but one already started
+    can take `timeout * (retries + 1)` more. So that is the worst case: the deadline plus one call.
+    """
+    one_call = settings.openai_timeout_seconds * (settings.openai_max_retries + 1)
+    worst = settings.run_deadline_seconds + one_call
+    if worst >= RUN_LEASE.total_seconds():
+        raise ValueError(
+            f"LAYOVER_RUN_DEADLINE_SECONDS ({settings.run_deadline_seconds:g}) plus one OpenAI "
+            f"call (LAYOVER_OPENAI_TIMEOUT_SECONDS x (LAYOVER_OPENAI_MAX_RETRIES + 1) = "
+            f"{one_call:g}) is {worst:g} seconds, which does not stay under the conversation "
+            f"lease of {RUN_LEASE.total_seconds():g} seconds"
+        )
 
 
 ConversationStatus = Literal["active", "awaiting_approval", "running"]
@@ -199,7 +217,7 @@ class ConversationService:
                 # The booking's dates are relative to when the conversation started, not to now.
                 booking = build_booking(conversation.scenario_id, conversation.created_at)
                 graph_input["booking"] = booking.model_dump(mode="json")
-            run_graph(graph, graph_input, config)
+            self._run(graph, graph_input, conversation.id)
             snapshot = graph.get_state(config)
         return self._view_of(conversation, snapshot)
 
@@ -271,9 +289,21 @@ class ConversationService:
                 "approved": decided.status == RefundStatus.APPROVED,
                 "note": decided.decision_note,
             }
-            run_graph(graph, Command(resume=answer), config)
+            self._run(graph, Command(resume=answer), conversation.id)
         elif self._was_cut(snapshot):
-            run_graph(graph, None, config)
+            self._run(graph, None, conversation.id)
+
+    def _run(self, graph: CompiledStateGraph, graph_input: Any, conversation_id: str) -> None:
+        """Run or resume the graph with a deadline for this run, counted from now.
+
+        Every start of the graph comes through here (a new message, a resume after a decision,
+        the end of a cut run), so no run can outlast the lease.
+        """
+        config = _config(conversation_id)
+        config["configurable"][RUN_DEADLINE] = self._clock() + timedelta(
+            seconds=self._settings.run_deadline_seconds
+        )
+        run_graph(graph, graph_input, config)
 
     @staticmethod
     def _was_cut(snapshot: Any) -> bool:
@@ -328,9 +358,8 @@ class ConversationService:
             # The process died during the last run. Finish it, or its half-done step (a refund
             # about to be paid, say) would be skipped by whatever comes next.
             graph = self._graph_for(conversation)
-            config = _config(conversation.id)
-            run_graph(graph, None, config)
-            snapshot = graph.get_state(config)
+            self._run(graph, None, conversation.id)
+            snapshot = graph.get_state(_config(conversation.id))
         return snapshot
 
     def _view_of(self, conversation: Conversation, snapshot: Any) -> ConversationView:
@@ -404,6 +433,7 @@ def build_service(settings: Settings) -> ConversationService:
     """
     if settings.database_url is None:
         raise ValueError("DATABASE_URL is not set; the service keeps everything in PostgreSQL")
+    check_time_budget(settings)
     live = settings.mode is Mode.LIVE
     if live and not (
         settings.openai_api_key and settings.openai_api_key.get_secret_value().strip()

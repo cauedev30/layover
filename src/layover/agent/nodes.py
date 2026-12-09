@@ -50,9 +50,9 @@ TURN_LIMIT_TEXT = (
     "Pode me escrever de novo para eu conferir a situação da sua reserva?"
 )
 
-# The key of the run's deadline in `config["configurable"]`: a datetime on the `Deps.clock` scale. The
-# service sets it when it starts a run; a run without it (the demo, most tests) has no deadline. It
-# is not in the checkpointed state, so each run of a conversation gets its own.
+# The key of the run's deadline in `config["configurable"]`: a datetime on the `Deps.clock` scale.
+# The service sets it when it starts a run; a run without it (the demo, most tests) has no
+# deadline. It is not in the checkpointed state, so each run of a conversation gets its own.
 RUN_DEADLINE = "run_deadline"
 # What the model reads when `search_rules` is asked after the deadline (an unanswered tool call
 # breaks the next call).
