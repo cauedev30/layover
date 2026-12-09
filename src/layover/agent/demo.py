@@ -1,6 +1,6 @@
 """The terminal demo: one scenario played from the first passenger line to the end.
 
-    python -m layover.agent.demo --scenario delay-5h [--decision approve|reject]
+    python -m layover.agent.demo --scenario delay-5h [--decision approve|reject] [--steps]
     python scripts/com_chaves.py uv run python -m layover.agent.demo --scenario delay-5h --live
         [--say "first passenger line" --say "second line" ...]
 
@@ -12,6 +12,9 @@ its result, and, when a refund waits for a human, the pause, the human's decisio
 model, the rules searched in PostgreSQL, the run deadline, and one Langfuse session per run when
 the Langfuse keys are set. It needs DATABASE_URL and OPENAI_API_KEY, and spends a fraction of a
 cent. `--say` replaces the scenario's suggested lines with your own (prompt tuning, task 7.2).
+
+`--steps` also prints what the nodes did in each run, one line per step (the records the
+"Bastidores" panel draws): `[turn] kind  details`.
 """
 
 import argparse
@@ -28,8 +31,17 @@ from langgraph.types import Command
 
 from layover.agent.deps import Deps
 from layover.agent.graph import build_graph, run_graph
-from layover.agent.scripted import ScriptedChatModel, Step
+from layover.agent.scripted import ScriptedChatModel
+from layover.agent.scripted import Step as ScriptStep
 from layover.agent.scripts import SCENARIO_SCRIPTS
+from layover.agent.steps import (
+    STEPS,
+    ApprovalStep,
+    ModelStep,
+    PolicyStep,
+    Step,
+    ToolStep,
+)
 from layover.agent.tools import format_brl
 from layover.bootstrap import bootstrap
 from layover.config import Mode, Settings, get_settings
@@ -37,7 +49,13 @@ from layover.domain.refunds import InMemoryRefundLedger, RefundRequest
 from layover.domain.scenarios import alternative_flights, build_booking, list_scenarios
 from layover.rag.static import SAMPLE_RULES, StaticRetriever
 from layover.rag.types import Retriever
-from layover.service import ConversationService, ConversationView, build_service
+from layover.service import (
+    ConversationService,
+    ConversationView,
+    ModelStepView,
+    approval_wait_seconds,
+    build_service,
+)
 from layover.storage.db import create_pool
 
 APPROVE = "approve"
@@ -104,6 +122,57 @@ def _pause_lines(request: RefundRequest, limit_cents: int) -> list[str]:
     ]
 
 
+def _args_text(args: dict) -> str:
+    return " ".join(
+        f"{key}={value!r}" if not isinstance(value, str) else f'{key}="{value}"'
+        for key, value in args.items()
+    )
+
+
+def format_step(step: Step | ModelStepView) -> str:
+    """One step as a compact line: `  [turn] kind  details`."""
+    head = f"  [{step.turn}] "
+    if isinstance(step, ModelStep):
+        parts = [f"model {step.input_tokens} in / {step.output_tokens} out"]
+        if isinstance(step, ModelStepView):
+            parts.append(f"US$ {step.cost_usd:.5f}")
+        parts.append(f"{step.duration_ms / 1000:.1f} s")
+        if step.tool_calls:
+            parts.append("→ " + ", ".join(step.tool_calls))
+        if step.limited:
+            parts.append("(turn limit or deadline)")
+        return head + "  ".join(parts)
+    if isinstance(step, ToolStep):
+        parts = [f"tool {step.tool} {'ok' if step.ok else 'refused'}"]
+        if step.args:
+            parts.append(_args_text(step.args))
+        if not step.ok:
+            parts.append(_shorten(step.result))
+        elif step.passages is not None:
+            articles = [f"Art. {p.article}" if p.article else p.heading for p in step.passages]
+            parts.append("→ " + (", ".join(articles) or "no passages"))
+        return head + "  ".join(parts)
+    if isinstance(step, PolicyStep):
+        parts = [f"policy {step.outcome}"]
+        if step.denial is not None:
+            parts.append(str(step.denial))
+        if step.amount_cents is not None:
+            parts.append(format_brl(step.amount_cents))
+        if step.article is not None:
+            parts.append(step.article)
+        if step.outcome in ("auto", "needs_approval"):
+            parts.append(f"limit {format_brl(step.approval_limit_cents)}")
+        return head + "  ".join(parts)
+    if isinstance(step, ApprovalStep):
+        parts = [f"approval {'approved' if step.approved else 'rejected'}"]
+        if step.waited_seconds is not None:
+            parts.append(f"waited {step.waited_seconds:.0f} s")
+        if step.note:
+            parts.append(f'"{step.note}"')
+        return head + "  ".join(parts)
+    return head + f"refund {step.outcome}  {format_brl(step.amount_cents)}"
+
+
 def play(
     scenario_id: str,
     *,
@@ -111,15 +180,17 @@ def play(
     now: datetime,
     emit: Callable[[str], None],
     approval_limit_cents: int,
-    scripts: dict[str, list[Step]] = SCENARIO_SCRIPTS,
+    scripts: dict[str, list[ScriptStep]] = SCENARIO_SCRIPTS,
     retriever: Retriever | None = None,
+    show_steps: bool = False,
 ) -> Outcome:
     """Play the scenario's passenger lines against the graph, printing through `emit`.
 
     `now` is the one moment the whole run lives in (booking dates, clock, ledger). A refund above
     `approval_limit_cents` pauses; the function then records the human's `decision` in the ledger
     and resumes, as the real service will. `retriever` defaults to the fixed sample rules; pass a
-    `VectorRetriever` to read the rules from the database.
+    `VectorRetriever` to read the rules from the database. `show_steps` also prints the steps each
+    run recorded.
     """
     scenario = next(s for s in list_scenarios() if s.id == scenario_id)
     booking = build_booking(scenario_id, now)
@@ -150,6 +221,16 @@ def play(
                 emit(text)
         return len(state["messages"])
 
+    steps_shown = 0
+
+    def show_new_steps(state: dict) -> None:
+        """Print the steps recorded since the last call (only with `show_steps`)."""
+        nonlocal steps_shown
+        if show_steps:
+            for step in STEPS.validate_python(state["steps"][steps_shown:]):
+                emit(format_step(step))
+        steps_shown = len(state["steps"])
+
     for position, line in enumerate(scenario.suggested_messages):
         emit("")
         for text in _wrap("Passageiro:", line):
@@ -159,6 +240,7 @@ def play(
             graph_input["booking"] = booking.model_dump(mode="json")
         state = run_graph(graph, graph_input, config)
         shown = show_new(state, shown)
+        show_new_steps(state)
         if "__interrupt__" in state:
             paused = True
             request = ledger.get(state["__interrupt__"][0].value["request_id"])
@@ -166,11 +248,17 @@ def play(
                 emit(text)
             approved = decision == APPROVE
             note = _HUMAN_NOTES[decision]
-            ledger.decide(request.id, approved, note, now)
+            decided = ledger.decide(request.id, approved, note, now)
             emit(f"Atendente: {'APROVOU' if approved else 'REJEITOU'} ({note})")
             emit("=== RETOMADA: o grafo continua de onde parou ===")
-            state = run_graph(graph, Command(resume={"approved": approved, "note": note}), config)
+            answer = {
+                "approved": approved,
+                "note": note,
+                "waited_seconds": approval_wait_seconds(decided),
+            }
+            state = run_graph(graph, Command(resume=answer), config)
             shown = show_new(state, shown)
+            show_new_steps(state)
 
     emit("")
     emit("=== FIM ===")
@@ -182,19 +270,12 @@ def play(
     return Outcome(state=state, ledger=ledger, paused=paused)
 
 
-def _checkpoint_messages(service: ConversationService) -> Callable[[str], list[BaseMessage]]:
-    """Every message of a conversation, tool calls included, read from its checkpoint.
-
-    The view the service returns has only what the passenger reads. Until the turn steps reach the
-    view (task 7.4), the demo reads the live graph's state the way the live tests do.
-    """
-
-    def read(conversation_id: str) -> list[BaseMessage]:
-        graph = service._graphs[Mode.LIVE]
-        state = graph.get_state({"configurable": {"thread_id": conversation_id}})
-        return list(state.values.get("messages", []))
-
-    return read
+def _tool_lines(step: ToolStep) -> list[str]:
+    args = ", ".join(f"{key}={value!r}" for key, value in step.args.items())
+    return [
+        *_wrap("  -> ferramenta:", f"{step.tool}({args})"),
+        *_wrap("  <- resultado:", _shorten(step.result)),
+    ]
 
 
 def play_live(
@@ -205,30 +286,41 @@ def play_live(
     emit: Callable[[str], None],
     approval_limit_cents: int,
     lines: Sequence[str] | None = None,
-    read_messages: Callable[[str], list[BaseMessage]] | None = None,
+    show_steps: bool = False,
 ) -> ConversationView:
     """Play the scenario through the real service, printing through `emit`; return the last view.
 
     `lines` replaces the scenario's suggested passenger lines. When a refund waits for a human, the
     human's `decision` goes through `service.decide`, which resumes the conversation, as in the web
-    app. The conversation id is also its Langfuse session id.
+    app. The conversation id is also its Langfuse session id. Everything printed comes from the
+    view the service returns: the agent's messages and the tool calls (from its steps). Of each run
+    the tool calls print first and then the agent's words, since the view does not say which came
+    first. `show_steps` also prints every step.
     """
-    read = _checkpoint_messages(service) if read_messages is None else read_messages
     view = service.start(scenario_id, None)
     scenario = next(s for s in list_scenarios() if s.id == scenario_id)
     booking = view.booking
     emit(f"Cenário: {scenario.title} (reserva {booking.code}, {booking.passenger_name})")
     emit(f"Conversa e sessão no Langfuse: {view.id}")
 
-    shown = 0
+    messages_shown = 0
+    steps_shown = 0
 
     def show_new() -> None:
-        nonlocal shown
-        messages = read(view.id)
-        for message in messages[shown:]:
-            for text in _describe(message):
-                emit(text)
-        shown = len(messages)
+        nonlocal messages_shown, steps_shown
+        for step in view.steps[steps_shown:]:
+            if isinstance(step, ToolStep):
+                for text in _tool_lines(step):
+                    emit(text)
+        for message in view.messages[messages_shown:]:
+            if message.role == "agent":
+                for text in _wrap("Agente:", message.text):
+                    emit(text)
+        if show_steps:
+            for step in view.steps[steps_shown:]:
+                emit(format_step(step))
+        messages_shown = len(view.messages)
+        steps_shown = len(view.steps)
 
     for line in scenario.suggested_messages if lines is None else lines:
         emit("")
@@ -302,6 +394,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         metavar="TEXT",
         help="a passenger line instead of the scenario's own; repeat it for more (needs --live)",
     )
+    parser.add_argument(
+        "--steps",
+        action="store_true",
+        help="also print what each node did in every run, one line per step",
+    )
     args = parser.parse_args(argv)
     if args.say and not args.live:
         parser.error("--say needs --live: the scripted model only knows the scenario's own lines")
@@ -327,6 +424,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 emit=print,
                 approval_limit_cents=settings.refund_approval_limit_cents,
                 lines=args.say,
+                show_steps=args.steps,
             )
         finally:
             service.close()
@@ -337,6 +435,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         now=datetime.now(UTC),
         emit=print,
         approval_limit_cents=get_settings().refund_approval_limit_cents,
+        show_steps=args.steps,
     )
     return 0
 

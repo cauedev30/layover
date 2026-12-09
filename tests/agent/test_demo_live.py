@@ -3,54 +3,81 @@
 from types import SimpleNamespace
 
 import pytest
-from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
 from layover.agent.demo import main, play_live
+from layover.agent.steps import ModelStep, ToolStep
+from layover.service import ModelStepView
 
 LIMIT_CENTS = 50_000
 
 
-def _view(status: str, messages: list, pending=None, articles=()) -> SimpleNamespace:
+def _view(status: str, messages: list, pending=None, articles=(), steps=()) -> SimpleNamespace:
     return SimpleNamespace(
         id="conv123",
         status=status,
         booking=SimpleNamespace(code="LAY001", passenger_name="Ana", status="CONFIRMED"),
         messages=[SimpleNamespace(role="agent", text=t, articles=list(articles)) for t in messages],
         pending_refund=pending,
+        steps=list(steps),
         usage=SimpleNamespace(input_tokens=1200, output_tokens=80, cost_usd=0.00047, model_ms=3400),
     )
 
 
+SEARCH = ToolStep(
+    turn=1,
+    duration_ms=5,
+    tool="search_rules",
+    args={"query": "atraso"},
+    ok=True,
+    result="Art. 21 ...",
+)
+ASKING = ModelStepView(
+    turn=1,
+    duration_ms=900,
+    input_tokens=1200,
+    output_tokens=80,
+    tool_calls=["search_rules"],
+    limited=False,
+    cost_usd=0.00047,
+)
+ANSWERING = ModelStep(
+    turn=1, duration_ms=500, input_tokens=0, output_tokens=0, tool_calls=[], limited=False
+)
+
+
 class FakeService:
-    """Pauses on the first line, as the delay-5h story does with the real model."""
+    """Pauses on the first line, as the delay-5h story does with the real model.
+
+    It has no graph and no `_graphs`: the demo may use only what the view carries.
+    """
 
     def __init__(self) -> None:
         self.sent: list[str] = []
         self.decided: list[tuple[str, bool]] = []
-        self.checkpoint: list = []
 
     def start(self, scenario_id: str, client_ip):
         return _view("active", [])
 
     def send(self, conversation_id: str, text: str):
         self.sent.append(text)
-        self.checkpoint += [
-            HumanMessage(content=text),
-            AIMessage(
-                content="Vou pedir a aprovação do seu reembolso.",
-                tool_calls=[{"name": "search_rules", "args": {"query": "atraso"}, "id": "c1"}],
-            ),
-            ToolMessage(content="Art. 21 ...", tool_call_id="c1"),
-        ]
         pending = SimpleNamespace(request_id="req45678abc", amount_cents=124_000)
-        return _view("awaiting_approval", ["Vou pedir a aprovação."], pending=pending)
+        return _view(
+            "awaiting_approval",
+            ["Vou pedir a aprovação."],
+            pending=pending,
+            steps=[ASKING, SEARCH],
+        )
 
     def decide(self, request_id: str, approved: bool, note):
         self.decided.append((request_id, approved))
-        self.checkpoint.append(AIMessage(content="Reembolso aprovado, conforme o art. 21."))
 
     def get(self, conversation_id: str):
-        return _view("active", ["Reembolso aprovado, conforme o art. 21."], articles=["art. 21"])
+        return _view(
+            "active",
+            ["Vou pedir a aprovação.", "Reembolso aprovado, conforme o art. 21."],
+            articles=["art. 21"],
+            steps=[ASKING, SEARCH, ANSWERING],
+        )
 
 
 def _play(service: FakeService, **kwargs) -> list[str]:
@@ -61,7 +88,6 @@ def _play(service: FakeService, **kwargs) -> list[str]:
         decision=kwargs.pop("decision", "approve"),
         emit=out.append,
         approval_limit_cents=LIMIT_CENTS,
-        read_messages=lambda conversation_id: service.checkpoint,
         **kwargs,
     )
     return out
@@ -75,10 +101,24 @@ def test_live_play_pauses_lets_the_human_decide_and_resumes() -> None:
     assert service.decided == [("req45678abc", True)]
     assert "Conversa e sessão no Langfuse: conv123" in out
     assert "search_rules(query='atraso')" in out
+    assert "<- resultado: Art. 21 ..." in out
+    assert out.count("search_rules(query='atraso')") == 1  # not printed again after the resume
+    assert "] model " not in out  # the steps are printed only with show_steps
     assert "=== PAUSA" in out and "R$ 1.240,00" in out
     assert out.index("=== RETOMADA") < out.index("Reembolso aprovado, conforme o art. 21.")
     assert "Artigos citados na última resposta do agente: art. 21." in out
     assert "1200 tokens de entrada, 80 de saída" in out
+
+
+def test_live_play_prints_the_steps_of_each_run_only_when_asked() -> None:
+    service = FakeService()
+    out = _play(service, lines=["Meu voo atrasou."], show_steps=True)
+
+    step_lines = [line for line in out if line.startswith("  [")]
+    assert [line.split()[1] for line in step_lines] == ["model", "tool", "model"]
+    assert "US$ 0.00047" in step_lines[0]  # the price comes with the view's model step
+    pause = next(i for i, line in enumerate(out) if "=== PAUSA" in line)
+    assert out.index(step_lines[1]) < pause < out.index(step_lines[2])
 
 
 def test_live_play_sends_the_scenario_lines_when_none_are_given() -> None:
