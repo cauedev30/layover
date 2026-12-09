@@ -59,6 +59,11 @@ There are five nodes. `check_refund` verifies the entitlement, computes the amou
 request in the refund ledger; `human_approval` only pauses; `execute_refund` is the only node that
 refunds.
 
+The drawing above is for reading. The exact shape comes from the compiled graph: `layover.agent.diagram`
+exports it to `web/lib/agent-graph.json` (the "Bastidores" panel draws from it) and as the Mermaid diagram
+in the README. `uv run python -m layover.agent.diagram --write` rewrites both, with no key or database, and
+`tests/agent/test_diagram.py` fails when either is out of date with `build_graph`.
+
 ### The resume trap
 
 When a graph resumes after `interrupt()`, LangGraph does not continue from the line that paused: it runs

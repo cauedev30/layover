@@ -1,0 +1,73 @@
+{
+  "nodes": [
+    "__start__",
+    "agent",
+    "tools",
+    "check_refund",
+    "human_approval",
+    "execute_refund",
+    "__end__"
+  ],
+  "edges": [
+    {
+      "source": "__start__",
+      "target": "agent",
+      "conditional": false
+    },
+    {
+      "source": "agent",
+      "target": "__end__",
+      "conditional": true
+    },
+    {
+      "source": "agent",
+      "target": "agent",
+      "conditional": true
+    },
+    {
+      "source": "agent",
+      "target": "check_refund",
+      "conditional": true
+    },
+    {
+      "source": "agent",
+      "target": "tools",
+      "conditional": true
+    },
+    {
+      "source": "check_refund",
+      "target": "agent",
+      "conditional": true
+    },
+    {
+      "source": "check_refund",
+      "target": "execute_refund",
+      "conditional": true
+    },
+    {
+      "source": "check_refund",
+      "target": "human_approval",
+      "conditional": true
+    },
+    {
+      "source": "execute_refund",
+      "target": "agent",
+      "conditional": false
+    },
+    {
+      "source": "human_approval",
+      "target": "agent",
+      "conditional": true
+    },
+    {
+      "source": "human_approval",
+      "target": "execute_refund",
+      "conditional": true
+    },
+    {
+      "source": "tools",
+      "target": "agent",
+      "conditional": false
+    }
+  ]
+}

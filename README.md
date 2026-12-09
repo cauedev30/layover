@@ -6,6 +6,43 @@ A LangGraph agent for a fictional airline, "Layover Linhas Aéreas", that answer
 
 **Work in progress.**
 
+## How the agent works
+
+The agent is a LangGraph graph with five nodes: `agent` (the model decides), `tools` (booking lookup, rule search, alternative flights, rebooking), `check_refund` (the code verifies the entitlement and the amount), `human_approval` (the graph pauses until a person decides) and `execute_refund` (the only node that refunds). Dashed arrows are routing decisions. This diagram is generated from the compiled graph by `python -m layover.agent.diagram --write` and checked by a test, so it cannot drift from the code.
+
+<!-- graph:start -->
+```mermaid
+---
+config:
+  flowchart:
+    curve: linear
+---
+graph TD;
+	__start__([<p>__start__</p>]):::first
+	agent(agent)
+	tools(tools)
+	check_refund(check_refund)
+	human_approval(human_approval)
+	execute_refund(execute_refund)
+	__end__([<p>__end__</p>]):::last
+	__start__ --> agent;
+	agent -.-> __end__;
+	agent -.-> check_refund;
+	agent -.-> tools;
+	check_refund -.-> agent;
+	check_refund -.-> execute_refund;
+	check_refund -.-> human_approval;
+	execute_refund --> agent;
+	human_approval -.-> agent;
+	human_approval -.-> execute_refund;
+	tools --> agent;
+	agent -.-> agent;
+	classDef default fill:#f2f0ff,line-height:1.2
+	classDef first fill-opacity:0
+	classDef last fill:#bfb6fc
+```
+<!-- graph:end -->
+
 ## Run it without an API key
 
 You need Docker and nothing else: the model is a scripted fake, so there is no key, no account and no cost.
