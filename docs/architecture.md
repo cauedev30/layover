@@ -215,6 +215,14 @@ change was checked with `demo --live` on `delay-5h`, three runs in a row.
   paid (Art. 30) as the basis. The prompt describes which article to cite instead of naming it, so "never cite
   an article the search did not return" still holds.
 - **Plain text.** The web app shows the text as it is, and the model wrote `**bold**` in 1 of 3 runs.
+- **The rebooking is confirmed with its article.** `cancelled` ended with the new flight and no article in 3
+  of 3 runs; the prompt now asks for the flight's details and the article, as for a paid refund.
+- **The agent speaks for the company.** Asked about something the rules leave to the airline (a dog in the
+  cabin), it told the passenger to "consultar a Layover", which is itself. It now says "nossa equipe".
+
+Checked on 2026-12-09, three runs each: the four scenarios reach their outcome with the article cited; a
+baggage question gets Art. 14; a question the rules do not settle gets "the rules do not define it", with no
+invented answer.
 
 ## Retrieval
 
