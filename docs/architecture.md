@@ -30,6 +30,7 @@ Agent     ──► web /approvals ─┘        │                 │
 | `rag` | Ingest Resolution 400 by article and search excerpts with the article number | PostgreSQL, embeddings |
 | `agent` | The graph, the state, the tools, the prompts and the model factory | `domain`, `rag`, model |
 | `storage` | Everything that speaks SQL: refund requests, conversations, rule excerpts | PostgreSQL |
+| `observability` | Langfuse tracing: the handler, the session and the metadata of each graph run | Langfuse (only when the keys are set) |
 | `service` | The single entry point to the graph: start a conversation, send a message, read, list approvals, decide | `agent`, `storage` |
 | `api` | HTTP: conversation, conversation state, approvals; no rules, only translation | `service` |
 | `web` | Passenger chat and the human agent's approvals inbox | `api` |
@@ -164,6 +165,15 @@ for tests and `scripted` mode.
   one made earlier in `scripted` mode keeps working. A conversation whose mode has no graph (a `LIVE` one
   read by a server running `scripted`) raises `ModeUnavailable`, which the API answers with 503
   `mode_unavailable`. `live` without `OPENAI_API_KEY` stops `build_service` (and so the API's startup).
+
+## Tracing
+
+`ConversationService._run` is the one place the graph starts, so it is also where tracing is attached: it adds a
+fresh Langfuse handler to the run's `config["callbacks"]` and the conversation's id, a trace name (`turn` or
+`resume`), the tags and, on a resume, `approval_wait_seconds` to `config["metadata"]`. The handler is new for
+every run on purpose: Langfuse's handler would otherwise link a resumed run to the paused trace, and here each
+run is a trace of its own inside the conversation's session. Without both keys `build_tracing` returns a
+disabled `Tracing` (no import of Langfuse, empty callbacks and metadata). `docs/observability.md` has the rest.
 
 ## The scripted model and the terminal demo
 

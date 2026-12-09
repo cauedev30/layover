@@ -88,6 +88,8 @@ are optional (`.env.example` lists them). `live` without the key stops the start
 | `LAYOVER_OPENAI_TIMEOUT_SECONDS` / `LAYOVER_OPENAI_MAX_RETRIES` | `15` / `1` | Bounds for the chat and embedding calls |
 | `LAYOVER_RUN_DEADLINE_SECONDS` | `50` | After this long a run starts no new model call or rule search and ends with an apology; the service refuses to start if this plus one call (timeout x (retries + 1)) reaches the 2-minute lease |
 | `LAYOVER_PRICE_INPUT_USD_PER_MTOK` / `..._CACHED_INPUT_...` / `..._OUTPUT_...` | `0.10` / `0.01` / `0.50` | Prices that turn tokens into the cost shown |
+| `LANGFUSE_PUBLIC_KEY` / `LANGFUSE_SECRET_KEY` | empty | With both set, every conversation is traced in Langfuse as one session ([docs/observability.md](docs/observability.md)); empty means no tracing |
+| `LANGFUSE_BASE_URL` | `https://cloud.langfuse.com` | The Langfuse address (this is the EU cloud) |
 
 `bootstrap` makes the tables and loads Resolution 400; run it once per database (running it again is safe: it only loads the rules again when the embedder differs).
 
