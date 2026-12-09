@@ -5,7 +5,13 @@ from types import SimpleNamespace
 import pytest
 
 from layover.agent.demo import main, play_live
-from layover.agent.steps import ModelStep, ToolStep
+from layover.agent.steps import (
+    ApprovalStep,
+    ModelStep,
+    PolicyStep,
+    RefundStep,
+    ToolStep,
+)
 from layover.service import ModelStepView
 
 LIMIT_CENTS = 50_000
@@ -108,6 +114,86 @@ def test_live_play_pauses_lets_the_human_decide_and_resumes() -> None:
     assert out.index("=== RETOMADA") < out.index("Reembolso aprovado, conforme o art. 21.")
     assert "Artigos citados na última resposta do agente: art. 21." in out
     assert "1200 tokens de entrada, 80 de saída" in out
+
+
+def _policy(outcome: str, **fields) -> PolicyStep:
+    base = {
+        "turn": 1,
+        "duration_ms": 1,
+        "booking_code": "LAY001",
+        "basis": "DELAY",
+        "eligible": True,
+        "denial": None,
+        "amount_cents": 124_000,
+        "article": "Art. 21, I",
+        "approval_limit_cents": LIMIT_CENTS,
+        "outcome": outcome,
+    }
+    return PolicyStep(**{**base, **fields})
+
+
+class RefundService(FakeService):
+    """The refund story as the view tells it: the policy at the pause, the rest after the resume."""
+
+    def __init__(self, at_the_pause: list, after_the_resume: list) -> None:
+        super().__init__()
+        self.at_the_pause = at_the_pause
+        self.after_the_resume = after_the_resume
+
+    def send(self, conversation_id: str, text: str):
+        view = super().send(conversation_id, text)
+        view.steps = [ASKING, *self.at_the_pause]
+        if self.at_the_pause and self.at_the_pause[0].outcome == "denied":
+            view.pending_refund = None
+            view.status = "active"
+        return view
+
+    def get(self, conversation_id: str):
+        view = super().get(conversation_id)
+        view.steps = [ASKING, *self.at_the_pause, *self.after_the_resume]
+        return view
+
+
+def test_live_play_prints_the_refund_request_and_its_result_from_the_steps() -> None:
+    service = RefundService(
+        [_policy("needs_approval")],
+        [
+            ApprovalStep(turn=1, duration_ms=0, approved=True, note="ok", waited_seconds=3.0),
+            RefundStep(turn=1, duration_ms=1, amount_cents=124_000, outcome="executed"),
+        ],
+    )
+
+    out = _play(service, lines=["Quero o reembolso."])
+
+    call = "  -> ferramenta: request_refund(booking_code='LAY001', basis='DELAY')"
+    result = "  <- resultado: REFUND_EXECUTED: R$ 1.240,00 refunded."
+    assert call in out and result in out
+    pause = next(i for i, line in enumerate(out) if "=== PAUSA" in line)
+    resume = next(i for i, line in enumerate(out) if "=== RETOMADA" in line)
+    assert out.index(call) < pause < resume < out.index(result)
+    assert out.count(call) == 1
+
+
+def test_live_play_prints_the_reason_when_a_human_rejects_the_refund() -> None:
+    service = RefundService(
+        [_policy("needs_approval")],
+        [ApprovalStep(turn=1, duration_ms=0, approved=False, note="Dados.", waited_seconds=3.0)],
+    )
+
+    out = _play(service, decision="reject", lines=["Quero o reembolso."])
+
+    assert "  <- resultado: REFUND_REJECTED: Dados." in out
+    assert not any("REFUND_EXECUTED" in line for line in out)
+
+
+def test_live_play_prints_a_denied_refund_with_its_reason_and_article() -> None:
+    denied = _policy("denied", eligible=False, denial="DELAY_NOT_OVER_4H", amount_cents=None)
+    service = RefundService([denied], [])
+
+    out = _play(service, lines=["Quero o reembolso."])
+
+    assert "  -> ferramenta: request_refund(booking_code='LAY001', basis='DELAY')" in out
+    assert "  <- resultado: REFUND_DENIED: the delay is not over 4 hours (Art. 21, I)." in out
 
 
 def test_live_play_prints_the_steps_of_each_run_only_when_asked() -> None:

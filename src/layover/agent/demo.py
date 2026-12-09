@@ -39,10 +39,18 @@ from layover.agent.steps import (
     ApprovalStep,
     ModelStep,
     PolicyStep,
+    RefundStep,
     Step,
     ToolStep,
 )
-from layover.agent.tools import format_brl
+from layover.agent.tools import (
+    DENIAL_TEXT,
+    REFUND_DENIED,
+    REFUND_EXECUTED,
+    REFUND_FAILED,
+    REFUND_REJECTED,
+    format_brl,
+)
 from layover.bootstrap import bootstrap
 from layover.config import Mode, Settings, get_settings
 from layover.domain.refunds import InMemoryRefundLedger, RefundRequest
@@ -270,12 +278,47 @@ def play(
     return Outcome(state=state, ledger=ledger, paused=paused)
 
 
-def _tool_lines(step: ToolStep) -> list[str]:
-    args = ", ".join(f"{key}={value!r}" for key, value in step.args.items())
-    return [
-        *_wrap("  -> ferramenta:", f"{step.tool}({args})"),
-        *_wrap("  <- resultado:", _shorten(step.result)),
-    ]
+def _call_lines(call: str, args: dict, result: str | None) -> list[str]:
+    shown = ", ".join(f"{key}={value!r}" for key, value in args.items())
+    lines = _wrap("  -> ferramenta:", f"{call}({shown})")
+    if result is not None:
+        lines += _wrap("  <- resultado:", _shorten(result))
+    return lines
+
+
+def _step_lines(step: Step | ModelStepView) -> list[str]:
+    """The tool call and its result, as the default `--live` output shows them.
+
+    A `request_refund` is not a tool step: it is a `PolicyStep` (the call), then an `ApprovalStep`
+    and a `RefundStep` (the result). The lines are rebuilt from the step's data, so they say what
+    the call and the result meant, without the model's own `justification` text.
+    """
+    if isinstance(step, ToolStep):
+        return _call_lines(step.tool, step.args, step.result)
+    if isinstance(step, PolicyStep):
+        args = {"booking_code": step.booking_code, "basis": step.basis}
+        shown = {key: str(value) for key, value in args.items() if value is not None}
+        result: str | None = None
+        if step.outcome == "denied":
+            reason = DENIAL_TEXT.get(step.denial, "the booking is not eligible")
+            result = f"{REFUND_DENIED}: {reason} ({step.article})."
+        elif step.outcome == "already_paid":
+            result = (
+                f"{REFUND_EXECUTED}: {format_brl(step.amount_cents or 0)} was already refunded "
+                f"for booking {step.booking_code}."
+            )
+        elif step.outcome == "invalid":
+            result = "pedido inválido: argumentos ou reserva não conferem."
+        return _call_lines("request_refund", shown, result)
+    if isinstance(step, ApprovalStep) and not step.approved:
+        return _wrap("  <- resultado:", f"{REFUND_REJECTED}: {step.note or 'no reason given'}")
+    if isinstance(step, RefundStep):
+        if step.outcome == "failed":
+            return _wrap("  <- resultado:", f"{REFUND_FAILED}: nothing was paid.")
+        return _wrap(
+            "  <- resultado:", f"{REFUND_EXECUTED}: {format_brl(step.amount_cents)} refunded."
+        )
+    return []
 
 
 def play_live(
@@ -309,9 +352,8 @@ def play_live(
     def show_new() -> None:
         nonlocal messages_shown, steps_shown
         for step in view.steps[steps_shown:]:
-            if isinstance(step, ToolStep):
-                for text in _tool_lines(step):
-                    emit(text)
+            for text in _step_lines(step):
+                emit(text)
         for message in view.messages[messages_shown:]:
             if message.role == "agent":
                 for text in _wrap("Agente:", message.text):
