@@ -168,7 +168,9 @@ uv run python -m layover.agent.demo --scenario delay-40min
 | `delay-40min` | A 40-minute delay. The system denies the refund and the agent explains the right to information |
 
 The output shows the passenger's lines, each tool the agent calls and what the system answered, and, in
-`delay-5h`, the pause, the human's decision and the resume.
+`delay-5h`, the pause, the human's decision and the resume. Add `--steps` to also print what each node did in
+every run (the model calls, the tools and the rule passages found, the policy's verdict, the approval and the
+refund), one line per step.
 
 With `--live` the same scenario runs on the real model, through the service the web app uses: it needs
 `DATABASE_URL` (PostgreSQL with pgvector) and `OPENAI_API_KEY`, costs about US$ 0.001 per conversation, and

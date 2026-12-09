@@ -64,6 +64,9 @@ refunds.
 When a graph resumes after `interrupt()`, LangGraph does not continue from the line that paused: it runs
 the pausing node again **from its first line**. Anything the node did before `interrupt()` happens twice.
 That is why `human_approval` does nothing but call `interrupt()` and read the answer: no ledger, no clock.
+The answer carries `approved`, `note` and `waited_seconds` (how long the request waited for the human, from
+its creation to the decision in the ledger); the service works that number out once and gives the same value to
+the resume and to the trace's `approval_wait_seconds`.
 
 The refund itself has the mirror problem. If the process dies after the money moved and before the
 checkpoint was saved, resuming runs `execute_refund` again. The ledger makes `execute` a one-shot gate
@@ -191,8 +194,52 @@ depend on the environment.
 `--live` plays the scenario through the real service instead (`play_live`): the real model, the rules in
 PostgreSQL (loaded with the real embedder on the first run), the run deadline and one Langfuse session per
 conversation, whose id it prints. `--say "..."` (repeatable) replaces the scenario's lines, for prompt tuning.
-It runs through `scripts/com_chaves.py` and costs about US$ 0.001 per conversation. Until the turn steps
-reach the view (7.4), it reads the tool calls from the live graph's checkpoint.
+It runs through `scripts/com_chaves.py` and costs about US$ 0.001 per conversation. It reads everything it prints
+from the view the service returns, the tool calls from the view's steps, and never touches the graph.
+
+`--steps` (scripted and `--live`) also prints the steps each run recorded, one line per step:
+`[turn] kind  details`, for example `[2] policy needs_approval  R$ 1.240,00  Art. 21, I  limit R$ 500,00`.
+
+## Steps
+
+Each node records what it did, and the conversation view returns the record as `steps`: the data the
+"Bastidores" panel (task 7.6) draws. The panel shows actions and data (the tools called, the passages found, the
+policy's verdict, the human's decision), not a "reasoning" of the model, so it can be audited.
+
+**Why record instead of reading the checkpoint history.** Three reasons: the history has no structured
+passages or policy verdict (only the text the model read); it would be read again on every poll of the screen;
+and its format changes between LangGraph versions.
+
+**The reducer.** `AgentState.steps` is `Annotated[list[dict], operator.add]`: a node returns the steps it
+wrote, and LangGraph appends them to the list in the same checkpoint as the node's other writes. A step is a
+plain dict (`Step.model_dump(mode="json")`), like the rest of the state, and nobody edits one after it is
+written. A conversation saved before steps existed has no `steps` key and the view returns `[]`. Every step
+carries its `turn` (`current_turn`: how many messages the passenger has sent), its `node` and `duration_ms`.
+The price is configuration, not state: the state keeps tokens only, and the service adds `cost_usd` to each
+model step (zero in `scripted` mode, like the conversation's usage).
+
+| `kind` | Node | What it records |
+|---|---|---|
+| `model` | `agent` | tokens in and out, the names of the tools asked for, and `limited` (the turn's call limit or the deadline stopped it: no call, zero tokens) |
+| `tool` | `tools` (or `agent`) | one per call: tool, arguments, `ok`, the result (cut at 600 characters) and, for `search_rules`, the passages (article, heading, text cut at 400). `ok` is false for a refused call: bad arguments, an unknown tool, `request_refund` next to another tool, a search past the deadline. A call whose JSON the provider could not parse is answered by `agent`, so its step says `node="agent"` |
+| `policy` | `check_refund` | the verdict: booking, basis, eligibility, denial, amount, article, the approval limit, and `outcome` (`denied`, `auto`, `needs_approval`, `already_paid`, `invalid`). The fields come from `RefundAssessment` and the request, never from the tool text |
+| `approval` | `human_approval` | `approved`, the human's `note` as given, and `waited_seconds` |
+| `refund` | `execute_refund` | the amount and `outcome` (`executed`, `replayed` when the ledger had already paid it, `failed`) |
+
+In the HTTP API the five are a union discriminated by `kind` (`oneOf` with a `discriminator` mapping in
+`openapi.json`); there is no new route.
+
+**A pause is not a step.** While the graph waits, the view's `status` is already `awaiting_approval`, and the
+panel knows it is stopped at `human_approval`. The `approval` step is written by the run that resumes.
+
+**The double-resume trap.** `human_approval` runs again from its first line on resume (see "The resume trap").
+`interrupt()` raises on the first run, before the node reaches its `return`, and LangGraph saves only the
+interrupt (and the resume value) for a task that interrupted, never its writes (checked in
+`langgraph/pregel/_runner.py`, `commit`). So nothing is recorded while the graph waits. On resume the node runs
+again, `interrupt()` returns the answer, and the step is written once with the node's other writes, in the
+checkpoint of the node's completion. Resuming again (a repeated `decide`, or a resume after `execute_refund`
+crashed) does not run the finished node a second time. The tests resume twice, and resume after a crash in
+`execute_refund`, and count one `approval` and one `refund`.
 
 ## Prompt notes
 
@@ -324,6 +371,7 @@ browser would report a "CORS failure" that hides the cause. The endpoints are pl
 the connection pool are synchronous, and FastAPI runs them in its thread pool. The responses are the
 service's views, so `/openapi.json` describes them and
 the web app can generate its types from it.
+`GET /api/conversations/{id}` also returns the conversation's `steps` (see "Steps").
 
 ## The web app
 
