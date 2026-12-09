@@ -1,24 +1,18 @@
+import os
+
 import pytest
 from pydantic import ValidationError
 
 from layover.config import Mode, Settings, get_settings
 
-ENV_VARS = (
-    "LAYOVER_MODE",
-    "LAYOVER_REFUND_APPROVAL_LIMIT_CENTS",
-    "LAYOVER_EMBEDDING_MODEL",
-    "LAYOVER_CHAT_MODEL",
-    "LAYOVER_CHAT_REASONING_EFFORT",
-    "OPENAI_API_KEY",
-    "DATABASE_URL",
-    "LAYOVER_CORS_ORIGINS",
-)
+# Besides every LAYOVER_* variable (found in the environment, so a new setting needs no edit here).
+OTHER_ENV_VARS = ("OPENAI_API_KEY", "DATABASE_URL")
 
 
 @pytest.fixture(autouse=True)
 def clean_env(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
     """Start every test with no LAYOVER_* variables and no stray .env file in reach."""
-    for name in ENV_VARS:
+    for name in [*OTHER_ENV_VARS, *(n for n in os.environ if n.upper().startswith("LAYOVER_"))]:
         monkeypatch.delenv(name, raising=False)
     monkeypatch.chdir(tmp_path)
 
@@ -39,9 +33,31 @@ def test_the_chat_model_defaults_to_the_one_model_of_the_project() -> None:
     assert settings.chat_reasoning_effort == "none"
     assert settings.openai_timeout_seconds == 15
     assert settings.openai_max_retries == 1
+    assert settings.run_deadline_seconds == 50
     assert settings.price_input_usd_per_mtok == 0.10
     assert settings.price_cached_input_usd_per_mtok == 0.01
     assert settings.price_output_usd_per_mtok == 0.50
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["LAYOVER_OPENAI_TIMEOUT_SECONDS", "LAYOVER_RUN_DEADLINE_SECONDS"],
+)
+@pytest.mark.parametrize("value", ["0", "-1"])
+def test_a_time_limit_must_be_above_zero(monkeypatch: pytest.MonkeyPatch, name, value) -> None:
+    monkeypatch.setenv(name, value)
+
+    with pytest.raises(ValidationError):
+        Settings()
+
+
+def test_the_retries_cannot_be_negative_but_may_be_zero(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("LAYOVER_OPENAI_MAX_RETRIES", "0")
+    assert Settings().openai_max_retries == 0
+
+    monkeypatch.setenv("LAYOVER_OPENAI_MAX_RETRIES", "-1")
+    with pytest.raises(ValidationError):
+        Settings()
 
 
 def test_environment_variables_override_defaults(monkeypatch: pytest.MonkeyPatch) -> None:

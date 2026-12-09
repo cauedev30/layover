@@ -21,9 +21,10 @@ class Mode(StrEnum):
 
 # One run of the graph must fit inside the conversation lease (2 minutes, see `service.RUN_LEASE`).
 # OpenAI's own defaults (about 10 minutes, 2 retries) would not; the model and the embedder both
-# use these.
+# use these. `build_service` checks that the deadline plus one call's budget stays under the lease.
 OPENAI_TIMEOUT_SECONDS = 15.0
 OPENAI_MAX_RETRIES = 1
+RUN_DEADLINE_SECONDS = 50.0
 
 
 class Settings(BaseSettings):
@@ -57,8 +58,11 @@ class Settings(BaseSettings):
     # is the cheapest and fastest, and the only setting where the model accepts `temperature`
     # (the code sets 0). The business rules live in code, so the model has little to reason about.
     chat_reasoning_effort: Literal["none", "low", "medium"] = "none"
-    openai_timeout_seconds: float = OPENAI_TIMEOUT_SECONDS
-    openai_max_retries: int = OPENAI_MAX_RETRIES
+    openai_timeout_seconds: float = Field(default=OPENAI_TIMEOUT_SECONDS, gt=0)
+    openai_max_retries: int = Field(default=OPENAI_MAX_RETRIES, ge=0)
+    # After this long a run starts no new model call or rule search and ends with an apology. A call
+    # already running can still take `openai_timeout_seconds * (openai_max_retries + 1)` more.
+    run_deadline_seconds: float = Field(default=RUN_DEADLINE_SECONDS, gt=0)
     # US$ per million tokens (checked 2026-12-08). Prices are configuration, not state: the state
     # keeps only tokens, and `cost_usd` multiplies them.
     price_input_usd_per_mtok: float = 0.10
