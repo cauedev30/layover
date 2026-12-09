@@ -181,6 +181,26 @@ def format_step(step: Step | ModelStepView) -> str:
     return head + f"refund {step.outcome}  {format_brl(step.amount_cents)}"
 
 
+def scripted_deps(
+    *,
+    now: datetime,
+    ledger: InMemoryRefundLedger,
+    approval_limit_cents: int,
+    scripts: dict[str, list[ScriptStep]] = SCENARIO_SCRIPTS,
+    retriever: Retriever | None = None,
+) -> Deps:
+    """The graph's dependencies with no key, database or network: the scripted model, the fixed
+    sample rules (unless `retriever` is given) and a clock stopped at `now`."""
+    return Deps(
+        model=ScriptedChatModel(scripts=scripts),
+        retriever=StaticRetriever(SAMPLE_RULES) if retriever is None else retriever,
+        ledger=ledger,
+        clock=lambda: now,
+        approval_limit_cents=approval_limit_cents,
+        flights=alternative_flights,
+    )
+
+
 def play(
     scenario_id: str,
     *,
@@ -203,13 +223,12 @@ def play(
     scenario = next(s for s in list_scenarios() if s.id == scenario_id)
     booking = build_booking(scenario_id, now)
     ledger = InMemoryRefundLedger()
-    deps = Deps(
-        model=ScriptedChatModel(scripts=scripts),
-        retriever=StaticRetriever(SAMPLE_RULES) if retriever is None else retriever,
+    deps = scripted_deps(
+        now=now,
         ledger=ledger,
-        clock=lambda: now,
         approval_limit_cents=approval_limit_cents,
-        flights=alternative_flights,
+        scripts=scripts,
+        retriever=retriever,
     )
     graph = build_graph(deps, InMemorySaver())
     config = {"configurable": {"thread_id": f"demo-{scenario_id}"}}
