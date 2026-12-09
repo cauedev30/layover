@@ -109,8 +109,9 @@ export function ChatScreen() {
           <UsageFooter conversation={conversation} />
         </div>
         {/* The column stays in view while the chat scrolls; with the Bastidores panel open it can be taller
-            than the window, so it scrolls inside itself (the padding keeps the cards' shadows from being cut). */}
-        <aside className="order-first grid gap-3 min-[900px]:sticky min-[900px]:top-4 min-[900px]:order-none min-[900px]:-m-2 min-[900px]:max-h-[calc(100vh-2rem)] min-[900px]:overflow-y-auto min-[900px]:p-2">
+            than the window, so it scrolls inside itself. The 16 px padding (undone by the negative margin, and by `top-2`
+            standing in for the old 24 px) keeps the cards' shadows from being cut. */}
+        <aside className="order-first grid gap-3 min-[900px]:sticky min-[900px]:top-2 min-[900px]:order-none min-[900px]:-m-4 min-[900px]:max-h-[calc(100vh-1rem)] min-[900px]:overflow-y-auto min-[900px]:p-4">
           <BookingCard booking={conversation.booking} />
           <Backstage conversation={conversation} open={backstageOpen} onToggle={toggleBackstage} />
           <Link
