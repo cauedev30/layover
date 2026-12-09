@@ -157,6 +157,13 @@ public by design, because the browser has to call it. The API must list the page
 `LAYOVER_CORS_ORIGINS` (default `http://localhost:3000`, where `npm run dev` serves it). `npm run lint`,
 `npm run typecheck`, `npm test` and `npm run build` are the checks CI runs.
 
+Next to the booking card the chat has a "Bastidores" panel: the agent's graph with the path of the chosen turn
+lit, and each turn's steps in order: the model's calls, the tools with their arguments and results, the rule
+passages (the article the agent cited highlighted), the policy's verdict marked as decided by code, the human's
+decision and the refund. It reads the `steps` the API already returns, so it works in scripted mode, without a key
+(there it says the lines are scripted; with a real model it adds tokens, cost and time per call). On a phone it
+opens full screen from a "Ver bastidores" button.
+
 The refund story (`delay-5h`) over HTTP, in a second terminal:
 
 ```

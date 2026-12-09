@@ -20,6 +20,14 @@ test("README pictures", async ({ page, request }) => {
     await page.evaluate(() => document.fonts.ready);
     await page.screenshot({ path: path.join(IMAGES, "chat-pending.png") });
 
+    // The Bastidores panel on its own, with the window tall enough for the whole column (it scrolls inside
+    // itself when the window is short).
+    await page.setViewportSize({ width: 1280, height: 1500 });
+    const panel = page.getByRole("region", { name: "Bastidores" });
+    await panel.locator('[data-node="human_approval"][data-state="waiting"]').waitFor();
+    await panel.screenshot({ path: path.join(IMAGES, "backstage.png") });
+    await page.setViewportSize({ width: 1280, height: 800 });
+
     await rejectWaitingExcept(request, id);
     const approvals = await page.context().newPage();
     await approvals.goto("/approvals");

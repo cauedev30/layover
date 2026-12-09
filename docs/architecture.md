@@ -208,7 +208,10 @@ from the view the service returns, the tool calls from the view's steps, and nev
 ## Steps
 
 Each node records what it did, and the conversation view returns the record as `steps`: the data the
-"Bastidores" panel (task 7.6) draws. The panel shows actions and data (the tools called, the passages found, the
+"Bastidores" panel draws (`web/components/Backstage.tsx`; the rules behind it, `turnsOf` and `litPath`, are in
+`web/lib/backstage.ts`). The graph in that panel is drawn by hand in `web/lib/graph-layout.ts` (node positions and
+edge paths); a test compares it with `web/lib/agent-graph.json`, so a node or edge added to the code breaks the
+test until it is placed. The panel shows actions and data (the tools called, the passages found, the
 policy's verdict, the human's decision), not a "reasoning" of the model, so it can be audited.
 
 **Why record instead of reading the checkpoint history.** Three reasons: the history has no structured
