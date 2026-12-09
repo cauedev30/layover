@@ -18,7 +18,7 @@ press. `get` and `send` close that window themselves (`_resume_if_decided`).
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 from uuid import uuid4
 
 from langchain_core.language_models import BaseChatModel
@@ -27,7 +27,7 @@ from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.postgres import PostgresSaver
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.types import Command
-from pydantic import AwareDatetime, BaseModel
+from pydantic import AwareDatetime, BaseModel, Field
 
 from layover.agent.deps import Clock, Deps
 from layover.agent.graph import build_graph, run_graph
@@ -35,6 +35,7 @@ from layover.agent.models import build_chat_model, cost_usd
 from layover.agent.nodes import RUN_DEADLINE
 from layover.agent.scripted import ScriptedChatModel
 from layover.agent.scripts import SCENARIO_SCRIPTS
+from layover.agent.steps import STEPS, ApprovalStep, ModelStep, PolicyStep, RefundStep, ToolStep
 from layover.citations import extract_articles
 from layover.config import Mode, Settings
 from layover.domain.models import Booking
@@ -117,6 +118,19 @@ class PendingRefundView(BaseModel):
     amount_cents: int
 
 
+class ModelStepView(ModelStep):
+    """A model step with what its tokens cost. The price is configuration, so the state keeps only
+    the tokens and the view works the cost out."""
+
+    cost_usd: float
+
+
+# What each node did, discriminated by `kind` (task 7.4). Only the model step is changed here.
+StepView = Annotated[
+    ModelStepView | ToolStep | PolicyStep | ApprovalStep | RefundStep, Field(discriminator="kind")
+]
+
+
 class ConversationView(BaseModel):
     id: str
     scenario_id: str
@@ -129,6 +143,9 @@ class ConversationView(BaseModel):
     pending_refund: PendingRefundView | None
     suggested_messages: list[str]
     usage: UsageView
+    # What the nodes did, in order, for the whole conversation. Empty for a conversation made
+    # before the steps existed.
+    steps: list[StepView]
 
 
 class ApprovalView(BaseModel):
@@ -302,16 +319,19 @@ class ConversationService:
             bool(snapshot.interrupts) and snapshot.interrupts[0].value["request_id"] == decided.id
         )
         if waiting_for_this and decided.status in (RefundStatus.APPROVED, RefundStatus.REJECTED):
+            # Worked out once: the approval step and the trace's metadata carry the same number.
+            waited = approval_wait_seconds(decided)
             answer = {
                 "approved": decided.status == RefundStatus.APPROVED,
                 "note": decided.decision_note,
+                "waited_seconds": waited,
             }
             self._run(
                 graph,
                 Command(resume=answer),
                 conversation,
                 "resume",
-                approval_wait_seconds=approval_wait_seconds(decided),
+                approval_wait_seconds=waited,
             )
         elif self._was_cut(snapshot):
             self._run(graph, None, conversation, "resume")
@@ -425,6 +445,7 @@ class ConversationService:
         input_tokens = usage.get("input_tokens", 0)
         output_tokens = usage.get("output_tokens", 0)
         booking = state.get("booking")
+        live = conversation.mode is Mode.LIVE
         return ConversationView(
             id=conversation.id,
             scenario_id=conversation.scenario_id,
@@ -450,14 +471,21 @@ class ConversationService:
                 input_tokens=input_tokens,
                 output_tokens=output_tokens,
                 # The scripted model's tokens are made up, so they cost nothing.
-                cost_usd=(
-                    cost_usd(input_tokens, output_tokens, self._settings)
-                    if conversation.mode is Mode.LIVE
-                    else 0.0
-                ),
+                cost_usd=(cost_usd(input_tokens, output_tokens, self._settings) if live else 0.0),
                 model_ms=usage.get("model_ms", 0),
             ),
+            steps=[
+                self._step_view(step, live)
+                for step in STEPS.validate_python(state.get("steps", []))
+            ],
         )
+
+    def _step_view(self, step: Any, live: bool) -> Any:
+        if not isinstance(step, ModelStep):
+            return step
+        # As for the conversation's usage: the scripted model's tokens are made up.
+        cost = cost_usd(step.input_tokens, step.output_tokens, self._settings) if live else 0.0
+        return ModelStepView(**step.model_dump(), cost_usd=cost)
 
 
 def build_service(settings: Settings) -> ConversationService:
