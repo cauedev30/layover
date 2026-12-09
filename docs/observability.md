@@ -30,9 +30,23 @@ tokens and the cost), each tool call (`get_booking`, `search_rules`, `request_re
 
 ## Find a conversation
 
-The conversation's id is the id in the API's responses (`GET /api/conversations/<id>`, field `id`). In
-Langfuse, open **Sessions** and search for it. The session page lists its traces in order; open one to see
-its spans. In **Sessions**, the *total cost* column is the cost of the whole conversation.
+The conversation's id is the `id` in the API's responses (`GET /api/conversations/<id>`). In Langfuse, open
+**Sessions** and search for it. The session lists its traces in order (`turn`, `turn`, ..., `resume`); open one to
+see its spans, and the session itself shows the cost and the latency summed over its traces.
+
+A trace looks like this (the `delay-5h` story, abridged):
+
+```
+turn      LangGraph (trace root)
+  agent ─ generation ChatOpenAI (gpt-6-luna: tokens and cost) ─ route_after_agent
+  tools ─ tool get_booking
+  agent ─ generation ...
+  tools ─ tool search_rules          (the rule search, with the query and the excerpts)
+  agent ─ generation ...
+  check_refund ─ route_after_check ─ human_approval        (the pause)
+resume    LangGraph (trace root, metadata approval_wait_seconds)
+  human_approval ─ execute_refund ─ agent ─ generation ...  (the answer)
+```
 
 ## How the cost is computed
 
@@ -43,7 +57,8 @@ had to be added to the project. If the price changes or Langfuse drops the model
 (Settings, Models in the Langfuse project) with these prices per token takes over.
 
 The cost the API shows (`usage.cost_usd`) is computed in the code from the same prices and the tokens kept in
-the state; the two should agree to the cent.
+the state. The two are close but not equal: the code prices every input token as a fresh one, while Langfuse
+splits the input into fresh and cached tokens and prices each part by its own rate.
 
 ## Configuration
 
