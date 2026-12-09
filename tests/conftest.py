@@ -10,7 +10,8 @@ from psycopg_pool import ConnectionPool
 from layover.bootstrap import bootstrap
 from layover.config import Mode, Settings, get_settings
 from layover.domain.refunds import InMemoryRefundLedger, RefundLedger
-from layover.service import ConversationService, build_service
+from layover.domain.scenarios import list_scenarios
+from layover.service import ConversationService, ConversationView, build_service
 from layover.storage.db import check_database_url, create_pool, init_schema
 from layover.storage.refunds import PostgresRefundLedger
 
@@ -112,3 +113,49 @@ def make_service(settings: Settings) -> Iterator[Callable[[], ConversationServic
 @pytest.fixture
 def service(make_service: Callable[[], ConversationService]) -> ConversationService:
     return make_service()
+
+
+class Delay5hStory:
+    """The central story of the product, played against a live service (the `live` tests).
+
+    A passenger whose flight is five hours late asks for a refund; the agent searches the rules and
+    asks for it; the refund is above the limit, so the conversation pauses for a human.
+    """
+
+    scenario = next(s for s in list_scenarios() if s.id == "delay-5h")
+
+    @staticmethod
+    def messages(service: ConversationService, conversation_id: str) -> list:
+        graph = service._graphs[Mode.LIVE]
+        return graph.get_state({"configurable": {"thread_id": conversation_id}}).values["messages"]
+
+    @staticmethod
+    def transcript(messages: list) -> str:
+        """What each message of the run was, to read when an assertion fails."""
+        lines = []
+        for message in messages:
+            calls = [call["name"] for call in getattr(message, "tool_calls", [])]
+            lines.append(f"{message.type}: {message.text[:200]!r} {calls or ''}")
+        return "\n".join(lines)
+
+    def play_to_the_pause(self, service: ConversationService) -> tuple[str, ConversationView]:
+        """Start the conversation and send the suggested lines until it waits for a human."""
+        conversation_id = service.start(self.scenario.id, None).id
+        view = None
+        for line in self.scenario.suggested_messages:
+            view = service.send(conversation_id, line)
+            if view.status == "awaiting_approval":
+                break
+        assert view is not None
+        return conversation_id, view
+
+    @staticmethod
+    def approve(service: ConversationService, conversation_id: str, request_id: str):
+        """A human approves, the graph pays, and the agent tells the passenger."""
+        service.decide(request_id, True, "Atraso comprovado.")
+        return service.get(conversation_id)
+
+
+@pytest.fixture
+def delay_5h_story() -> Delay5hStory:
+    return Delay5hStory()
