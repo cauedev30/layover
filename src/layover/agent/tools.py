@@ -89,9 +89,7 @@ class RebookArgs(BaseModel):
 
 class RequestRefundArgs(BaseModel):
     """Ask for a full refund of the booking. The system checks the claim before paying, and a
-    human on our team may have to approve it first. Call it alone, and in the same message tell
-    the passenger, in one sentence, that you are sending the request and that a member of our team
-    may need to approve it."""
+    human on our team may have to approve it first. Call it alone."""
 
     model_config = ConfigDict(title="request_refund")
 

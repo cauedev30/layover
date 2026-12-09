@@ -143,6 +143,34 @@ def _model_calls_this_turn(state: AgentState) -> int:
     return count
 
 
+# What the passenger reads when a refund waits for a human. The code writes it, not the model: the
+# model rarely writes text in the message that calls a tool, so the pause came with no word (7.2).
+APPROVAL_NOTICE = (
+    "Enviei seu pedido de reembolso de {amount}. Como o valor passa do limite de aprovação "
+    "automática, um atendente da nossa equipe precisa aprová-lo. Você recebe a resposta aqui "
+    "assim que ele decidir."
+)
+
+
+def _with_notice(reply: AIMessage, notice: str) -> AIMessage:
+    """`reply` with `notice` added after its own text and before its tool call.
+
+    The notice goes into the message that calls the tool, not into a new message: a message
+    between a tool call and its result breaks the order the provider requires. The copy keeps the
+    id, so the state replaces the reply instead of adding one.
+    """
+    if isinstance(reply.content, str):
+        text = f"{reply.content}\n\n{notice}" if reply.content.strip() else notice
+        return reply.model_copy(update={"content": text})
+    blocks = list(reply.content)
+    first_call = next(
+        (i for i, b in enumerate(blocks) if not (isinstance(b, dict) and b.get("type") == "text")),
+        len(blocks),
+    )
+    blocks.insert(first_call, {"type": "text", "text": notice})
+    return reply.model_copy(update={"content": blocks})
+
+
 def _last_tool_calls(state: AgentState) -> list[dict]:
     last = state["messages"][-1]
     return list(last.tool_calls) if isinstance(last, AIMessage) else []
@@ -285,14 +313,19 @@ def make_nodes(deps: Deps) -> dict[str, Node]:
             args.justification,
             now,
         )
-        return {
+        requires_approval = request.status == RefundStatus.PENDING
+        update: dict[str, Any] = {
             "pending_refund": {
                 "request_id": request.id,
                 "tool_call_id": call["id"],
                 "amount_cents": request.amount_cents,
-                "requires_approval": request.status == RefundStatus.PENDING,
+                "requires_approval": requires_approval,
             }
         }
+        if requires_approval:
+            notice = APPROVAL_NOTICE.format(amount=format_brl(request.amount_cents))
+            update["messages"] = [_with_notice(state["messages"][-1], notice)]
+        return update
 
     def human_approval(state: AgentState) -> dict[str, Any]:
         pending = state["pending_refund"]

@@ -8,7 +8,12 @@ from langgraph.types import Command
 
 from layover.agent.deps import Deps
 from layover.agent.graph import build_graph, run_graph
-from layover.agent.nodes import MAX_MODEL_CALLS_PER_TURN, TURN_LIMIT_TEXT
+from layover.agent.nodes import (
+    APPROVAL_NOTICE,
+    MAX_MODEL_CALLS_PER_TURN,
+    TURN_LIMIT_TEXT,
+    _with_notice,
+)
 from layover.agent.prompts import build_system_prompt
 from layover.agent.scripted import ScriptedChatModel, call, say
 from layover.agent.tools import (
@@ -188,6 +193,63 @@ def test_a_refund_above_the_limit_pauses_with_one_pending_request():
     assert result["__interrupt__"][0].value == {"request_id": request.id}
     assert result["pending_refund"]["request_id"] == request.id
     assert result["pending_refund"]["amount_cents"] == 124_000
+
+
+def test_the_pause_tells_the_passenger_in_the_message_that_asks_for_the_refund():
+    ledger = InMemoryRefundLedger()
+    graph = build_graph(
+        _deps(_model(LAY001=_refund_script("LAY001", "DELAY")), ledger), InMemorySaver()
+    )
+    request = _pause_on_delay_5h(graph, ledger)
+
+    messages = graph.get_state(_config()).values["messages"]
+    asking = messages[-1]
+    assert [c["name"] for c in asking.tool_calls] == ["request_refund"]
+    assert asking.text == APPROVAL_NOTICE.format(amount="R$ 1.240,00")
+    assert "atendente da nossa equipe" in asking.text
+    # get_booking and request_refund: the notice replaced the call's message, it added none.
+    assert sum(1 for m in messages if isinstance(m, AIMessage) and m.tool_calls) == 2
+
+    result = _decide_and_resume(graph, ledger, request, APPROVE)
+
+    # The tool result still comes right after the call: the provider requires that order.
+    after = result["messages"]
+    position = next(i for i, m in enumerate(after) if m.id == asking.id)
+    assert isinstance(after[position + 1], ToolMessage)
+    assert after[position + 1].tool_call_id == asking.tool_calls[0]["id"]
+
+
+def test_a_refund_paid_without_a_pause_gets_no_notice():
+    graph = build_graph(
+        _deps(_model(LAY003=_refund_script("LAY003", "WITHDRAWAL"))), InMemorySaver()
+    )
+
+    result = run_graph(graph, _start("withdrawal-24h"), _config())
+
+    assert not any("atendente" in m.text for m in result["messages"] if isinstance(m, AIMessage))
+
+
+def test_the_notice_goes_after_the_model_text_and_before_the_call_in_provider_blocks():
+    call_block = {"type": "function_call", "name": "request_refund", "call_id": "c1"}
+    reply = AIMessage(
+        id="r1",
+        content=[{"type": "text", "text": "Certo."}, call_block],
+        tool_calls=[{"name": "request_refund", "args": {}, "id": "c1"}],
+    )
+
+    noticed = _with_notice(reply, "Aviso.")
+
+    assert noticed.id == "r1"
+    assert noticed.content == [
+        {"type": "text", "text": "Certo."},
+        {"type": "text", "text": "Aviso."},
+        call_block,
+    ]
+    assert noticed.tool_calls == reply.tool_calls
+    assert _with_notice(AIMessage(content="", id="r2"), "Aviso.").content == "Aviso."
+    assert (
+        _with_notice(AIMessage(content="Certo.", id="r3"), "Aviso.").content == "Certo.\n\nAviso."
+    )
 
 
 def test_approving_pays_once_and_the_booking_ends_refunded():
