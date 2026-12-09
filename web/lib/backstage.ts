@@ -183,7 +183,7 @@ export function policyView(step: PolicyStep): {
   const { label, tone } = POLICY_OUTCOMES[step.outcome];
   const pays = step.outcome === "needs_approval" || step.outcome === "auto";
   const rows: [string, string][] = [];
-  if (step.outcome === "denied" || step.denial) rows.push(["Motivo", denialReason(step.denial)]);
+  if (step.outcome === "denied") rows.push(["Motivo", denialReason(step.denial)]);
   if (pays && step.amount_cents !== null) rows.push(["Valor", formatBRL(step.amount_cents)]);
   if (step.article) rows.push(["Base", formatArticle(step.article)]);
   if (pays) rows.push(["Limite", `${formatBRL(step.approval_limit_cents)} sem aprovação`]);

@@ -351,6 +351,11 @@ describe("policyView", () => {
     expect(view.rows).toEqual([["Motivo", "Não há direito a reembolso neste caso."]]);
   });
 
+  it("gives a reason only for a denial, not for an already paid refund", () => {
+    const view = policyView(policy({ outcome: "already_paid", denial: "ALREADY_REFUNDED" }));
+    expect(view.rows.map(([label]) => label)).not.toContain("Motivo");
+  });
+
   it("labels the two other outcomes", () => {
     expect(policyView(policy({ outcome: "already_paid", denial: "ALREADY_REFUNDED" }))).toMatchObject({
       label: "Já reembolsado",
