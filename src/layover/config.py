@@ -6,7 +6,7 @@ Every environment variable goes through ``Settings``; nothing else in the projec
 
 import json
 from enum import StrEnum
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import AliasChoices, Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
@@ -17,6 +17,13 @@ class Mode(StrEnum):
 
     LIVE = "live"
     SCRIPTED = "scripted"
+
+
+# One run of the graph must fit inside the conversation lease (2 minutes, see `service.RUN_LEASE`).
+# OpenAI's own defaults (about 10 minutes, 2 retries) would not; the model and the embedder both
+# use these.
+OPENAI_TIMEOUT_SECONDS = 15.0
+OPENAI_MAX_RETRIES = 1
 
 
 class Settings(BaseSettings):
@@ -39,6 +46,24 @@ class Settings(BaseSettings):
     )
     # Which model makes the embeddings in `live` mode (always sent with 1536 dimensions).
     embedding_model: str = "text-embedding-3-small"
+    # The chat model, as `provider:model`. Only `openai` is supported. It is the only chat model of
+    # the project, for the agent and for the judge.
+    chat_model: str = "openai:gpt-6-luna"
+    # Cap on the tokens of one answer. It also covers the model's hidden reasoning, so it is far
+    # above the length of an answer (a few hundred tokens): a cap that reasoning eats would cut
+    # the answer short.
+    chat_max_output_tokens: int = 4_000
+    # How much the model thinks before it answers; reasoning tokens are billed as output. `none`
+    # is the cheapest and fastest, and the only setting where the model accepts `temperature`
+    # (the code sets 0). The business rules live in code, so the model has little to reason about.
+    chat_reasoning_effort: Literal["none", "low", "medium"] = "none"
+    openai_timeout_seconds: float = OPENAI_TIMEOUT_SECONDS
+    openai_max_retries: int = OPENAI_MAX_RETRIES
+    # US$ per million tokens (checked 2026-12-08). Prices are configuration, not state: the state
+    # keeps only tokens, and `cost_usd` multiplies them.
+    price_input_usd_per_mtok: float = 0.10
+    price_cached_input_usd_per_mtok: float = 0.01
+    price_output_usd_per_mtok: float = 0.50
     # PostgreSQL address (a secret: it carries the password). No LAYOVER_ prefix, like the key.
     # Without it everything runs in memory; the vector store and the ingest command need it.
     database_url: SecretStr | None = Field(

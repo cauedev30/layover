@@ -75,6 +75,32 @@ def _parse_args(call: dict) -> BaseModel | str:
         return f"Invalid arguments for {call['name']}: {problems}."
 
 
+def _broken_call_answers(reply: AIMessage) -> list[ToolMessage]:
+    """An error for each tool call of a reply that has broken ones, so the model can try again.
+
+    Every call gets an answer (an AI message's tool calls must each have a tool message before the
+    next model call), and the valid ones are not run: they may depend on the broken one.
+    """
+    answers = [
+        ToolMessage(
+            content=(
+                f"Invalid arguments for {call['name']}: the arguments are not valid JSON. "
+                "Call the tool again with valid arguments."
+            ),
+            tool_call_id=call["id"] or f"broken_call_{position}",
+            name=call["name"],
+        )
+        for position, call in enumerate(reply.invalid_tool_calls)
+    ]
+    answers += [
+        _tool_message(
+            "Not run, because another tool call in the same turn was invalid. Call it again.", call
+        )
+        for call in reply.tool_calls
+    ]
+    return answers
+
+
 def _refunded(booking: Booking) -> dict[str, Any]:
     return apply_refund(booking).model_dump(mode="json")
 
@@ -108,7 +134,13 @@ def _last_tool_calls(state: AgentState) -> list[dict]:
 
 
 def route_after_agent(state: AgentState) -> str:
-    """No tool call ends the turn; a lone `request_refund` is checked; the rest go to `tools`."""
+    """No tool call ends the turn; a lone `request_refund` is checked; the rest go to `tools`.
+
+    A last message that is a `ToolMessage` means the `agent` node answered a reply with broken
+    tool calls itself: the model gets its turn again.
+    """
+    if isinstance(state["messages"][-1], ToolMessage):
+        return "agent"
     calls = _last_tool_calls(state)
     if not calls:
         return END
@@ -132,7 +164,7 @@ def route_after_approval(state: AgentState) -> str:
 
 def make_nodes(deps: Deps) -> dict[str, Node]:
     """The graph's nodes, by name, closed over the dependencies."""
-    model = deps.model.bind_tools(TOOL_SCHEMAS)
+    model = deps.model.bind_tools(TOOL_SCHEMAS, parallel_tool_calls=False)
 
     def agent(state: AgentState) -> dict[str, Any]:
         if _model_calls_this_turn(state) >= MAX_MODEL_CALLS_PER_TURN:
@@ -147,6 +179,8 @@ def make_nodes(deps: Deps) -> dict[str, Node]:
             "output_tokens": metadata.get("output_tokens", 0),
             "model_ms": elapsed_ms,
         }
+        if reply.invalid_tool_calls:
+            return {"messages": [reply, *_broken_call_answers(reply)], "usage": usage}
         return {"messages": [reply], "usage": usage}
 
     def tools(state: AgentState, config: RunnableConfig) -> dict[str, Any]:

@@ -1,0 +1,49 @@
+"""The real chat model, and what its tokens cost."""
+
+from langchain_core.language_models import BaseChatModel
+
+from layover.config import Settings
+
+SUPPORTED_PROVIDERS = ("openai",)
+
+
+def build_chat_model(settings: Settings) -> BaseChatModel:
+    """The chat model named by `settings.chat_model`, written `provider:model`.
+
+    OpenAI's `gpt-6-luna` is a reasoning model that calls tools only on the Responses API, so
+    that API is chosen explicitly. With reasoning off (`none`) it accepts `temperature`, so 0 is
+    set; with reasoning on it refuses any temperature, so none is sent.
+    """
+    provider, _, name = settings.chat_model.partition(":")
+    if provider not in SUPPORTED_PROVIDERS or not name:
+        raise ValueError(
+            f"chat model {settings.chat_model!r} is not in the form provider:model with a "
+            f"supported provider (supported: {', '.join(SUPPORTED_PROVIDERS)})"
+        )
+    if settings.openai_api_key is None or not settings.openai_api_key.get_secret_value().strip():
+        raise ValueError("the OpenAI chat model needs the OPENAI_API_KEY environment variable")
+    from langchain_openai import ChatOpenAI
+
+    return ChatOpenAI(
+        model=name,
+        api_key=settings.openai_api_key,
+        use_responses_api=True,
+        reasoning_effort=settings.chat_reasoning_effort,
+        temperature=0 if settings.chat_reasoning_effort == "none" else None,
+        max_tokens=settings.chat_max_output_tokens,
+        timeout=settings.openai_timeout_seconds,
+        max_retries=settings.openai_max_retries,
+    )
+
+
+def cost_usd(input_tokens: int, output_tokens: int, settings: Settings) -> float:
+    """What the tokens cost, in US dollars.
+
+    `output_tokens` already includes the reasoning tokens (OpenAI bills them as output). Every
+    input token is priced as a fresh one: cached tokens are not tracked yet, so the number is a
+    slight over-estimate.
+    """
+    return (
+        input_tokens * settings.price_input_usd_per_mtok
+        + output_tokens * settings.price_output_usd_per_mtok
+    ) / 1_000_000
