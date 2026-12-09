@@ -21,6 +21,19 @@ from pydantic import BaseModel, ValidationError
 from layover.agent.deps import Deps
 from layover.agent.prompts import build_system_prompt
 from layover.agent.state import AgentState
+from layover.agent.steps import (
+    ApprovalStep,
+    ModelStep,
+    Passage,
+    PolicyOutcome,
+    PolicyStep,
+    RefundOutcome,
+    RefundStep,
+    ToolStep,
+    current_turn,
+    dump,
+    elapsed_ms,
+)
 from layover.agent.tools import (
     DENIAL_TEXT,
     HANDLERS,
@@ -214,28 +227,86 @@ def make_nodes(deps: Deps) -> dict[str, Node]:
 
     def agent(state: AgentState, config: RunnableConfig) -> dict[str, Any]:
         # Past the deadline the turn ends the way it ends at the call limit: with the apology.
+        turn = current_turn(state)
         if _model_calls_this_turn(state) >= MAX_MODEL_CALLS_PER_TURN or _past_deadline(
             deps, config
         ):
-            return {"messages": [AIMessage(content=TURN_LIMIT_TEXT)]}
+            limited = ModelStep(
+                turn=turn,
+                duration_ms=0,
+                input_tokens=0,
+                output_tokens=0,
+                tool_calls=[],
+                limited=True,
+            )
+            return {"messages": [AIMessage(content=TURN_LIMIT_TEXT)], "steps": dump(limited)}
         system = SystemMessage(content=build_system_prompt(state["booking"]["code"]))
         started = time.perf_counter()
         reply = model.invoke([system, *state["messages"]])
-        elapsed_ms = round((time.perf_counter() - started) * 1000)
+        model_ms = elapsed_ms(started)
         metadata = reply.usage_metadata or {}
         usage = {
             "input_tokens": metadata.get("input_tokens", 0),
             "output_tokens": metadata.get("output_tokens", 0),
-            "model_ms": elapsed_ms,
+            "model_ms": model_ms,
         }
+        asked = [call["name"] for call in reply.tool_calls]
+        asked += [call["name"] or "" for call in reply.invalid_tool_calls]
+        steps: list[BaseModel] = [
+            ModelStep(
+                turn=turn,
+                duration_ms=model_ms,
+                input_tokens=usage["input_tokens"],
+                output_tokens=usage["output_tokens"],
+                tool_calls=asked,
+                limited=False,
+            )
+        ]
         if reply.invalid_tool_calls:
-            return {"messages": [reply, *_broken_call_answers(reply)], "usage": usage}
-        return {"messages": [reply], "usage": usage}
+            answers = _broken_call_answers(reply)
+            # The node answered the broken calls itself, so it is the node of their steps: the
+            # panel lights the path from `node`, and `tools` did not run.
+            for broken, answer in zip(reply.invalid_tool_calls, answers, strict=False):
+                steps.append(
+                    ToolStep(
+                        turn=turn,
+                        node="agent",
+                        duration_ms=0,
+                        tool=broken["name"] or "",
+                        args={},
+                        ok=False,
+                        result=answer.text,
+                    )
+                )
+            return {"messages": [reply, *answers], "usage": usage, "steps": dump(*steps)}
+        return {"messages": [reply], "usage": usage, "steps": dump(*steps)}
 
     def tools(state: AgentState, config: RunnableConfig) -> dict[str, Any]:
         calls = _last_tool_calls(state)
         updates: dict[str, Any] = {}
         messages: list[ToolMessage] = []
+        steps: list[BaseModel] = []
+        turn = current_turn(state)
+
+        def answer(
+            call: dict, content: str, started: float, *, ok: bool, detail: dict | None = None
+        ) -> None:
+            messages.append(_tool_message(content, call))
+            passages = None
+            if detail is not None and "passages" in detail:
+                passages = [Passage.model_validate(item) for item in detail["passages"]]
+            steps.append(
+                ToolStep(
+                    turn=turn,
+                    duration_ms=elapsed_ms(started),
+                    tool=call["name"],
+                    args=call["args"],
+                    ok=ok,
+                    result=content,
+                    passages=passages,
+                )
+            )
+
         if state.get("booking") is not None:
             thread_id = config["configurable"]["thread_id"]
             stored = Booking.model_validate(state["booking"])
@@ -243,17 +314,18 @@ def make_nodes(deps: Deps) -> dict[str, Node]:
             if real is not stored:
                 updates["booking"] = real.model_dump(mode="json")
         for call in calls:
+            started = time.perf_counter()
             if call["name"] == REQUEST_REFUND:
                 text = "request_refund must be called alone, without other tools in the same turn."
-                messages.append(_tool_message(f"{text} Call it again by itself.", call))
+                answer(call, f"{text} Call it again by itself.", started, ok=False)
                 continue
             args = _parse_args(call)
             if isinstance(args, str):
-                messages.append(_tool_message(args, call))
+                answer(call, args, started, ok=False)
                 continue
             if call["name"] == SEARCH_RULES and _past_deadline(deps, config):
                 # The only tool that calls OpenAI (to embed the query).
-                messages.append(_tool_message(DEADLINE_TOOL_TEXT, call))
+                answer(call, DEADLINE_TOOL_TEXT, started, ok=False)
                 continue
             # Each handler sees what the previous one changed. The handlers are plain functions,
             # not LangChain tools, so the call is announced to the callbacks by hand: a tracer
@@ -269,22 +341,50 @@ def make_nodes(deps: Deps) -> dict[str, Node]:
                 raise
             run.on_tool_end(outcome.content)
             updates.update(outcome.update)
-            messages.append(_tool_message(outcome.content, call))
-        return {**updates, "messages": messages}
+            answer(call, outcome.content, started, ok=True, detail=outcome.detail)
+        return {**updates, "messages": messages, "steps": dump(*steps)}
 
     def check_refund(state: AgentState, config: RunnableConfig) -> dict[str, Any]:
+        started = time.perf_counter()
+        turn = current_turn(state)
         call = _last_tool_calls(state)[0]
 
-        def answer(content: str, **extra: Any) -> dict[str, Any]:
-            return {"messages": [_tool_message(content, call)], "pending_refund": None, **extra}
+        def verdict(outcome: PolicyOutcome, **fields: Any) -> PolicyStep:
+            fields = {
+                "booking_code": None,
+                "basis": None,
+                "eligible": None,
+                "denial": None,
+                "amount_cents": None,
+                "article": None,
+                **fields,
+            }
+            return PolicyStep(
+                turn=turn,
+                duration_ms=elapsed_ms(started),
+                approval_limit_cents=deps.approval_limit_cents,
+                outcome=outcome,
+                **fields,
+            )
+
+        def answer(content: str, step: PolicyStep, **extra: Any) -> dict[str, Any]:
+            return {
+                "messages": [_tool_message(content, call)],
+                "pending_refund": None,
+                "steps": dump(step),
+                **extra,
+            }
 
         args = _parse_args(call)
         if isinstance(args, str):
-            return answer(args)
+            raw_code = call["args"].get("booking_code")
+            code = raw_code if isinstance(raw_code, str) else None
+            return answer(args, verdict("invalid", booking_code=code))
         assert isinstance(args, RequestRefundArgs)
         booking = booking_for(state, args.booking_code)
         if booking is None:
-            return answer(not_found(args.booking_code).content)
+            step = verdict("invalid", booking_code=args.booking_code, basis=args.basis)
+            return answer(not_found(args.booking_code).content, step)
         thread_id = config["configurable"]["thread_id"]
         # One conversation refunds a booking at most once, whatever the state says: the state may
         # have missed the payment (a crash before the checkpoint), the ledger has not.
@@ -292,9 +392,16 @@ def make_nodes(deps: Deps) -> dict[str, Node]:
         if real is not booking:
             paid = deps.ledger.executed_for(thread_id, booking.code)
             assert paid is not None
+            step = verdict(
+                "already_paid",
+                booking_code=booking.code,
+                basis=args.basis,
+                amount_cents=paid.amount_cents,
+            )
             return answer(
                 f"{REFUND_EXECUTED}: {format_brl(paid.amount_cents)} was already refunded "
                 f"for booking {booking.code}.",
+                step,
                 booking=real.model_dump(mode="json"),
             )
         now = deps.clock()
@@ -307,7 +414,15 @@ def make_nodes(deps: Deps) -> dict[str, Node]:
                     " Check the booking with get_booking and retry request_refund "
                     "with the basis that matches it."
                 )
-            return answer(text)
+            step = verdict(
+                "denied",
+                booking_code=booking.code,
+                basis=args.basis,
+                eligible=False,
+                denial=assessment.denial,
+                article=assessment.article,
+            )
+            return answer(text, step)
         request = deps.ledger.open(
             thread_id,
             call["id"],
@@ -317,13 +432,22 @@ def make_nodes(deps: Deps) -> dict[str, Node]:
             now,
         )
         requires_approval = request.status == RefundStatus.PENDING
+        step = verdict(
+            "needs_approval" if requires_approval else "auto",
+            booking_code=booking.code,
+            basis=args.basis,
+            eligible=True,
+            amount_cents=request.amount_cents,
+            article=assessment.article,
+        )
         update: dict[str, Any] = {
             "pending_refund": {
                 "request_id": request.id,
                 "tool_call_id": call["id"],
                 "amount_cents": request.amount_cents,
                 "requires_approval": requires_approval,
-            }
+            },
+            "steps": dump(step),
         }
         if requires_approval:
             notice = APPROVAL_NOTICE.format(amount=format_brl(request.amount_cents))
@@ -331,35 +455,65 @@ def make_nodes(deps: Deps) -> dict[str, Node]:
         return update
 
     def human_approval(state: AgentState) -> dict[str, Any]:
+        started = time.perf_counter()
         pending = state["pending_refund"]
+        # On the first run this raises and the node writes nothing, so no step exists while the
+        # graph is paused. On resume the node runs again from here, and its writes (this step
+        # with them) enter the state once, in the checkpoint of the node's own completion.
         answer = interrupt({"request_id": pending["request_id"]})
-        if answer["approved"]:
-            return {}
-        note = answer.get("note") or "no reason given"
+        approved = answer["approved"]
+        note = answer.get("note")
+        step = ApprovalStep(
+            turn=current_turn(state),
+            duration_ms=elapsed_ms(started),
+            approved=approved,
+            note=note,
+            waited_seconds=answer.get("waited_seconds"),
+        )
+        if approved:
+            return {"steps": dump(step)}
         message = ToolMessage(
-            content=f"{REFUND_REJECTED}: {note}",
+            content=f"{REFUND_REJECTED}: {note or 'no reason given'}",
             tool_call_id=pending["tool_call_id"],
             name=REQUEST_REFUND,
         )
-        return {"messages": [message], "pending_refund": None}
+        return {"messages": [message], "pending_refund": None, "steps": dump(step)}
 
     def execute_refund(state: AgentState, config: RunnableConfig) -> dict[str, Any]:
+        started = time.perf_counter()
+        turn = current_turn(state)
         pending = state["pending_refund"]
 
-        def answer(content: str, **extra: Any) -> dict[str, Any]:
+        def answer(
+            content: str, amount_cents: int, outcome: RefundOutcome, **extra: Any
+        ) -> dict[str, Any]:
             message = ToolMessage(
                 content=content, tool_call_id=pending["tool_call_id"], name=REQUEST_REFUND
             )
-            return {"messages": [message], "pending_refund": None, **extra}
+            step = RefundStep(
+                turn=turn,
+                duration_ms=elapsed_ms(started),
+                amount_cents=amount_cents,
+                outcome=outcome,
+            )
+            return {
+                "messages": [message],
+                "pending_refund": None,
+                "steps": dump(step),
+                **extra,
+            }
 
         booking = Booking.model_validate(state["booking"])
         if booking.status != BookingStatus.CONFIRMED:
             return answer(
-                f"{REFUND_FAILED}: the booking is {booking.status}, so it cannot be refunded."
+                f"{REFUND_FAILED}: the booking is {booking.status}, so it cannot be refunded.",
+                pending["amount_cents"],
+                "failed",
             )
         request_id = pending["request_id"]
         thread_id = config["configurable"]["thread_id"]
         moved = deps.ledger.execute(request_id, deps.clock())
+        outcome: RefundOutcome = "executed"
         if moved:
             paid_cents = pending["amount_cents"]
         else:
@@ -367,10 +521,17 @@ def make_nodes(deps: Deps) -> dict[str, Node]:
             # (maybe this one, on an earlier run of this node); otherwise nobody approved it.
             paid = deps.ledger.executed_for(thread_id, booking.code)
             if paid is None:
-                return answer(f"{REFUND_FAILED}: the refund was not approved, so nothing was paid.")
+                return answer(
+                    f"{REFUND_FAILED}: the refund was not approved, so nothing was paid.",
+                    pending["amount_cents"],
+                    "failed",
+                )
             paid_cents = paid.amount_cents
+            outcome = "replayed"
         return answer(
             f"{REFUND_EXECUTED}: {format_brl(paid_cents)} refunded for booking {booking.code}.",
+            paid_cents,
+            outcome,
             booking=_refunded(booking),
         )
 

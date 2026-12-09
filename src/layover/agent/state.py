@@ -1,3 +1,4 @@
+import operator
 from typing import Annotated, TypedDict
 
 from langgraph.graph.message import add_messages
@@ -21,6 +22,8 @@ class AgentState(TypedDict):
       None when no refund is waiting.
     - `rebooking_options`: the alternative flights as `Flight.model_dump(mode="json")`.
     - `usage`: `input_tokens`, `output_tokens` and `model_ms`, summed across model calls.
+    - `steps`: what each node did, as `Step.model_dump(mode="json")` dicts (`layover.agent.steps`).
+      Nodes only append; a conversation made before steps existed has none.
     """
 
     messages: Annotated[list, add_messages]
@@ -28,3 +31,4 @@ class AgentState(TypedDict):
     pending_refund: dict | None
     rebooking_options: list[dict]
     usage: Annotated[dict, add_usage]
+    steps: Annotated[list[dict], operator.add]

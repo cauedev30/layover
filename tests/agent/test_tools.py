@@ -137,6 +137,28 @@ def test_search_rules_starts_each_excerpt_with_the_article():
     assert outcome.update == {}
 
 
+def test_search_rules_hands_over_the_passages_without_changing_the_text_the_model_reads():
+    chunks = StaticRetriever(SAMPLE_RULES).search("prazo do reembolso")
+
+    outcome = _run("search_rules", _state(), SearchRulesArgs(query="prazo do reembolso"))
+
+    # The text is what it was before the steps existed: each chunk (they open with their own
+    # article, so nothing is prefixed), one after the other.
+    assert outcome.content == "\n\n".join(chunk.text for chunk in chunks)
+    assert outcome.detail == {
+        "passages": [
+            {"article": chunk.article, "heading": chunk.heading, "text": chunk.text}
+            for chunk in chunks
+        ]
+    }
+
+
+def test_the_other_handlers_leave_the_detail_empty():
+    outcome = _run("get_booking", _state(), GetBookingArgs(booking_code="LAY001"))
+
+    assert outcome.detail is None
+
+
 def test_search_rules_uses_the_heading_when_there_is_no_article():
     deps = replace(_deps(), retriever=StaticRetriever([_headed_chunk()]))
 
