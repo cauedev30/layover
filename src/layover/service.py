@@ -41,6 +41,7 @@ from layover.domain.models import Booking
 from layover.domain.policy import RefundBasis
 from layover.domain.refunds import RefundLedger, RefundRequest, RefundStatus
 from layover.domain.scenarios import alternative_flights, build_booking, list_scenarios
+from layover.observability.tracing import Tracing, build_tracing
 from layover.rag.embeddings import build_embedder
 from layover.rag.retriever import VectorRetriever
 from layover.rag.store import RuleStore
@@ -160,6 +161,16 @@ def _config(conversation_id: str) -> RunnableConfig:
     return {"configurable": {"thread_id": conversation_id}}
 
 
+def approval_wait_seconds(request: RefundRequest) -> float | None:
+    """How long the refund waited for a human: from its creation to the decision (None if open).
+
+    The tracing puts this number on the run that resumes after the decision.
+    """
+    if request.decided_at is None:
+        return None
+    return (request.decided_at - request.created_at).total_seconds()
+
+
 class ConversationService:
     """Starts conversations, takes the passenger's lines and the human's decisions."""
 
@@ -171,6 +182,7 @@ class ConversationService:
         clock: Clock,
         settings: Settings,
         on_close: Callable[[], None] | None = None,
+        tracing: Tracing | None = None,
     ) -> None:
         self._graphs = graphs
         self._conversations = conversations
@@ -178,6 +190,7 @@ class ConversationService:
         self._clock = clock
         self._settings = settings
         self._on_close = on_close
+        self._tracing = tracing or Tracing()
         self._scenarios = {scenario.id: scenario for scenario in list_scenarios()}
 
     def start(self, scenario_id: str, client_ip: str | None) -> ConversationView:
@@ -217,7 +230,7 @@ class ConversationService:
                 # The booking's dates are relative to when the conversation started, not to now.
                 booking = build_booking(conversation.scenario_id, conversation.created_at)
                 graph_input["booking"] = booking.model_dump(mode="json")
-            self._run(graph, graph_input, conversation.id)
+            self._run(graph, graph_input, conversation, "turn")
             snapshot = graph.get_state(config)
         return self._view_of(conversation, snapshot)
 
@@ -272,7 +285,11 @@ class ConversationService:
         return _approval_view(current)
 
     def close(self) -> None:
-        """Release what the service holds (the connection pool); calling it again does nothing."""
+        """Send the traces still queued and release what the service holds (the connection pool).
+
+        Calling it again does nothing more.
+        """
+        self._tracing.flush()
         on_close, self._on_close = self._on_close, None
         if on_close is not None:
             on_close()
@@ -289,19 +306,39 @@ class ConversationService:
                 "approved": decided.status == RefundStatus.APPROVED,
                 "note": decided.decision_note,
             }
-            self._run(graph, Command(resume=answer), conversation.id)
+            self._run(
+                graph,
+                Command(resume=answer),
+                conversation,
+                "resume",
+                approval_wait_seconds=approval_wait_seconds(decided),
+            )
         elif self._was_cut(snapshot):
-            self._run(graph, None, conversation.id)
+            self._run(graph, None, conversation, "resume")
 
-    def _run(self, graph: CompiledStateGraph, graph_input: Any, conversation_id: str) -> None:
-        """Run or resume the graph with a deadline for this run, counted from now.
+    def _run(
+        self,
+        graph: CompiledStateGraph,
+        graph_input: Any,
+        conversation: Conversation,
+        trace_name: Literal["turn", "resume"],
+        *,
+        approval_wait_seconds: float | None = None,
+    ) -> None:
+        """Run or resume the graph with a deadline for this run, counted from now, and traced.
 
         Every start of the graph comes through here (a new message, a resume after a decision,
-        the end of a cut run), so no run can outlast the lease.
+        the end of a cut run), so no run can outlast the lease and every run lands in the
+        conversation's Langfuse session. `trace_name` is `turn` for a passenger's message and
+        `resume` for the rest (a decision, or a run a dead process left half done).
         """
-        config = _config(conversation_id)
+        config = _config(conversation.id)
         config["configurable"][RUN_DEADLINE] = self._clock() + timedelta(
             seconds=self._settings.run_deadline_seconds
+        )
+        config["callbacks"] = self._tracing.callbacks()
+        config["metadata"] = self._tracing.metadata(
+            conversation, trace_name=trace_name, approval_wait_seconds=approval_wait_seconds
         )
         run_graph(graph, graph_input, config)
 
@@ -358,7 +395,7 @@ class ConversationService:
             # The process died during the last run. Finish it, or its half-done step (a refund
             # about to be paid, say) would be skipped by whatever comes next.
             graph = self._graph_for(conversation)
-            self._run(graph, None, conversation.id)
+            self._run(graph, None, conversation, "resume")
             snapshot = graph.get_state(_config(conversation.id))
         return snapshot
 
@@ -434,6 +471,7 @@ def build_service(settings: Settings) -> ConversationService:
     if settings.database_url is None:
         raise ValueError("DATABASE_URL is not set; the service keeps everything in PostgreSQL")
     check_time_budget(settings)
+    tracing = build_tracing(settings)
     live = settings.mode is Mode.LIVE
     if live and not (
         settings.openai_api_key and settings.openai_api_key.get_secret_value().strip()
@@ -470,6 +508,7 @@ def build_service(settings: Settings) -> ConversationService:
             clock=clock,
             settings=settings,
             on_close=pool.close,
+            tracing=tracing,
         )
     except Exception:
         pool.close()

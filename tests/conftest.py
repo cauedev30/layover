@@ -1,3 +1,4 @@
+import os
 import secrets
 from collections.abc import Callable, Iterator
 
@@ -16,6 +17,22 @@ from layover.storage.refunds import PostgresRefundLedger
 # The contract tests in `tests/domain/test_refunds.py` run against each kind; the PostgreSQL one
 # skips when `DATABASE_URL` is not set.
 LEDGER_KINDS = ["memory", pytest.param("postgres", marks=pytest.mark.integration)]
+
+
+@pytest.fixture(autouse=True)
+def tracing_off_unless_live(
+    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Keep the test suite out of Langfuse.
+
+    `scripts/com_chaves.py` puts the Langfuse keys into the environment of every command it runs,
+    pytest included, and `Settings` would turn tracing on from them. So every test that is not
+    marked `live` starts without any `LANGFUSE_*` variable, and its services trace nothing.
+    """
+    if request.node.get_closest_marker("live"):
+        return
+    for name in [name for name in os.environ if name.upper().startswith("LANGFUSE_")]:
+        monkeypatch.delenv(name)
 
 
 @pytest.fixture(params=LEDGER_KINDS)
