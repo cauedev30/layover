@@ -11,6 +11,9 @@ type Schemas = components["schemas"];
 export type Scenario = Schemas["Scenario"];
 export type ConversationView = Schemas["ConversationView"];
 export type MessageView = Schemas["MessageView"];
+export type ConversationStatus = ConversationView["status"];
+/** One thing the agent did in a turn: a model call, a tool, the policy check, the human's decision or the refund. */
+export type Step = ConversationView["steps"][number];
 export type ApprovalView = Schemas["ApprovalView"];
 export type ErrorCode = Schemas["ErrorDetail"]["code"];
 /** The values `GET /api/approvals?status=` accepts (lowercase; the answers use uppercase). */
