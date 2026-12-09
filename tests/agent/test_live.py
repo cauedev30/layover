@@ -7,12 +7,26 @@ from layover.bootstrap import bootstrap
 from layover.config import Mode, Settings
 from layover.domain.refunds import RefundStatus
 from layover.domain.scenarios import list_scenarios
-from layover.service import build_service
+from layover.service import ConversationService, build_service
 from layover.storage.refunds import PostgresRefundLedger
 
 pytestmark = [pytest.mark.live, pytest.mark.integration]
 
 SCENARIO = next(s for s in list_scenarios() if s.id == "delay-5h")
+
+
+def _messages(service: ConversationService, conversation_id: str) -> list:
+    graph = service._graphs[Mode.LIVE]
+    return graph.get_state({"configurable": {"thread_id": conversation_id}}).values["messages"]
+
+
+def _transcript(messages: list) -> str:
+    """What each message of the run was, to read when an assertion fails."""
+    lines = []
+    for message in messages:
+        calls = [call["name"] for call in getattr(message, "tool_calls", [])]
+        lines.append(f"{message.type}: {message.text[:200]!r} {calls or ''}")
+    return "\n".join(lines)
 
 
 def test_the_real_model_takes_a_five_hour_delay_to_a_pending_refund(
@@ -38,10 +52,22 @@ def test_the_real_model_takes_a_five_hour_delay_to_a_pending_refund(
         assert view.pending_refund.amount_cents == 124_000
         pending = PostgresRefundLedger(pool).list(RefundStatus.PENDING)
         assert [request.id for request in pending] == [view.pending_refund.request_id]
-        cited = [article for m in view.messages if m.role == "agent" for article in m.articles]
-        assert cited, "no agent message cites an article"
-        assert view.usage.input_tokens > 0
-        assert view.usage.output_tokens > 0
-        assert view.usage.cost_usd > 0
+        # The model may ask for the refund without a word before the pause (an explicit request
+        # already counts as confirmation), so the text so far need not cite an article. What it
+        # must have done is look the rule up: that is where the article comes from.
+        messages = _messages(service, conversation_id)
+        searched = [call["name"] for m in messages for call in getattr(m, "tool_calls", [])].count(
+            "search_rules"
+        )
+        assert searched, (
+            f"the model never searched the rules; the run was:\n{_transcript(messages)}"
+        )
+        usage = view.usage
+        print(
+            f"live usage: {usage.input_tokens} in, {usage.output_tokens} out, US$ {usage.cost_usd}"
+        )
+        assert usage.input_tokens > 0
+        assert usage.output_tokens > 0
+        assert usage.cost_usd > 0
     finally:
         service.close()
