@@ -68,6 +68,18 @@ class Settings(BaseSettings):
     price_input_usd_per_mtok: float = 0.10
     price_cached_input_usd_per_mtok: float = 0.01
     price_output_usd_per_mtok: float = 0.50
+    # Langfuse tracing, with the SDK's own variable names (no LAYOVER_ prefix). Tracing is on only
+    # when both keys are set; the address defaults to the EU cloud, where the project lives.
+    langfuse_public_key: SecretStr | None = Field(
+        default=None, validation_alias=AliasChoices("LANGFUSE_PUBLIC_KEY", "langfuse_public_key")
+    )
+    langfuse_secret_key: SecretStr | None = Field(
+        default=None, validation_alias=AliasChoices("LANGFUSE_SECRET_KEY", "langfuse_secret_key")
+    )
+    langfuse_base_url: str = Field(
+        default="https://cloud.langfuse.com",
+        validation_alias=AliasChoices("LANGFUSE_BASE_URL", "langfuse_base_url"),
+    )
     # PostgreSQL address (a secret: it carries the password). No LAYOVER_ prefix, like the key.
     # Without it everything runs in memory; the vector store and the ingest command need it.
     database_url: SecretStr | None = Field(

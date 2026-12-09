@@ -6,7 +6,13 @@ from pydantic import ValidationError
 from layover.config import Mode, Settings, get_settings
 
 # Besides every LAYOVER_* variable (found in the environment, so a new setting needs no edit here).
-OTHER_ENV_VARS = ("OPENAI_API_KEY", "DATABASE_URL")
+OTHER_ENV_VARS = (
+    "OPENAI_API_KEY",
+    "DATABASE_URL",
+    "LANGFUSE_PUBLIC_KEY",
+    "LANGFUSE_SECRET_KEY",
+    "LANGFUSE_BASE_URL",
+)
 
 
 @pytest.fixture(autouse=True)
@@ -170,3 +176,28 @@ def test_cors_origins_accept_a_single_origin(monkeypatch: pytest.MonkeyPatch) ->
 
 def test_get_settings_returns_settings() -> None:
     assert isinstance(get_settings(), Settings)
+
+
+def test_langfuse_is_off_by_default_and_points_at_the_eu_cloud() -> None:
+    settings = Settings()
+
+    assert settings.langfuse_public_key is None
+    assert settings.langfuse_secret_key is None
+    assert settings.langfuse_base_url == "https://cloud.langfuse.com"
+
+
+def test_langfuse_settings_read_the_sdks_own_variable_names(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("LANGFUSE_PUBLIC_KEY", "pk-lf-test")
+    monkeypatch.setenv("LANGFUSE_SECRET_KEY", "sk-lf-test")
+    monkeypatch.setenv("LANGFUSE_BASE_URL", "https://example.test")
+
+    settings = Settings()
+
+    assert settings.langfuse_public_key is not None
+    assert settings.langfuse_public_key.get_secret_value() == "pk-lf-test"
+    assert settings.langfuse_secret_key is not None
+    assert settings.langfuse_secret_key.get_secret_value() == "sk-lf-test"
+    assert settings.langfuse_base_url == "https://example.test"
+    assert "sk-lf-test" not in repr(settings)
