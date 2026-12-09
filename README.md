@@ -170,6 +170,16 @@ uv run python -m layover.agent.demo --scenario delay-40min
 The output shows the passenger's lines, each tool the agent calls and what the system answered, and, in
 `delay-5h`, the pause, the human's decision and the resume.
 
+With `--live` the same scenario runs on the real model, through the service the web app uses: it needs
+`DATABASE_URL` (PostgreSQL with pgvector) and `OPENAI_API_KEY`, costs about US$ 0.001 per conversation, and
+prints the conversation id, which is also its Langfuse session when the Langfuse keys are set. `--say "..."`
+(repeatable) replaces the scenario's lines with your own.
+
+```
+uv run python -m layover.agent.demo --scenario delay-5h --live
+uv run python -m layover.agent.demo --scenario delay-40min --live --say "Quanto posso levar de bagagem de mão?"
+```
+
 ## Limits
 
 - **The booking data is fictional.** The agent checks a claim against the booking (flight status, delay, fare, purchase date), not against what the passenger says. Here those bookings are four fixed scenarios in `src/layover/domain/scenarios.py`; a real airline would read them from its reservation and flight-status systems.

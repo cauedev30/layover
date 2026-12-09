@@ -89,8 +89,9 @@ def test_live_play_sends_the_scenario_lines_when_none_are_given() -> None:
 
 
 def test_live_without_a_database_says_why_and_touches_no_network(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path
 ) -> None:
+    monkeypatch.chdir(tmp_path)  # no .env here, whatever the developer keeps in the repo
     monkeypatch.delenv("DATABASE_URL", raising=False)
     monkeypatch.setenv("OPENAI_API_KEY", "sk-fake")
     assert main(["--scenario", "delay-5h", "--live"]) == 2

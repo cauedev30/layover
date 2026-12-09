@@ -266,26 +266,21 @@ def play_live(
     return view
 
 
-def _live_service(settings: Settings) -> ConversationService:
-    """The real service, with the rules loaded by the real embedder (once; later runs skip it)."""
-    service = build_service(settings)  # checks DATABASE_URL and the key before any network
+def _load_rules(settings: Settings) -> None:
+    """Load the rules with the real embedder; later runs find them loaded and skip it."""
+    if settings.database_url is None:  # build_service has refused this already
+        raise RuntimeError("DATABASE_URL is not set")
+    pool = create_pool(settings.database_url.get_secret_value())
     try:
-        assert settings.database_url is not None
-        pool = create_pool(settings.database_url.get_secret_value())
-        try:
-            bootstrap(pool, settings)
-        finally:
-            pool.close()
-    except Exception:
-        service.close()
-        raise
-    return service
+        bootstrap(pool, settings)
+    finally:
+        pool.close()
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="python -m layover.agent.demo",
-        description="Plays one demo scenario in the terminal with the scripted model.",
+        description="Plays one demo scenario in the terminal (scripted model, or the real one).",
     )
     parser.add_argument(
         "--scenario", required=True, choices=[s.id for s in list_scenarios()], help="the case"
@@ -316,11 +311,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.live:
         settings = Settings(mode=Mode.LIVE)
         try:
-            service = _live_service(settings)
+            # Its ValueErrors are the missing configuration (DATABASE_URL, OPENAI_API_KEY), raised
+            # before any network; errors from the database or OpenAI later are not caught here.
+            service = build_service(settings)
         except ValueError as error:
             print(f"--live não pode rodar: {error}", file=sys.stderr)
             return 2
         try:
+            _load_rules(settings)
             print(f"Modelo: {settings.chat_model} (real), pelo serviço da tela.")
             play_live(
                 service,

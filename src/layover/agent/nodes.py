@@ -159,15 +159,18 @@ def _with_notice(reply: AIMessage, notice: str) -> AIMessage:
     between a tool call and its result breaks the order the provider requires. The copy keeps the
     id, so the state replaces the reply instead of adding one.
     """
+    # The same rule for both shapes: a blank line between the model's own text and the notice.
+    # `message.text` joins text blocks with nothing between them, so the block carries the break.
+    separated = f"\n\n{notice}" if reply.text.strip() else notice
     if isinstance(reply.content, str):
-        text = f"{reply.content}\n\n{notice}" if reply.content.strip() else notice
-        return reply.model_copy(update={"content": text})
+        return reply.model_copy(update={"content": reply.content + separated})
     blocks = list(reply.content)
-    first_call = next(
-        (i for i, b in enumerate(blocks) if not (isinstance(b, dict) and b.get("type") == "text")),
-        len(blocks),
-    )
-    blocks.insert(first_call, {"type": "text", "text": notice})
+
+    def is_text(block: Any) -> bool:
+        return isinstance(block, str) or (isinstance(block, dict) and block.get("type") == "text")
+
+    first_call = next((i for i, b in enumerate(blocks) if not is_text(b)), len(blocks))
+    blocks.insert(first_call, {"type": "text", "text": separated})
     return reply.model_copy(update={"content": blocks})
 
 

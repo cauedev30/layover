@@ -242,10 +242,14 @@ def test_the_notice_goes_after_the_model_text_and_before_the_call_in_provider_bl
     assert noticed.id == "r1"
     assert noticed.content == [
         {"type": "text", "text": "Certo."},
-        {"type": "text", "text": "Aviso."},
+        {"type": "text", "text": "\n\nAviso."},
         call_block,
     ]
     assert noticed.tool_calls == reply.tool_calls
+    # What the passenger reads: the same blank line as with string content, never glued text.
+    assert noticed.text == "Certo.\n\nAviso."
+    bare = AIMessage(id="r4", content=[call_block], tool_calls=reply.tool_calls)
+    assert _with_notice(bare, "Aviso.").content == [{"type": "text", "text": "Aviso."}, call_block]
     assert _with_notice(AIMessage(content="", id="r2"), "Aviso.").content == "Aviso."
     assert (
         _with_notice(AIMessage(content="Certo.", id="r3"), "Aviso.").content == "Certo.\n\nAviso."
@@ -284,6 +288,10 @@ def test_rejecting_executes_nothing_and_the_agent_explains():
     assert result["pending_refund"] is None
     assert _tool_texts(result)[-1] == f"{REFUND_REJECTED}: {REJECT['note']}"
     assert "não aprovou" in result["messages"][-1].content
+    # The message that asked (now with the notice) is still followed by its own result.
+    messages = result["messages"]
+    asking = next(i for i, m in enumerate(messages) if m.text.startswith("Enviei seu pedido"))
+    assert messages[asking + 1].tool_call_id == messages[asking].tool_calls[0]["id"]
 
 
 def test_a_refund_up_to_the_limit_does_not_pause_and_is_executed():
