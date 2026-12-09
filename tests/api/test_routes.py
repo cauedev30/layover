@@ -15,6 +15,7 @@ import pytest
 from fastapi.testclient import TestClient
 from psycopg_pool import PoolTimeout
 
+from layover.agent.steps import RefundStep
 from layover.api import app as app_module
 from layover.api.app import _HTTP_CODES, _SERVICE_ERRORS, _InternalErrorMiddleware, create_app
 from layover.api.schemas import ErrorDetail
@@ -29,6 +30,7 @@ from layover.service import (
     ConversationNotFound,
     ConversationService,
     ConversationView,
+    ModelStepView,
     ModeUnavailable,
     ScenarioNotFound,
     UsageView,
@@ -56,6 +58,7 @@ def _view(conversation_id: str = "c1") -> ConversationView:
         pending_refund=None,
         suggested_messages=list(SCENARIO.suggested_messages),
         usage=UsageView(input_tokens=0, output_tokens=0, cost_usd=0.0, model_ms=0),
+        steps=[],
     )
 
 
@@ -170,6 +173,31 @@ def test_get_conversation(client: TestClient, stub: ConversationService) -> None
     assert response.status_code == 200
     assert response.json()["id"] == "abc"
     stub.get.assert_called_once_with("abc")
+
+
+def test_get_conversation_serializes_the_steps_by_kind(
+    client: TestClient, stub: ConversationService
+) -> None:
+    view = _view("abc")
+    view.steps = [
+        ModelStepView(
+            turn=1,
+            duration_ms=900,
+            input_tokens=812,
+            output_tokens=64,
+            tool_calls=["request_refund"],
+            limited=False,
+            cost_usd=0.00011,
+        ),
+        RefundStep(turn=1, duration_ms=2, amount_cents=124_000, outcome="executed"),
+    ]
+    stub.get.return_value = view
+
+    steps = client.get("/api/conversations/abc").json()["steps"]
+
+    assert [step["kind"] for step in steps] == ["model", "refund"]
+    assert steps[0]["cost_usd"] == 0.00011
+    assert steps[1]["node"] == "execute_refund"
 
 
 def test_get_unknown_conversation_is_404(client: TestClient, stub: ConversationService) -> None:
