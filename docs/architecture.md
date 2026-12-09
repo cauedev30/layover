@@ -188,6 +188,34 @@ When the graph pauses, it records the human's decision in the ledger and resumes
 `play` receives the approval limit as a parameter; only `main` reads the settings, so the tests do not
 depend on the environment.
 
+`--live` plays the scenario through the real service instead (`play_live`): the real model, the rules in
+PostgreSQL (loaded with the real embedder on the first run), the run deadline and one Langfuse session per
+conversation, whose id it prints. `--say "..."` (repeatable) replaces the scenario's lines, for prompt tuning.
+It runs through `scripts/com_chaves.py` and costs about US$ 0.001 per conversation. Until the turn steps
+reach the view (7.4), it reads the tool calls from the live graph's checkpoint.
+
+## Prompt notes
+
+What task 7.2 changed in the prompt (`agent/prompts.py`), the tool descriptions and the graph, and why. Each
+change was checked with `demo --live` on `delay-5h`, three runs in a row.
+
+- **Act in the turn the passenger asks.** The model said "vou enviar o pedido" and waited for another message,
+  although "quero meu dinheiro de volta" already counts as consent. The prompt now says to act in the same answer.
+- **"Um atendente da nossa equipe", never "o sistema".** The passenger read that "o sistema" processed the
+  refund, which sounds cold and hides the human step the demo is about (Cauê's choice, 2026-12-09).
+- **The notice before the pause is written by the code.** Asked in the prompt and in the `request_refund`
+  description, the model still paused without a word in 3 of 3 runs: with effort `none` it almost never writes
+  text in the message that calls a tool. `check_refund` now adds `APPROVAL_NOTICE` (with the amount) to that
+  same message, as a text block before the call (`_with_notice`); a new message between a call and its result
+  would break the order the provider requires. The prompt tells the model not to repeat it.
+- **The paid answer says amount, article and deadline.** "Diga apenas o que o sistema respondeu" made it one
+  bare line with no article. It now names the amount the system confirmed, the article and, if found, the
+  deadline with its article (Art. 29).
+- **Cite the article that grants the right.** In 2 of 3 runs the model cited the article on how a refund is
+  paid (Art. 30) as the basis. The prompt describes which article to cite instead of naming it, so "never cite
+  an article the search did not return" still holds.
+- **Plain text.** The web app shows the text as it is, and the model wrote `**bold**` in 1 of 3 runs.
+
 ## Retrieval
 
 The path from the norm to an answer:
