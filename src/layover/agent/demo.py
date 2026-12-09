@@ -1,10 +1,17 @@
 """The terminal demo: one scenario played from the first passenger line to the end.
 
     python -m layover.agent.demo --scenario delay-5h [--decision approve|reject]
+    python scripts/com_chaves.py uv run python -m layover.agent.demo --scenario delay-5h --live
+        [--say "first passenger line" --say "second line" ...]
 
-It needs no API key, no database and no network: the model is the scripted fake, the checkpointer
-and the refund ledger live in memory. It prints the conversation, each tool call and its result,
-and, when a refund waits for a human, the pause, the human's decision and the resume.
+By default it needs no API key, no database and no network: the model is the scripted fake, the
+checkpointer and the refund ledger live in memory. It prints the conversation, each tool call and
+its result, and, when a refund waits for a human, the pause, the human's decision and the resume.
+
+`--live` plays the scenario through the real service instead, the one the web app uses: the real
+model, the rules searched in PostgreSQL, the run deadline, and one Langfuse session per run when
+the Langfuse keys are set. It needs DATABASE_URL and OPENAI_API_KEY, and spends a fraction of a
+cent. `--say` replaces the scenario's suggested lines with your own (prompt tuning, task 7.2).
 """
 
 import argparse
@@ -24,11 +31,14 @@ from layover.agent.graph import build_graph, run_graph
 from layover.agent.scripted import ScriptedChatModel, Step
 from layover.agent.scripts import SCENARIO_SCRIPTS
 from layover.agent.tools import format_brl
-from layover.config import get_settings
+from layover.bootstrap import bootstrap
+from layover.config import Mode, Settings, get_settings
 from layover.domain.refunds import InMemoryRefundLedger, RefundRequest
 from layover.domain.scenarios import alternative_flights, build_booking, list_scenarios
 from layover.rag.static import SAMPLE_RULES, StaticRetriever
 from layover.rag.types import Retriever
+from layover.service import ConversationService, ConversationView, build_service
+from layover.storage.db import create_pool
 
 APPROVE = "approve"
 REJECT = "reject"
@@ -172,6 +182,106 @@ def play(
     return Outcome(state=state, ledger=ledger, paused=paused)
 
 
+def _checkpoint_messages(service: ConversationService) -> Callable[[str], list[BaseMessage]]:
+    """Every message of a conversation, tool calls included, read from its checkpoint.
+
+    The view the service returns has only what the passenger reads. Until the turn steps reach the
+    view (task 7.4), the demo reads the live graph's state the way the live tests do.
+    """
+
+    def read(conversation_id: str) -> list[BaseMessage]:
+        graph = service._graphs[Mode.LIVE]
+        state = graph.get_state({"configurable": {"thread_id": conversation_id}})
+        return list(state.values.get("messages", []))
+
+    return read
+
+
+def play_live(
+    service: ConversationService,
+    scenario_id: str,
+    *,
+    decision: str,
+    emit: Callable[[str], None],
+    approval_limit_cents: int,
+    lines: Sequence[str] | None = None,
+    read_messages: Callable[[str], list[BaseMessage]] | None = None,
+) -> ConversationView:
+    """Play the scenario through the real service, printing through `emit`; return the last view.
+
+    `lines` replaces the scenario's suggested passenger lines. When a refund waits for a human, the
+    human's `decision` goes through `service.decide`, which resumes the conversation, as in the web
+    app. The conversation id is also its Langfuse session id.
+    """
+    read = _checkpoint_messages(service) if read_messages is None else read_messages
+    view = service.start(scenario_id, None)
+    scenario = next(s for s in list_scenarios() if s.id == scenario_id)
+    booking = view.booking
+    emit(f"Cenário: {scenario.title} (reserva {booking.code}, {booking.passenger_name})")
+    emit(f"Conversa e sessão no Langfuse: {view.id}")
+
+    shown = 0
+
+    def show_new() -> None:
+        nonlocal shown
+        messages = read(view.id)
+        for message in messages[shown:]:
+            for text in _describe(message):
+                emit(text)
+        shown = len(messages)
+
+    for line in scenario.suggested_messages if lines is None else lines:
+        emit("")
+        for text in _wrap("Passageiro:", line):
+            emit(text)
+        view = service.send(view.id, line)
+        show_new()
+        if view.pending_refund is not None:
+            emit("")
+            emit("=== PAUSA: o reembolso espera um atendente ===")
+            emit(
+                f"Pedido {view.pending_refund.request_id[:8]}: "
+                f"{format_brl(view.pending_refund.amount_cents)}, acima do limite de aprovação "
+                f"automática ({format_brl(approval_limit_cents)}). Nada foi pago."
+            )
+            approved = decision == APPROVE
+            note = _HUMAN_NOTES[decision]
+            emit(f"Atendente: {'APROVOU' if approved else 'REJEITOU'} ({note})")
+            service.decide(view.pending_refund.request_id, approved, note)
+            emit("=== RETOMADA: o grafo continua de onde parou ===")
+            view = service.get(view.id)
+            show_new()
+
+    emit("")
+    emit("=== FIM ===")
+    emit(f"Reserva {view.booking.code}: {view.booking.status}. Conversa: {view.status}.")
+    last = next((m for m in reversed(view.messages) if m.role == "agent"), None)
+    cited = ", ".join(last.articles) if last and last.articles else "nenhum"
+    emit(f"Artigos citados na última resposta do agente: {cited}.")
+    usage = view.usage
+    emit(
+        f"Uso: {usage.input_tokens} tokens de entrada, {usage.output_tokens} de saída, "
+        f"US$ {usage.cost_usd:.6f}, {usage.model_ms / 1000:.1f} s no modelo."
+    )
+    return view
+
+
+def _live_service(settings: Settings) -> ConversationService:
+    """The real service, with the rules loaded by the real embedder (once; later runs skip it)."""
+    service = build_service(settings)  # checks DATABASE_URL and the key before any network
+    try:
+        assert settings.database_url is not None
+        pool = create_pool(settings.database_url.get_secret_value())
+        try:
+            bootstrap(pool, settings)
+        finally:
+            pool.close()
+    except Exception:
+        service.close()
+        raise
+    return service
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="python -m layover.agent.demo",
@@ -186,10 +296,43 @@ def main(argv: Sequence[str] | None = None) -> int:
         default=APPROVE,
         help="what the human does when a refund waits for approval (default: approve)",
     )
+    parser.add_argument(
+        "--live",
+        action="store_true",
+        help="the real model through the real service (needs DATABASE_URL and OPENAI_API_KEY)",
+    )
+    parser.add_argument(
+        "--say",
+        action="append",
+        metavar="TEXT",
+        help="a passenger line instead of the scenario's own; repeat it for more (needs --live)",
+    )
     args = parser.parse_args(argv)
+    if args.say and not args.live:
+        parser.error("--say needs --live: the scripted model only knows the scenario's own lines")
     # Accents break on a Windows console or pipe otherwise.
     if isinstance(sys.stdout, io.TextIOWrapper):
         sys.stdout.reconfigure(encoding="utf-8")
+    if args.live:
+        settings = Settings(mode=Mode.LIVE)
+        try:
+            service = _live_service(settings)
+        except ValueError as error:
+            print(f"--live não pode rodar: {error}", file=sys.stderr)
+            return 2
+        try:
+            print(f"Modelo: {settings.chat_model} (real), pelo serviço da tela.")
+            play_live(
+                service,
+                args.scenario,
+                decision=args.decision,
+                emit=print,
+                approval_limit_cents=settings.refund_approval_limit_cents,
+                lines=args.say,
+            )
+        finally:
+            service.close()
+        return 0
     play(
         args.scenario,
         decision=args.decision,
