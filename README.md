@@ -76,6 +76,18 @@ uv run python -m layover.bootstrap
 uv run uvicorn --factory layover.api.app:app_from_env
 ```
 
+To run it with the real model, set `LAYOVER_MODE=live` and `OPENAI_API_KEY` before `bootstrap` (which then
+embeds the rules with OpenAI) and before the API. The chat model is `openai:gpt-6-luna`; the settings below
+are optional (`.env.example` lists them). `live` without the key stops the start with a clear message.
+
+| Variable | Default | What it does |
+|---|---|---|
+| `LAYOVER_CHAT_MODEL` | `openai:gpt-6-luna` | The chat model, as `provider:model` (only `openai`) |
+| `LAYOVER_CHAT_REASONING_EFFORT` | `none` | `none`, `low` or `medium`; temperature 0 is sent only with `none` |
+| `LAYOVER_CHAT_MAX_OUTPUT_TOKENS` | `4000` | Cap on one answer, reasoning tokens included |
+| `LAYOVER_OPENAI_TIMEOUT_SECONDS` / `LAYOVER_OPENAI_MAX_RETRIES` | `15` / `1` | Bounds for the chat and embedding calls |
+| `LAYOVER_PRICE_INPUT_USD_PER_MTOK` / `..._CACHED_INPUT_...` / `..._OUTPUT_...` | `0.10` / `0.01` / `0.50` | Prices that turn tokens into the cost shown |
+
 `bootstrap` makes the tables and loads Resolution 400; run it once per database (running it again is safe: it only loads the rules again when the embedder differs).
 
 To run the API in a container instead (it builds the image, starts PostgreSQL and the API, and runs the
@@ -131,7 +143,7 @@ curl -s localhost:8000/api/conversations/$ID
 | `GET /api/approvals?status=pending` | the refund requests; `status` is `pending`, `approved`, `auto_approved`, `rejected` or `executed`, and absent means all. The query is lowercase, but the `status` in each answer is uppercase (`"EXECUTED"`) |
 | `POST /api/approvals/{request_id}/decision` | `{"decision": "approve" or "reject", "note": ...}`; deciding twice changes nothing |
 
-Every error has the shape `{"error": {"code": "...", "message": "..."}}`. The codes are `scenario_not_found`, `conversation_not_found` and `approval_not_found` (404), `awaiting_approval` and `conversation_busy` (409), `invalid_request` (422), `service_unavailable` (503, the database did not answer) and `internal_error` (500, anything else; both carry the CORS headers). A wrong path answers `not_found` (404), a wrong method `method_not_allowed` (405), and any other HTTP error `http_error`.
+Every error has the shape `{"error": {"code": "...", "message": "..."}}`. The codes are `scenario_not_found`, `conversation_not_found` and `approval_not_found` (404), `awaiting_approval` and `conversation_busy` (409), `invalid_request` (422), `mode_unavailable` (503, the conversation was made in a mode this server does not run, such as a `live` one read by a `scripted` server), `service_unavailable` (503, the database did not answer) and `internal_error` (500, anything else; both carry the CORS headers). A wrong path answers `not_found` (404), a wrong method `method_not_allowed` (405), and any other HTTP error `http_error`.
 
 ## Try the agent in the terminal
 

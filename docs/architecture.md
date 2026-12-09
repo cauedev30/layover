@@ -28,7 +28,7 @@ Agent     ──► web /approvals ─┘        │                 │
 |---|---|---|
 | `domain` | Bookings, flights and the policy in code: who is entitled to what and how much | Data only |
 | `rag` | Ingest Resolution 400 by article and search excerpts with the article number | PostgreSQL, embeddings |
-| `agent` | The graph, the state, the tools and the prompts | `domain`, `rag`, model |
+| `agent` | The graph, the state, the tools, the prompts and the model factory | `domain`, `rag`, model |
 | `storage` | Everything that speaks SQL: refund requests, conversations, rule excerpts | PostgreSQL |
 | `service` | The single entry point to the graph: start a conversation, send a message, read, list approvals, decide | `agent`, `storage` |
 | `api` | HTTP: conversation, conversation state, approvals; no rules, only translation | `service` |
@@ -108,6 +108,49 @@ never says the request failed, because the tenth call may have been a refund tha
 The `get_booking` result also gives the model the current time (from `Deps.clock`, in Brasília time)
 and, for a delayed flight, both the scheduled and the expected departure, so it never has to guess
 what "now" is.
+
+### Broken tool calls
+
+A tool call whose JSON arguments do not parse arrives in the reply's `invalid_tool_calls`, not in
+`tool_calls`. Without care the turn would end there, with no answer. The `agent` node instead gives each call
+a `ToolMessage` with an error (and one to any valid call in the same reply, which is not run), and
+`route_after_agent` sends the graph back to `agent`. The error counts toward `MAX_MODEL_CALLS_PER_TURN`, so a
+model that never gets it right is still stopped. The model is bound with `parallel_tool_calls=False`: one tool
+call at a time.
+
+## Model
+
+The only chat model is `openai:gpt-6-luna` (`LAYOVER_CHAT_MODEL`, written `provider:model`; `openai` is the
+only provider `build_chat_model` knows). `build_service` builds it in `live` mode; the scripted model stays
+for tests and `scripted` mode.
+
+- **API path.** It is a reasoning model, and it calls tools only on OpenAI's Responses API (the installed
+  `langchain-openai` also routes `gpt-6*` there when tools are bound). `build_chat_model` sets
+  `use_responses_api=True` so the choice is visible. The reply's `content` is a list of blocks; the code
+  reads it through `message.text`.
+- **Reasoning effort: `none`** (`LAYOVER_CHAT_REASONING_EFFORT`, also `low` or `medium`). The business rules
+  live in code (`domain/policy.py`), so the model mostly reads, chooses a tool and writes a short answer.
+  Reasoning is billed as output and takes seconds, and the run has to fit a 2-minute lease. Prompt tuning
+  may raise it.
+- **Temperature 0, only with effort `none`.** The model refuses `temperature` with reasoning on (a 400,
+  "Unsupported parameter"; checked on 2026-12-08), so the code sends 0 only when the effort is `none`.
+- **Token cap: 4000 per answer** (`LAYOVER_CHAT_MAX_OUTPUT_TOKENS`). An answer is a few hundred tokens; the
+  rest is headroom for reasoning tokens, which count against the cap and would otherwise cut the answer.
+- **Time budget.** The conversation lease lasts 2 minutes (`RUN_LEASE`). The OpenAI client's own defaults
+  (about 10 minutes, 2 retries) would outlive it, so the chat model and the embedder (`OpenAIEmbedder`) both
+  get `LAYOVER_OPENAI_TIMEOUT_SECONDS` (15) and `LAYOVER_OPENAI_MAX_RETRIES` (1). A call that stalls fails
+  in about 31 seconds at most. A normal turn is two to four model calls of a few seconds each.
+- **Cost.** `cost_usd(input_tokens, output_tokens, settings)` multiplies the tokens by the prices in the
+  settings (US$ per million tokens, checked 2026-12-08: input 0.10, cached input 0.01, output 0.50). The
+  state keeps only tokens, since prices are configuration. LangChain's `output_tokens` already includes the
+  reasoning tokens (`output_token_details.reasoning` is a breakdown), so only `output_tokens` is summed. Cached
+  input tokens are not tracked yet and are priced as fresh ones, so the number is a slight over-estimate.
+  `UsageView.cost_usd` shows it for `live` conversations and `0.0` for `scripted` ones.
+- **Modes in one service.** In `live` mode the service has two graphs, `SCRIPTED` and `LIVE`, on one
+  retriever (the real embedder, so the database must be bootstrapped with it). New conversations are `LIVE`;
+  one made earlier in `scripted` mode keeps working. A conversation whose mode has no graph (a `LIVE` one
+  read by a server running `scripted`) raises `ModeUnavailable`, which the API answers with 503
+  `mode_unavailable`. `live` without `OPENAI_API_KEY` stops `build_service` (and so the API's startup).
 
 ## The scripted model and the terminal demo
 
@@ -214,7 +257,8 @@ polling while the status is `awaiting_approval` or `running`.
 holds no rule. The service's exceptions become answers in `api/app.py`, with one error shape,
 `{"error": {"code", "message"}}`: `scenario_not_found`, `conversation_not_found` and `approval_not_found`
 (404), `awaiting_approval` and `conversation_busy` (409), `invalid_request` (422; the message names the
-fields, never the values), `service_unavailable` (503: the database did not answer) and `internal_error`
+fields, never the values), `mode_unavailable` (503: the conversation's mode has no graph in this server) and
+`service_unavailable` (503: the database did not answer) and `internal_error`
 (500: anything else). The 503 and the 500 carry the CORS headers too: a small middleware inside
 `CORSMiddleware` catches what no handler took, because Starlette's own 500 handler sits outside it and the
 browser would report a "CORS failure" that hides the cause. The endpoints are plain `def`: the service and
