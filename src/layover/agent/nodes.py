@@ -38,6 +38,7 @@ from layover.domain.policy import Denial, apply_refund, assess_refund
 from layover.domain.refunds import RefundStatus
 
 REQUEST_REFUND = "request_refund"
+SEARCH_RULES = "search_rules"
 
 # A model that keeps calling tools would loop (and cost) forever: one passenger message gets
 # this many model calls.
@@ -48,6 +49,14 @@ TURN_LIMIT_TEXT = (
     "Peço desculpas, precisei interromper o atendimento antes de terminar a resposta. "
     "Pode me escrever de novo para eu conferir a situação da sua reserva?"
 )
+
+# The key of the run's deadline in `config["configurable"]`: a datetime on the `Deps.clock` scale. The
+# service sets it when it starts a run; a run without it (the demo, most tests) has no deadline. It
+# is not in the checkpointed state, so each run of a conversation gets its own.
+RUN_DEADLINE = "run_deadline"
+# What the model reads when `search_rules` is asked after the deadline (an unanswered tool call
+# breaks the next call).
+DEADLINE_TOOL_TEXT = "Rule search was skipped: the time for this answer ran out."
 
 _SCHEMAS: dict[str, type[BaseModel]] = {
     schema.model_config["title"]: schema for schema in TOOL_SCHEMAS
@@ -118,6 +127,11 @@ def _real_booking(deps: Deps, thread_id: str, booking: Booking) -> Booking:
     return booking
 
 
+def _past_deadline(deps: Deps, config: RunnableConfig) -> bool:
+    deadline = config["configurable"].get(RUN_DEADLINE)
+    return deadline is not None and deps.clock() >= deadline
+
+
 def _model_calls_this_turn(state: AgentState) -> int:
     """How many `AIMessage`s came after the passenger's last message."""
     count = 0
@@ -166,8 +180,11 @@ def make_nodes(deps: Deps) -> dict[str, Node]:
     """The graph's nodes, by name, closed over the dependencies."""
     model = deps.model.bind_tools(TOOL_SCHEMAS, parallel_tool_calls=False)
 
-    def agent(state: AgentState) -> dict[str, Any]:
-        if _model_calls_this_turn(state) >= MAX_MODEL_CALLS_PER_TURN:
+    def agent(state: AgentState, config: RunnableConfig) -> dict[str, Any]:
+        # Past the deadline the turn ends the way it ends at the call limit: with the apology.
+        if _model_calls_this_turn(state) >= MAX_MODEL_CALLS_PER_TURN or _past_deadline(
+            deps, config
+        ):
             return {"messages": [AIMessage(content=TURN_LIMIT_TEXT)]}
         system = SystemMessage(content=build_system_prompt(state["booking"]["code"]))
         started = time.perf_counter()
@@ -201,6 +218,10 @@ def make_nodes(deps: Deps) -> dict[str, Node]:
             args = _parse_args(call)
             if isinstance(args, str):
                 messages.append(_tool_message(args, call))
+                continue
+            if call["name"] == SEARCH_RULES and _past_deadline(deps, config):
+                # The only tool that calls OpenAI (to embed the query).
+                messages.append(_tool_message(DEADLINE_TOOL_TEXT, call))
                 continue
             # Each handler sees what the previous one changed.
             outcome = HANDLERS[call["name"]]({**state, **updates}, args, deps)
