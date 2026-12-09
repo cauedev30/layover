@@ -13,6 +13,7 @@ from typing import Any
 
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 from langchain_core.runnables import RunnableConfig
+from langchain_core.runnables.config import get_callback_manager_for_config
 from langgraph.graph import END
 from langgraph.types import interrupt
 from pydantic import BaseModel, ValidationError
@@ -223,8 +224,19 @@ def make_nodes(deps: Deps) -> dict[str, Node]:
                 # The only tool that calls OpenAI (to embed the query).
                 messages.append(_tool_message(DEADLINE_TOOL_TEXT, call))
                 continue
-            # Each handler sees what the previous one changed.
-            outcome = HANDLERS[call["name"]]({**state, **updates}, args, deps)
+            # Each handler sees what the previous one changed. The handlers are plain functions,
+            # not LangChain tools, so the call is announced to the callbacks by hand: a tracer
+            # (Langfuse) then shows each tool call as an observation of its own, with its input
+            # and its answer.
+            run = get_callback_manager_for_config(config).on_tool_start(
+                {"name": call["name"]}, str(call["args"]), name=call["name"], inputs=call["args"]
+            )
+            try:
+                outcome = HANDLERS[call["name"]]({**state, **updates}, args, deps)
+            except BaseException as error:
+                run.on_tool_error(error)
+                raise
+            run.on_tool_end(outcome.content)
             updates.update(outcome.update)
             messages.append(_tool_message(outcome.content, call))
         return {**updates, "messages": messages}

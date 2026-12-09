@@ -157,6 +157,14 @@ class Recorder(BaseCallbackHandler):
 
     def __init__(self) -> None:
         self.roots: list[dict[str, Any]] = []
+        self.tools: list[tuple[str, str]] = []  # (name, what it answered)
+
+    def on_tool_start(self, serialized: dict[str, Any] | None, input_str: str, **kwargs: Any):
+        self.tools.append((kwargs["name"], ""))
+
+    def on_tool_end(self, output: Any, **kwargs: Any) -> None:
+        name, _ = self.tools[-1]
+        self.tools[-1] = (name, str(output))
 
     def on_chain_start(
         self,
@@ -309,3 +317,17 @@ def test_approval_wait_is_the_time_from_the_request_to_the_decision() -> None:
     decided = ledger.decide(pending.id, True, "", clock())
 
     assert approval_wait_seconds(decided) == 180.0
+
+
+def test_each_tool_call_is_its_own_observation_with_what_it_answered() -> None:
+    search = AIMessage(
+        content="",
+        tool_calls=[{"name": "search_rules", "args": {"query": "atraso"}, "id": "s1"}],
+    )
+    service, recorder, _, _ = _service([search, AIMessage(content="Conforme o Art. 21.")])
+    conversation_id = service.start("delay-5h", None).id
+
+    service.send(conversation_id, "Meu voo atrasou")
+
+    assert [name for name, _ in recorder.tools] == ["search_rules"]
+    assert recorder.tools[0][1]  # the excerpts the model was given
