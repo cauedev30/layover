@@ -281,6 +281,41 @@ def test_broken_json_records_the_model_step_and_a_tool_step_of_the_agent_node():
     assert "not valid JSON" in broken_step.result
 
 
+def test_a_valid_call_skipped_next_to_a_broken_one_gets_a_refused_tool_step_of_the_agent_node():
+    mixed = AIMessage(
+        content="",
+        tool_calls=[{"name": "get_booking", "args": {"booking_code": "LAY001"}, "id": "ok1"}],
+        invalid_tool_calls=[
+            {
+                "name": "search_rules",
+                "args": '{"query": "atra',
+                "id": "bad1",
+                "error": "bad json",
+                "type": "invalid_tool_call",
+            }
+        ],
+    )
+    model = ScriptedChatModel(scripts={"LAY001": [mixed, say("Desculpe.")]})
+    graph = build_graph(_deps(model), InMemorySaver())
+
+    steps = _steps_of(run_graph(graph, _start(), _config()))
+
+    assert [step.kind for step in steps] == ["model", "tool", "tool", "model"]
+    assert steps[0].tool_calls == ["get_booking", "search_rules"]
+    broken, skipped = steps[1], steps[2]
+    assert isinstance(broken, ToolStep) and isinstance(skipped, ToolStep)
+    assert (broken.tool, broken.node, broken.ok, broken.args) == (
+        "search_rules",
+        "agent",
+        False,
+        {},
+    )
+    assert "not valid JSON" in broken.result
+    assert (skipped.tool, skipped.node, skipped.ok) == ("get_booking", "agent", False)
+    assert skipped.args == {"booking_code": "LAY001"}
+    assert skipped.result.startswith("Not run")
+
+
 def test_the_model_step_carries_the_tokens_the_model_reported():
     reply = AIMessage(content="Oi.")
     reply.usage_metadata = {"input_tokens": 812, "output_tokens": 64, "total_tokens": 876}

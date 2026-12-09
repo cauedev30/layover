@@ -122,3 +122,16 @@ def test_a_deadline_that_passes_during_the_model_call_stops_the_search_and_the_n
     assert [m.content for m in tool_messages] == [DEADLINE_TOOL_TEXT]
     assert tool_messages[0].tool_call_id == "s1"
     assert result["messages"][-1].content == TURN_LIMIT_TEXT
+
+
+def test_a_search_past_the_deadline_is_recorded_as_a_refused_tool_step():
+    harness = Harness([_search_call(), AIMessage(content="never said")], model_takes=60)
+
+    result = harness.run(deadline=NOW + timedelta(seconds=50))
+
+    tool_steps = [step for step in result["steps"] if step["kind"] == "tool"]
+    assert len(tool_steps) == 1
+    assert (tool_steps[0]["tool"], tool_steps[0]["ok"]) == ("search_rules", False)
+    assert tool_steps[0]["result"] == DEADLINE_TOOL_TEXT
+    assert tool_steps[0]["passages"] is None
+    assert tool_steps[0]["args"] == {"query": "atraso"}

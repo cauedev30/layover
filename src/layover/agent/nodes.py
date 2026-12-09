@@ -264,16 +264,23 @@ def make_nodes(deps: Deps) -> dict[str, Node]:
         ]
         if reply.invalid_tool_calls:
             answers = _broken_call_answers(reply)
-            # The node answered the broken calls itself, so it is the node of their steps: the
-            # panel lights the path from `node`, and `tools` did not run.
-            for broken, answer in zip(reply.invalid_tool_calls, answers, strict=False):
+            # The node answered every call of the reply itself, so it is the node of their steps:
+            # the panel lights the path from `node`, and `tools` did not run. The answers come
+            # broken calls first, then the valid ones it skipped.
+            broken_count = len(reply.invalid_tool_calls)
+            broken = zip(reply.invalid_tool_calls, answers[:broken_count], strict=True)
+            skipped = zip(reply.tool_calls, answers[broken_count:], strict=True)
+            for name, args, answer in [
+                *((call["name"] or "", {}, answer) for call, answer in broken),
+                *((call["name"], call["args"], answer) for call, answer in skipped),
+            ]:
                 steps.append(
                     ToolStep(
                         turn=turn,
                         node="agent",
                         duration_ms=0,
-                        tool=broken["name"] or "",
-                        args={},
+                        tool=name,
+                        args=args,
                         ok=False,
                         result=answer.text,
                     )
