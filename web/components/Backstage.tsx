@@ -109,37 +109,49 @@ const FOCUSABLE = "a[href], button:not([disabled]), [tabindex]:not([tabindex='-1
 function FullScreen({ onClose, children }: { onClose: () => void; children: React.ReactNode }) {
   const root = useRef<HTMLDivElement>(null);
   const back = useRef<HTMLButtonElement>(null);
+  // The listener below is added once; it must always call the latest `onClose`.
+  const close = useRef(onClose);
+  useEffect(() => {
+    close.current = onClose;
+  });
 
   useEffect(() => {
     back.current?.focus();
     // The page behind must not scroll while the panel covers it.
     const previous = document.body.style.overflow;
     document.body.style.overflow = "hidden";
+
+    // On `document`, not on the dialog: a tap on plain text moves focus to `body`, outside the dialog, and
+    // Escape and Tab must still work from there.
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        close.current();
+        return;
+      }
+      if (event.key !== "Tab" || !root.current) return;
+      // Keep Tab inside the panel: the page it covers is not reachable.
+      // Skip what sits inside a `hidden` block (a closed turn, a closed "Ver resultado").
+      const items = [...root.current.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(
+        (item) => item.closest("[hidden]") === null,
+      );
+      const first = items[0];
+      const last = items[items.length - 1];
+      const inside = root.current.contains(document.activeElement);
+      if (event.shiftKey && (document.activeElement === first || !inside)) {
+        event.preventDefault();
+        last?.focus();
+      } else if (!event.shiftKey && (document.activeElement === last || !inside)) {
+        event.preventDefault();
+        first?.focus();
+      }
+    }
+    document.addEventListener("keydown", onKeyDown);
+
     return () => {
+      document.removeEventListener("keydown", onKeyDown);
       document.body.style.overflow = previous;
     };
   }, []);
-
-  function onKeyDown(event: React.KeyboardEvent) {
-    if (event.key === "Escape") {
-      onClose();
-      return;
-    }
-    if (event.key !== "Tab" || !root.current) return;
-    // Keep Tab inside the panel: the page it covers is not reachable.
-    const items = [...root.current.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(
-      (item) => item.offsetParent !== null || item === document.activeElement,
-    );
-    const first = items[0];
-    const last = items[items.length - 1];
-    if (event.shiftKey && document.activeElement === first) {
-      event.preventDefault();
-      last?.focus();
-    } else if (!event.shiftKey && document.activeElement === last) {
-      event.preventDefault();
-      first?.focus();
-    }
-  }
 
   return (
     <div
@@ -147,8 +159,7 @@ function FullScreen({ onClose, children }: { onClose: () => void; children: Reac
       role="dialog"
       aria-modal="true"
       aria-label="Bastidores"
-      onKeyDown={onKeyDown}
-      className="fixed inset-0 z-50 overflow-y-auto bg-fundo"
+      className="fixed inset-0 z-50 overflow-y-auto overscroll-contain bg-fundo"
     >
       <button
         ref={back}

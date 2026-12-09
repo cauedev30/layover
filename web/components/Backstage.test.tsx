@@ -220,6 +220,33 @@ describe("Backstage on a phone", () => {
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "Ver bastidores" }));
   });
 
+  it("still closes on Escape after focus fell back to the page (a click on plain text)", () => {
+    phone();
+    show(paused());
+    fireEvent.click(screen.getByRole("button", { name: "Ver bastidores" }));
+    const dialog = screen.getByRole("dialog", { name: "Bastidores" });
+
+    // What a browser does when the visitor taps text: the focused button blurs and focus goes to `body`.
+    fireEvent.click(within(dialog).getByText("O que o agente fez em cada turno, passo a passo"));
+    (document.activeElement as HTMLElement).blur();
+    expect(document.activeElement).toBe(document.body);
+
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Ver bastidores" }));
+  });
+
+  it("keeps Tab inside the panel after focus fell back to the page", () => {
+    phone();
+    show(paused());
+    fireEvent.click(screen.getByRole("button", { name: "Ver bastidores" }));
+    const dialog = screen.getByRole("dialog", { name: "Bastidores" });
+    (document.activeElement as HTMLElement).blur();
+
+    fireEvent.keyDown(document.body, { key: "Tab" });
+    expect(dialog.contains(document.activeElement)).toBe(true);
+  });
+
   it("closes from the way-back button", () => {
     phone();
     show(paused());
