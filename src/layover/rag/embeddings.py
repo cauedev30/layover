@@ -12,7 +12,7 @@ import unicodedata
 from collections import Counter
 from typing import Any, Protocol
 
-from layover.config import Mode, Settings
+from layover.config import OPENAI_MAX_RETRIES, OPENAI_TIMEOUT_SECONDS, Mode, Settings
 
 EMBEDDING_DIMENSIONS = 1536
 
@@ -67,13 +67,21 @@ class OpenAIEmbedder:
 
     dimensions = EMBEDDING_DIMENSIONS
 
-    def __init__(self, model: str, api_key: str, client: Any = None) -> None:
+    def __init__(
+        self,
+        model: str,
+        api_key: str,
+        client: Any = None,
+        timeout: float = OPENAI_TIMEOUT_SECONDS,
+        max_retries: int = OPENAI_MAX_RETRIES,
+    ) -> None:
         self.name = f"openai:{model}"
         self._model = model
         if client is None:
             from openai import OpenAI
 
-            client = OpenAI(api_key=api_key)
+            # The client's own defaults (about 10 minutes, 2 retries) would outlast a run's lease.
+            client = OpenAI(api_key=api_key, timeout=timeout, max_retries=max_retries)
         self._client = client
 
     def __repr__(self) -> str:
@@ -95,4 +103,9 @@ def build_embedder(settings: Settings) -> Embedder:
     key = settings.openai_api_key.get_secret_value().strip() if settings.openai_api_key else ""
     if not key:
         raise ValueError("live mode needs the OPENAI_API_KEY environment variable")
-    return OpenAIEmbedder(settings.embedding_model, key)
+    return OpenAIEmbedder(
+        settings.embedding_model,
+        key,
+        timeout=settings.openai_timeout_seconds,
+        max_retries=settings.openai_max_retries,
+    )

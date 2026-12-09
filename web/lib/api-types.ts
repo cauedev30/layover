@@ -237,7 +237,7 @@ export interface components {
              * Code
              * @enum {string}
              */
-            code: "scenario_not_found" | "conversation_not_found" | "approval_not_found" | "awaiting_approval" | "conversation_busy" | "invalid_request" | "not_found" | "method_not_allowed" | "http_error" | "service_unavailable" | "internal_error";
+            code: "scenario_not_found" | "conversation_not_found" | "approval_not_found" | "awaiting_approval" | "conversation_busy" | "mode_unavailable" | "invalid_request" | "not_found" | "method_not_allowed" | "http_error" | "service_unavailable" | "internal_error";
             /** Message */
             message: string;
         };
@@ -425,6 +425,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
         };
     };
     create_conversation_api_conversations_post: {
@@ -507,6 +516,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
         };
     };
     send_message_api_conversations__conversation_id__messages_post: {
@@ -553,6 +571,15 @@ export interface operations {
             };
             /** @description Unprocessable Entity */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

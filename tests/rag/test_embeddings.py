@@ -180,6 +180,18 @@ def test_live_mode_builds_the_openai_embedder_with_the_configured_model() -> Non
     assert embedder.name == "openai:m-1"
 
 
+def test_the_openai_client_has_a_short_timeout_and_few_retries() -> None:
+    settings = Settings(
+        mode=Mode.LIVE, openai_api_key="sk-test", openai_timeout_seconds=7, openai_max_retries=1
+    )
+
+    embedder = build_embedder(settings)
+
+    assert isinstance(embedder, OpenAIEmbedder)
+    assert embedder._client.timeout == 7
+    assert embedder._client.max_retries == 1
+
+
 @pytest.mark.parametrize("key", [None, "", "   "])
 def test_live_mode_without_a_key_names_the_variable(key: str | None) -> None:
     settings = Settings(mode=Mode.LIVE, openai_api_key=key)

@@ -21,6 +21,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 from uuid import uuid4
 
+from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, HumanMessage
 from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.postgres import PostgresSaver
@@ -30,6 +31,7 @@ from pydantic import AwareDatetime, BaseModel
 
 from layover.agent.deps import Clock, Deps
 from layover.agent.graph import build_graph, run_graph
+from layover.agent.models import build_chat_model, cost_usd
 from layover.agent.scripted import ScriptedChatModel
 from layover.agent.scripts import SCENARIO_SCRIPTS
 from layover.citations import extract_articles
@@ -64,6 +66,10 @@ class ConversationBusy(Exception):
 
 class ScenarioNotFound(Exception):
     """No demo scenario has this id."""
+
+
+class ModeUnavailable(Exception):
+    """The conversation was made in a mode this service has no graph for (`live` without a key)."""
 
 
 # How long a request may hold a conversation's graph. A run takes seconds; the lease only has to
@@ -179,7 +185,7 @@ class ConversationService:
         Raises `ConversationBusy` when another request is running this conversation.
         """
         conversation = self._load(conversation_id)
-        graph = self._graphs[conversation.mode]
+        graph = self._graph_for(conversation)
         config = _config(conversation.id)
         with self._run_lease(conversation.id) as held:
             if not held:
@@ -208,11 +214,12 @@ class ConversationService:
         pause. The web app polls this call.
         """
         conversation = self._load(conversation_id)
+        graph = self._graph_for(conversation)
         with self._run_lease(conversation.id) as held:
             if held:
                 snapshot = self._settle(conversation)
             else:
-                snapshot = self._graphs[conversation.mode].get_state(_config(conversation.id))
+                snapshot = graph.get_state(_config(conversation.id))
         return self._view_of(conversation, snapshot)
 
     def list_approvals(self, status: RefundStatus | None) -> list[ApprovalView]:
@@ -226,6 +233,13 @@ class ConversationService:
         the conversation's lease, the decision is only recorded: the next `get`, or a repeated
         `decide`, carries it on from the ledger.
         """
+        request = self._ledger.get(request_id)
+        if request is not None:
+            owner = self._conversations.get(request.thread_id)
+            if owner is not None:
+                # Before the ledger records anything: a decision this service cannot carry on
+                # would be recorded and then stuck.
+                self._graph_for(owner)
         try:
             decided = self._ledger.decide(request_id, approved, note or "", self._clock())
         except KeyError:
@@ -246,7 +260,7 @@ class ConversationService:
             on_close()
 
     def _continue(self, conversation: Conversation, decided: RefundRequest) -> None:
-        graph = self._graphs[conversation.mode]
+        graph = self._graph_for(conversation)
         config = _config(conversation.id)
         snapshot = graph.get_state(config)
         waiting_for_this = (
@@ -266,6 +280,12 @@ class ConversationService:
         """A run with steps left that is not waiting for a human: the process died in it."""
         return bool(snapshot.next) and not snapshot.interrupts
 
+    def _graph_for(self, conversation: Conversation) -> CompiledStateGraph:
+        graph = self._graphs.get(conversation.mode)
+        if graph is None:
+            raise ModeUnavailable(conversation.mode.value)
+        return graph
+
     def _load(self, conversation_id: str) -> Conversation:
         conversation = self._conversations.get(conversation_id)
         if conversation is None:
@@ -277,7 +297,7 @@ class ConversationService:
 
         Safe to repeat: the resume answer comes from the ledger and its `execute` is idempotent.
         """
-        graph = self._graphs[conversation.mode]
+        graph = self._graph_for(conversation)
         snapshot = graph.get_state(_config(conversation.id))
         if snapshot.interrupts:
             request = self._ledger.get(snapshot.interrupts[0].value["request_id"])
@@ -307,7 +327,7 @@ class ConversationService:
         if self._was_cut(snapshot):
             # The process died during the last run. Finish it, or its half-done step (a refund
             # about to be paid, say) would be skipped by whatever comes next.
-            graph = self._graphs[conversation.mode]
+            graph = self._graph_for(conversation)
             config = _config(conversation.id)
             run_graph(graph, None, config)
             snapshot = graph.get_state(config)
@@ -336,6 +356,8 @@ class ConversationService:
         said = sum(message.role == "passenger" for message in messages)
         pending = state.get("pending_refund")
         usage = state.get("usage", {})
+        input_tokens = usage.get("input_tokens", 0)
+        output_tokens = usage.get("output_tokens", 0)
         booking = state.get("booking")
         return ConversationView(
             id=conversation.id,
@@ -359,20 +381,34 @@ class ConversationService:
                 said:
             ],
             usage=UsageView(
-                input_tokens=usage.get("input_tokens", 0),
-                output_tokens=usage.get("output_tokens", 0),
-                cost_usd=0.0,  # prices come with the real model
+                input_tokens=input_tokens,
+                output_tokens=output_tokens,
+                # The scripted model's tokens are made up, so they cost nothing.
+                cost_usd=(
+                    cost_usd(input_tokens, output_tokens, self._settings)
+                    if conversation.mode is Mode.LIVE
+                    else 0.0
+                ),
                 model_ms=usage.get("model_ms", 0),
             ),
         )
 
 
 def build_service(settings: Settings) -> ConversationService:
-    """The service on the PostgreSQL in `settings`. It makes no tables: run the bootstrap first."""
+    """The service on the PostgreSQL in `settings`. It makes no tables: run the bootstrap first.
+
+    In `scripted` mode it has one graph, with the scripted model. In `live` mode it has two: the
+    real model for new conversations, and the scripted one, so conversations made earlier in
+    `scripted` mode keep working. Both share one retriever, and so need a database bootstrapped
+    with the embedder of `settings`.
+    """
     if settings.database_url is None:
         raise ValueError("DATABASE_URL is not set; the service keeps everything in PostgreSQL")
-    if settings.mode is not Mode.SCRIPTED:
-        raise ValueError("live mode is not available yet")
+    live = settings.mode is Mode.LIVE
+    if live and not (
+        settings.openai_api_key and settings.openai_api_key.get_secret_value().strip()
+    ):
+        raise ValueError("LAYOVER_MODE=live needs the OPENAI_API_KEY environment variable")
     pool = create_pool(settings.database_url.get_secret_value())
     try:
         ledger = PostgresRefundLedger(pool)
@@ -380,17 +416,25 @@ def build_service(settings: Settings) -> ConversationService:
         def clock() -> datetime:
             return datetime.now(UTC)  # the one place that reads the real time
 
-        deps = Deps(
-            model=ScriptedChatModel(scripts=SCENARIO_SCRIPTS),
-            retriever=VectorRetriever(RuleStore(pool), build_embedder(settings)),
-            ledger=ledger,
-            clock=clock,
-            approval_limit_cents=settings.refund_approval_limit_cents,
-            flights=alternative_flights,
-        )
-        graph = build_graph(deps, PostgresSaver(pool))
+        retriever = VectorRetriever(RuleStore(pool), build_embedder(settings))
+        checkpointer = PostgresSaver(pool)
+
+        def graph_with(model: BaseChatModel) -> CompiledStateGraph:
+            deps = Deps(
+                model=model,
+                retriever=retriever,
+                ledger=ledger,
+                clock=clock,
+                approval_limit_cents=settings.refund_approval_limit_cents,
+                flights=alternative_flights,
+            )
+            return build_graph(deps, checkpointer)
+
+        graphs = {Mode.SCRIPTED: graph_with(ScriptedChatModel(scripts=SCENARIO_SCRIPTS))}
+        if live:
+            graphs[Mode.LIVE] = graph_with(build_chat_model(settings))
         return ConversationService(
-            graphs={settings.mode: graph},
+            graphs=graphs,
             conversations=ConversationStore(pool),
             ledger=ledger,
             clock=clock,

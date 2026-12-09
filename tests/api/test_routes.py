@@ -29,6 +29,7 @@ from layover.service import (
     ConversationNotFound,
     ConversationService,
     ConversationView,
+    ModeUnavailable,
     ScenarioNotFound,
     UsageView,
 )
@@ -255,6 +256,29 @@ def test_send_message_while_another_request_runs_the_conversation_is_409_busy(
     )
 
 
+@pytest.mark.parametrize(
+    ("method", "path", "body", "stub_call"),
+    [
+        ("get", "/api/conversations/abc", None, "get"),
+        ("post", "/api/conversations/abc/messages", {"text": "oi"}, "send"),
+        ("post", "/api/approvals/r1/decision", {"decision": "approve"}, "decide"),
+    ],
+)
+def test_a_conversation_of_a_mode_the_server_does_not_run_is_503_mode_unavailable(
+    client: TestClient,
+    stub: ConversationService,
+    method: str,
+    path: str,
+    body: dict | None,
+    stub_call: str,
+) -> None:
+    getattr(stub, stub_call).side_effect = ModeUnavailable("live")
+
+    response = client.request(method, path, json=body)
+
+    _error(response, 503, "mode_unavailable")
+
+
 # --- approvals --------------------------------------------------------------------------------
 
 
@@ -392,10 +416,10 @@ def test_openapi_describes_the_views_and_the_error_body(client: TestClient) -> N
 ERROR_REF = "#/components/schemas/ErrorBody"
 DOCUMENTED_ERRORS = {
     ("post", "/api/conversations"): {"404", "422"},
-    ("get", "/api/conversations/{conversation_id}"): {"404"},
-    ("post", "/api/conversations/{conversation_id}/messages"): {"404", "409", "422"},
+    ("get", "/api/conversations/{conversation_id}"): {"404", "503"},
+    ("post", "/api/conversations/{conversation_id}/messages"): {"404", "409", "422", "503"},
     ("get", "/api/approvals"): {"422"},
-    ("post", "/api/approvals/{request_id}/decision"): {"404", "422"},
+    ("post", "/api/approvals/{request_id}/decision"): {"404", "422", "503"},
 }
 
 

@@ -7,6 +7,8 @@ ENV_VARS = (
     "LAYOVER_MODE",
     "LAYOVER_REFUND_APPROVAL_LIMIT_CENTS",
     "LAYOVER_EMBEDDING_MODEL",
+    "LAYOVER_CHAT_MODEL",
+    "LAYOVER_CHAT_REASONING_EFFORT",
     "OPENAI_API_KEY",
     "DATABASE_URL",
     "LAYOVER_CORS_ORIGINS",
@@ -28,6 +30,18 @@ def test_defaults_load_without_any_environment_variable() -> None:
     assert settings.refund_approval_limit_cents == 50_000
     assert settings.openai_api_key is None
     assert settings.embedding_model == "text-embedding-3-small"
+
+
+def test_the_chat_model_defaults_to_the_one_model_of_the_project() -> None:
+    settings = Settings()
+
+    assert settings.chat_model == "openai:gpt-6-luna"
+    assert settings.chat_reasoning_effort == "none"
+    assert settings.openai_timeout_seconds == 15
+    assert settings.openai_max_retries == 1
+    assert settings.price_input_usd_per_mtok == 0.10
+    assert settings.price_cached_input_usd_per_mtok == 0.01
+    assert settings.price_output_usd_per_mtok == 0.50
 
 
 def test_environment_variables_override_defaults(monkeypatch: pytest.MonkeyPatch) -> None:

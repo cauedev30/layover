@@ -76,12 +76,15 @@ def test_the_command_without_a_database_url_exits_naming_the_variable(no_databas
     assert "DATABASE_URL" in str(exit_info.value)
 
 
-def test_build_service_refuses_live_mode(no_database_url: None):
+def test_build_service_refuses_live_mode_without_a_key(
+    no_database_url: None, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     settings = Settings(
         _env_file=None, database_url="postgresql://u:p@localhost/db", mode=Mode.LIVE
     )
 
-    with pytest.raises(ValueError, match="live mode is not available yet"):
+    with pytest.raises(ValueError, match="OPENAI_API_KEY"):
         build_service(settings)
 
 

@@ -63,7 +63,7 @@ def create_conversation(
 @router.get(
     "/api/conversations/{conversation_id}",
     response_model=ConversationView,
-    responses=_errors(404, 422),
+    responses=_errors(404, 422, 503),
 )
 def get_conversation(conversation_id: str, service: Service) -> ConversationView:
     return service.get(conversation_id)
@@ -72,7 +72,7 @@ def get_conversation(conversation_id: str, service: Service) -> ConversationView
 @router.post(
     "/api/conversations/{conversation_id}/messages",
     response_model=ConversationView,
-    responses=_errors(404, 409, 422),
+    responses=_errors(404, 409, 422, 503),
 )
 def send_message(
     conversation_id: str, body: SendMessageRequest, service: Service
@@ -92,7 +92,7 @@ def list_approvals(service: Service, status: StatusName | None = None) -> list[A
 @router.post(
     "/api/approvals/{request_id}/decision",
     response_model=ApprovalView,
-    responses=_errors(404, 422),
+    responses=_errors(404, 422, 503),
 )
 def decide(request_id: str, body: DecisionRequest, service: Service) -> ApprovalView:
     return service.decide(request_id, body.decision == "approve", body.note)
