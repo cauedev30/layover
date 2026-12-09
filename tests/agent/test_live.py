@@ -4,6 +4,7 @@ import pytest
 from psycopg_pool import ConnectionPool
 
 from layover.bootstrap import bootstrap
+from layover.citations import extract_articles
 from layover.config import Mode, Settings
 from layover.domain.refunds import RefundStatus
 from layover.domain.scenarios import list_scenarios
@@ -51,8 +52,9 @@ def test_the_real_model_takes_a_five_hour_delay_to_a_pending_refund(
         assert view.pending_refund is not None
         assert view.pending_refund.amount_cents == 124_000
         pending = PostgresRefundLedger(pool).list(RefundStatus.PENDING)
-        assert [request.id for request in pending] == [view.pending_refund.request_id]
-        # The model may ask for the refund without a word before the pause (an explicit request
+        request_id = view.pending_refund.request_id
+        assert [request.id for request in pending] == [request_id]
+        # Before the pause the model may ask for the refund without a word (an explicit request
         # already counts as confirmation), so the text so far need not cite an article. What it
         # must have done is look the rule up: that is where the article comes from.
         messages = _messages(service, conversation_id)
@@ -62,9 +64,25 @@ def test_the_real_model_takes_a_five_hour_delay_to_a_pending_refund(
         assert searched, (
             f"the model never searched the rules; the run was:\n{_transcript(messages)}"
         )
+
+        # A human approves, the graph pays, and the agent tells the passenger. What the visitor
+        # reads is that last answer, and the product promises it names the article.
+        service.decide(view.pending_refund.request_id, True, "Atraso comprovado.")
+        view = service.get(conversation_id)
+        assert view.status == "active", _transcript(_messages(service, conversation_id))
+        assert view.pending_refund is None
+        executed = PostgresRefundLedger(pool).list(RefundStatus.EXECUTED)
+        assert [request.id for request in executed] == [request_id]
+        answer = view.messages[-1]
+        assert answer.role == "agent"
         usage = view.usage
         print(
             f"live usage: {usage.input_tokens} in, {usage.output_tokens} out, US$ {usage.cost_usd}"
+        )
+        print(f"live final answer: {answer.text!r}")
+        assert extract_articles(answer.text), (
+            f"the final answer cites no article; the run was:\n"
+            f"{_transcript(_messages(service, conversation_id))}"
         )
         assert usage.input_tokens > 0
         assert usage.output_tokens > 0
