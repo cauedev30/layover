@@ -115,7 +115,9 @@ uv run uvicorn --factory layover.api.app:app_from_env
 
 To run it with the real model, set `LAYOVER_MODE=live` and `OPENAI_API_KEY` before `bootstrap` (which then
 embeds the rules with OpenAI) and before the API. The chat model is `openai:gpt-6-luna`; the settings below
-are optional (`.env.example` lists them). `live` without the key stops the start with a clear message.
+are optional (`.env.example` lists them). `live` without the key stops the start with a clear message, and so does a database whose rules were
+embedded by another embedder (or not loaded): run `bootstrap` with `LAYOVER_MODE=live` first. The API never
+re-indexes on its own, because that calls the embedding API and costs money.
 
 | Variable | Default | What it does |
 |---|---|---|

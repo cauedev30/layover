@@ -488,13 +488,32 @@ class ConversationService:
         return ModelStepView(**step.model_dump(), cost_usd=cost)
 
 
+def _require_rules_of(store: RuleStore, embedder_name: str) -> None:
+    """Refuse to start on rules the live embedder did not make.
+
+    Every rule search would fail, and the agent would answer that it cannot look the rule up: the
+    headline feature, silently gone. Re-indexing here would spend money and hide the cause, so the
+    refusal only names the command that fixes it.
+    """
+    stored = store.embedder_name()
+    if stored == embedder_name:
+        return
+    found = f"were embedded with {stored!r}" if stored is not None else "are not stored at all"
+    raise ValueError(
+        f"LAYOVER_MODE=live needs the rules embedded with {embedder_name!r}, but they {found}. "
+        "Run `python -m layover.bootstrap` with LAYOVER_MODE=live (it re-indexes them, which "
+        "calls the embedding API) and start the service again."
+    )
+
+
 def build_service(settings: Settings) -> ConversationService:
     """The service on the PostgreSQL in `settings`. It makes no tables: run the bootstrap first.
 
     In `scripted` mode it has one graph, with the scripted model. In `live` mode it has two: the
     real model for new conversations, and the scripted one, so conversations made earlier in
     `scripted` mode keep working. Both share one retriever, and so need a database bootstrapped
-    with the embedder of `settings`.
+    with the embedder of `settings`: in `live` mode the service refuses to start otherwise (in
+    `scripted` mode the rule search reports it on the first question, as before).
     """
     if settings.database_url is None:
         raise ValueError("DATABASE_URL is not set; the service keeps everything in PostgreSQL")
@@ -512,7 +531,11 @@ def build_service(settings: Settings) -> ConversationService:
         def clock() -> datetime:
             return datetime.now(UTC)  # the one place that reads the real time
 
-        retriever = VectorRetriever(RuleStore(pool), build_embedder(settings))
+        store = RuleStore(pool)
+        embedder = build_embedder(settings)
+        if live:
+            _require_rules_of(store, embedder.name)
+        retriever = VectorRetriever(store, embedder)
         checkpointer = PostgresSaver(pool)
 
         def graph_with(model: BaseChatModel) -> CompiledStateGraph:

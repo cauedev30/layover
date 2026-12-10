@@ -205,6 +205,10 @@ def test_in_live_mode_the_service_has_both_graphs_and_starts_live_conversations(
         database_url=settings.database_url,
         openai_api_key="sk-test-not-a-real-key",
     )
+    # The service refuses to start on rules the live embedder did not make. No search runs here,
+    # so relabelling the scripted rules stands in for a live bootstrap (which would call OpenAI).
+    with pool.connection() as conn:
+        conn.execute("UPDATE rule_chunks SET embedder_name = 'openai:text-embedding-3-small'")
     service = build_service(live)
     try:
         assert set(service._graphs) == {Mode.SCRIPTED, Mode.LIVE}

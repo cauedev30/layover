@@ -172,7 +172,14 @@ for tests and `scripted` mode.
   retriever (the real embedder, so the database must be bootstrapped with it). New conversations are `LIVE`;
   one made earlier in `scripted` mode keeps working. A conversation whose mode has no graph (a `LIVE` one
   read by a server running `scripted`) raises `ModeUnavailable`, which the API answers with 503
-  `mode_unavailable`. `live` without `OPENAI_API_KEY` stops `build_service` (and so the API's startup).
+  `mode_unavailable`. `live` without `OPENAI_API_KEY` stops `build_service` (and so the API's startup). So does a database whose
+  rules were not embedded by the live embedder (or are missing): without this check every search would fail
+  with `EmbedderMismatchError`, the agent would answer that it cannot look the rule up, and the cited answer
+  would be gone with only a log line to say why. The message names `python -m layover.bootstrap`; the service
+  never re-indexes, because that calls the embedding API (the container runs bootstrap before the API).
+  One database still has one embedder at a time: running the scripted demo or `demo --live` on it re-indexes it
+  for that mode, and the other mode's API then refuses to start until bootstrap runs again (task 9.2 decides
+  how production avoids that).
 
 ## Tracing
 
