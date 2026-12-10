@@ -134,7 +134,7 @@ function FullScreen({ onClose, children }: { onClose: () => void; children: Reac
       }
       if (event.key !== "Tab" || !root.current) return;
       // Keep Tab inside the panel: the page it covers is not reachable.
-      // Skip what sits inside a `hidden` block (a closed turn, a closed "Ver resultado").
+      // Skip what sits inside a `hidden` block (a closed turn, a closed "Ver o texto que o modelo recebeu").
       const items = [...root.current.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(
         (item) => item.closest("[hidden]") === null,
       );
@@ -325,6 +325,7 @@ function TurnCard({
             step={step}
             mode={mode}
             cited={turn.cited}
+            afterPause={turn.steps.slice(0, index).some((earlier) => earlier.kind === "approval")}
             onPoint={onPoint}
           />
         ))}

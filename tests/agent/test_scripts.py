@@ -66,6 +66,15 @@ def test_delay_5h_rejected_refund_is_repeated_to_the_passenger_with_the_note():
     assert request.decision_note in _agent_texts(outcome)[-1]
 
 
+def test_delay_5h_rejection_does_not_offer_what_the_script_cannot_do():
+    # The scripted agent has no line for "yes, rebook me", so it informs and asks nothing.
+    text = _agent_texts(_play("delay-5h", "reject"))[-1]
+
+    assert "Art. 21" in text
+    assert "?" not in text
+    assert "Se preferir" not in text
+
+
 def test_cancelled_ends_rebooked_on_the_first_alternative_without_a_refund():
     outcome = _play("cancelled")
 

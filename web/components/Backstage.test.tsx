@@ -209,6 +209,62 @@ describe("Backstage", () => {
   });
 });
 
+describe("Backstage step copy", () => {
+  const approval = (turn: number, note: string | null = null): Step => ({
+    kind: "approval",
+    node: "human_approval",
+    turn,
+    duration_ms: 4,
+    approved: true,
+    note,
+    waited_seconds: 12,
+  });
+  const refund = (turn: number): Step => ({
+    kind: "refund",
+    node: "execute_refund",
+    turn,
+    duration_ms: 20,
+    amount_cents: 124_000,
+    outcome: "executed",
+  });
+  const booking: Step = {
+    kind: "tool",
+    node: "tools",
+    turn: 1,
+    duration_ms: 12,
+    tool: "get_booking",
+    args: { booking_code: "LAY001" },
+    ok: true,
+    result: "Booking LAY001, passenger Ana, status CONFIRMED",
+    passages: [],
+  };
+
+  it("calls the attendant's text a reason, as the field is named", () => {
+    show(conversation({ messages, steps: [model(2), policy, approval(2, "Dados não conferem.")] }));
+    expect(screen.getByText(/Motivo:/)).toBeTruthy();
+    expect(screen.queryByText(/Nota:/)).toBeNull();
+  });
+
+  it("says the tool's text is in English because that is what the model reads", () => {
+    show(conversation({ messages, steps: [model(1, ["get_booking"]), booking] }));
+    expect(screen.getByRole("button", { name: /Ver o texto que o modelo recebeu/ })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Ver resultado/ })).toBeNull();
+    expect(screen.getByText(/em inglês, como o modelo lê/)).toBeTruthy();
+  });
+
+  it("promises a single payment on both paths, and the replay only where there was a pause", () => {
+    show(conversation({ messages, steps: [model(2), policy, approval(2), refund(2)] }));
+    expect(
+      screen.getByText("Registrado uma vez só no livro de reembolsos, mesmo se a retomada se repetir"),
+    ).toBeTruthy();
+    cleanup();
+
+    show(conversation({ messages, steps: [model(2), refund(2)] }));
+    expect(screen.getByText("Registrado uma vez só no livro de reembolsos")).toBeTruthy();
+    expect(screen.queryByText(/retomada/)).toBeNull();
+  });
+});
+
 describe("Backstage on a phone", () => {
   function phone() {
     vi.stubGlobal("matchMedia", () => ({

@@ -298,7 +298,9 @@ describe("stepLabel", () => {
     expect(stepLabel(model({ tool_calls: ["get_booking", "search_rules"] }))).toBe(
       "Modelo pediu a ferramenta “Consultar a reserva” +1",
     );
-    expect(stepLabel(model({ limited: true }))).toBe("Modelo parou: limite de chamadas do turno");
+    expect(stepLabel(model({ limited: true }))).toBe(
+      "Modelo parou: limite do turno (chamadas ou tempo)",
+    );
   });
 
   it("names the tool", () => {

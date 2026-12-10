@@ -49,15 +49,18 @@ export function BackstageStep({
   step,
   mode,
   cited,
+  afterPause,
   onPoint,
 }: {
   step: Step;
   mode: Mode;
   /** Bare numbers of the articles the agent's reply cited, to highlight in a rule search. */
   cited: string[];
+  /** The turn paused for a human before this step, so a resume could have repeated it. */
+  afterPause: boolean;
   onPoint: (node: string | null) => void;
 }) {
-  const row = describe(step, mode, cited);
+  const row = describe(step, mode, cited, afterPause);
   return (
     <Row
       node={step.node}
@@ -144,6 +147,7 @@ function describe(
   step: Step,
   mode: Mode,
   cited: string[],
+  afterPause: boolean,
 ): { mark: React.ReactNode; body: React.ReactNode } {
   switch (step.kind) {
     case "model":
@@ -188,7 +192,7 @@ function describe(
             {step.outcome === "failed" ? <CrossMark /> : <CheckMark />}
           </span>
         ),
-        body: <RefundBody step={step} />,
+        body: <RefundBody step={step} afterPause={afterPause} />,
       };
   }
 }
@@ -303,8 +307,9 @@ function ToolBody({ step, cited }: { step: ToolStep; cited: string[] }) {
           </Disclosure>
         </>
       ) : (
-        <Disclosure closedLabel="Ver resultado">
+        <Disclosure closedLabel="Ver o texto que o modelo recebeu">
           <div className="mt-2 rounded-controle bg-suave p-[10px_12px] text-[13px] leading-[1.5] text-tinta-2 [overflow-wrap:anywhere]">
+            <div className="mb-1 text-[12px] font-medium">(em inglês, como o modelo lê)</div>
             {step.result}
           </div>
         </Disclosure>
@@ -364,18 +369,21 @@ function ApprovalBody({ step }: { step: ApprovalStep }) {
       )}
       {step.note && (
         <div className="mt-1.5 text-[13px] text-tinta-2">
-          Nota: <span className="text-tinta">“{step.note}”</span>
+          Motivo: <span className="text-tinta">“{step.note}”</span>
         </div>
       )}
     </>
   );
 }
 
-function RefundBody({ step }: { step: RefundStep }) {
+function RefundBody({ step, afterPause }: { step: RefundStep; afterPause: boolean }) {
   if (step.outcome !== "executed") return null;
   return (
     <Meta>
-      <span>Registrado uma vez só, mesmo se a retomada se repetir</span>
+      <span>
+        Registrado uma vez só no livro de reembolsos
+        {afterPause && ", mesmo se a retomada se repetir"}
+      </span>
     </Meta>
   );
 }

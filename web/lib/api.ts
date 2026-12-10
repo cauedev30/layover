@@ -123,6 +123,8 @@ const MESSAGES: Partial<Record<ApiError["code"], string>> = {
   approval_not_found: "Este pedido não existe mais.",
   scenario_not_found: "Esta situação não existe.",
   invalid_request: "A mensagem precisa ter entre 1 e 1.000 caracteres.",
+  mode_unavailable:
+    "Esta conversa foi feita com o modelo real, que não está ligado agora. Escolha uma situação para começar de novo.",
 };
 
 const FALLBACK = "Algo deu errado do nosso lado. Tente de novo.";
