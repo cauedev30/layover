@@ -113,7 +113,12 @@ export function ChatScreen() {
             standing in for the old 24 px) keeps the cards' shadows from being cut. */}
         <aside className="order-first grid gap-3 min-[900px]:sticky min-[900px]:top-2 min-[900px]:order-none min-[900px]:-m-4 min-[900px]:max-h-[calc(100vh-1rem)] min-[900px]:overflow-y-auto min-[900px]:p-4">
           <BookingCard booking={conversation.booking} />
-          <Backstage conversation={conversation} open={backstageOpen} onToggle={toggleBackstage} />
+          <Backstage
+            conversation={conversation}
+            working={typing}
+            open={backstageOpen}
+            onToggle={toggleBackstage}
+          />
           <Link
             href="/"
             className="justify-self-start text-[14px] text-tinta-2 underline underline-offset-4 hover:text-tinta"

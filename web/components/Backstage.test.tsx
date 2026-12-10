@@ -7,6 +7,8 @@ import { Backstage } from "./Backstage";
 afterEach(cleanup);
 
 const NOTICE = /No modo demonstração, as falas do agente vêm de um roteiro/;
+const LEGACY = "Esta conversa começou antes do painel existir, então não há passos gravados.";
+const WORKING = "O agente está trabalhando neste turno. Os passos aparecem aqui quando ele terminar.";
 const SEAL = "Decidido pelo código, não pelo modelo";
 
 function conversation(overrides: Partial<ConversationView> = {}): ConversationView {
@@ -96,11 +98,31 @@ describe("Backstage", () => {
     expect(screen.queryByText(NOTICE)).toBeNull();
   });
 
-  it("explains a conversation recorded before the panel existed", () => {
+  it("invites a visitor who has not spoken yet instead of claiming the conversation is old", () => {
     show(conversation());
     expect(
-      screen.getByText("Esta conversa começou antes do painel existir, então não há passos gravados."),
+      screen.getByText("Os passos do agente aparecem aqui assim que você mandar a primeira mensagem."),
     ).toBeTruthy();
+    expect(screen.queryByText(LEGACY)).toBeNull();
+    // Nothing is lit: every node is idle.
+    expect(document.querySelectorAll('[data-node][data-state="lit"]').length).toBe(0);
+  });
+
+  it("says the agent is working during the first turn, before any step is recorded", () => {
+    show(conversation({ status: "running", messages: [messages[0]] }));
+    expect(screen.getByText(WORKING)).toBeTruthy();
+    expect(screen.queryByText(LEGACY)).toBeNull();
+    cleanup();
+
+    // The send is in flight and the server has not returned the message yet.
+    render(<Backstage conversation={conversation()} working open onToggle={() => {}} />);
+    expect(screen.getByText(WORKING)).toBeTruthy();
+    expect(screen.queryByText(LEGACY)).toBeNull();
+  });
+
+  it("explains a conversation recorded before the panel existed", () => {
+    show(conversation({ messages }));
+    expect(screen.getByText(LEGACY)).toBeTruthy();
     // Nothing is lit: every node is idle.
     expect(document.querySelectorAll('[data-node][data-state="lit"]').length).toBe(0);
   });

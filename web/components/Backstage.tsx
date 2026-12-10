@@ -20,10 +20,13 @@ export function Backstage({
   conversation,
   open,
   onToggle,
+  working = false,
 }: {
   conversation: ConversationView;
   open: boolean;
   onToggle: () => void;
+  /** A message is being sent, so the server may not have recorded anything yet. */
+  working?: boolean;
 }) {
   const desktop = useIsDesktop();
   // The turn the visitor opened; null follows the last one as new turns arrive.
@@ -33,6 +36,7 @@ export function Backstage({
   const body = (
     <BackstageBody
       conversation={conversation}
+      working={working}
       chosen={chosen}
       onChoose={setChosen}
       pointed={pointed}
@@ -181,14 +185,23 @@ function FullScreen({ onClose, children }: { onClose: () => void; children: Reac
   );
 }
 
+/** Why there are no steps: the first turn is running, nobody has spoken yet, or the conversation is older than the panel. */
+function emptyText(working: boolean, messageCount: number): string {
+  if (working) return "O agente está trabalhando neste turno. Os passos aparecem aqui quando ele terminar.";
+  if (messageCount === 0) return "Os passos do agente aparecem aqui assim que você mandar a primeira mensagem.";
+  return "Esta conversa começou antes do painel existir, então não há passos gravados.";
+}
+
 function BackstageBody({
   conversation,
+  working,
   chosen,
   onChoose,
   pointed,
   onPoint,
 }: {
   conversation: ConversationView;
+  working: boolean;
   chosen: number | null;
   onChoose: (turn: number) => void;
   pointed: string | null;
@@ -224,9 +237,7 @@ function BackstageBody({
       </figure>
 
       {turns.length === 0 ? (
-        <p className="text-[14px] text-tinta-2">
-          Esta conversa começou antes do painel existir, então não há passos gravados.
-        </p>
+        <p className="text-[14px] text-tinta-2">{emptyText(working || status === "running", messages.length)}</p>
       ) : (
         <div className="grid gap-2.5">
           {turns.map((turn) => (
