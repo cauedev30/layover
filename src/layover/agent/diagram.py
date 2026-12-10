@@ -18,6 +18,7 @@ from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 
+from langchain_core.runnables.graph import NodeStyles
 from langgraph.graph.state import CompiledStateGraph
 
 from layover.agent.demo import scripted_deps
@@ -30,6 +31,13 @@ README = REPO_ROOT / "README.md"
 MARKER_START = "<!-- graph:start -->"
 MARKER_END = "<!-- graph:end -->"
 WRITE_HINT = "run uv run python -m layover.agent.diagram --write"
+# LangGraph's fills, each with a dark text color: GitHub's dark theme draws labels light, and on
+# these light boxes they could not be read.
+NODE_STYLES = NodeStyles(
+    default="fill:#f2f0ff,color:#1e1b4b,line-height:1.2",
+    first="fill-opacity:0",
+    last="fill:#bfb6fc,color:#1e1b4b",
+)
 
 
 def build_drawing_graph() -> CompiledStateGraph:
@@ -59,7 +67,7 @@ def graph_shape(graph: CompiledStateGraph) -> dict:
 
 def mermaid(graph: CompiledStateGraph) -> str:
     """The graph as Mermaid text (LangGraph's own; it builds text and never calls the network)."""
-    return graph.get_graph().draw_mermaid()
+    return graph.get_graph().draw_mermaid(node_colors=NODE_STYLES)
 
 
 def render_json(shape: dict) -> str:

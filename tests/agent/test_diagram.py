@@ -76,6 +76,16 @@ def test_mermaid_draws_every_node_and_the_conditional_edges_dashed() -> None:
     assert "tools --> agent;" in text
 
 
+def test_every_filled_node_style_sets_its_text_color() -> None:
+    """GitHub's dark theme draws labels in a light color: a light box needs its own dark text."""
+    text = mermaid(build_drawing_graph())
+    filled = [line for line in text.splitlines() if "classDef" in line and "fill:#" in line]
+
+    assert filled
+    for line in filled:
+        assert "color:#" in line.replace("fill:#", ""), line
+
+
 def test_render_json_is_stable_and_diff_friendly() -> None:
     shape = graph_shape(build_drawing_graph())
     text = render_json(shape)
