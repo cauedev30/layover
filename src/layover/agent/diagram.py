@@ -35,7 +35,7 @@ WRITE_HINT = "run uv run python -m layover.agent.diagram --write"
 # these light boxes they could not be read.
 NODE_STYLES = NodeStyles(
     default="fill:#f2f0ff,color:#1e1b4b,line-height:1.2",
-    first="fill-opacity:0",
+    first="fill:#f2f0ff,color:#1e1b4b",
     last="fill:#bfb6fc,color:#1e1b4b",
 )
 

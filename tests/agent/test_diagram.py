@@ -79,9 +79,10 @@ def test_mermaid_draws_every_node_and_the_conditional_edges_dashed() -> None:
 def test_every_filled_node_style_sets_its_text_color() -> None:
     """GitHub's dark theme draws labels in a light color: a light box needs its own dark text."""
     text = mermaid(build_drawing_graph())
-    filled = [line for line in text.splitlines() if "classDef" in line and "fill:#" in line]
+    styles = [line for line in text.splitlines() if "classDef" in line]
+    filled = [line for line in styles if "fill:#" in line]
 
-    assert filled
+    assert filled == styles, "a transparent node would show dark text on the dark theme"
     for line in filled:
         assert "color:#" in line.replace("fill:#", ""), line
 

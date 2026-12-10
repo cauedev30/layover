@@ -38,7 +38,7 @@ graph TD;
 	tools --> agent;
 	agent -.-> agent;
 	classDef default fill:#f2f0ff,color:#1e1b4b,line-height:1.2
-	classDef first fill-opacity:0
+	classDef first fill:#f2f0ff,color:#1e1b4b
 	classDef last fill:#bfb6fc,color:#1e1b4b
 ```
 <!-- graph:end -->
