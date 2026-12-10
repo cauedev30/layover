@@ -102,7 +102,7 @@ test("a rejection reaches the passenger with the reason, and the chat works agai
   const card = pendingCard(approvals, id);
   await expect(card).toBeVisible();
   const requestId = await requestIdOf(card);
-  await card.getByLabel("Nota para o registro (opcional)").fill("Documentos incompletos");
+  await card.getByLabel("Motivo para o passageiro (opcional)").fill("Documentos incompletos");
   await card.getByRole("button", { name: "Recusar" }).click();
 
   await page.bringToFront();
