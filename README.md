@@ -166,6 +166,8 @@ decision and the refund. It reads the `steps` the API already returns, so it wor
 (there it says the lines are scripted; with a real model it adds tokens, cost and time per call). On a phone it
 opens full screen from a "Ver bastidores" button.
 
+![The Bastidores panel paused on the human approval](docs/images/backstage.png)
+
 The refund story (`delay-5h`) over HTTP, in a second terminal:
 
 ```
@@ -227,6 +229,24 @@ prints the conversation id, which is also its Langfuse session when the Langfuse
 uv run python -m layover.agent.demo --scenario delay-5h --live
 uv run python -m layover.agent.demo --scenario delay-40min --live --say "Quanto posso levar de bagagem de mão?"
 ```
+
+## Run it with a real model
+
+Everything above runs on the scripted model. The same service runs on OpenAI's `gpt-6-luna` with
+`LAYOVER_MODE=live` and an `OPENAI_API_KEY`: the agent then writes its own lines, chooses its tools and searches
+Resolution 400 with OpenAI embeddings, while the refund policy, the limit and the pause stay in code.
+
+1. `bootstrap` with `LAYOVER_MODE=live`, so the rules are embedded with the live embedder; the API refuses to
+   start until they are ("Run it locally" lists the settings).
+2. Start the API with `LAYOVER_MODE=live`, then play a scenario in the web app or in the terminal
+   (`demo --live`, "Try the agent in the terminal").
+3. Set the two Langfuse keys to see each conversation as a session, with the tokens and the cost of every call
+   ([docs/observability.md](docs/observability.md)).
+
+Measured on 2026-12-10: the `delay-5h` story with an approved refund made 5 model calls, 8,336 tokens, for
+about US$ 0.001. A conversation made in one mode is read only by a server in the same mode (`mode_unavailable`).
+
+![The same story on the real model, as a Langfuse session](docs/images/langfuse-session.png)
 
 ## Limits
 

@@ -3,6 +3,8 @@
 With the two Langfuse keys set, every conversation shows up in [Langfuse](https://langfuse.com) as one
 **session**, with the cost and the time of each step. Without them nothing is traced and nothing is sent.
 
+![A delay-5h conversation on the real model in Langfuse: two traces, about US$ 0.001, the first model call asking for get_booking](images/langfuse-session.png)
+
 ## What is traced
 
 Each time the graph runs, one **trace** is recorded in the conversation's session:
