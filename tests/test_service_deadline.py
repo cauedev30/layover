@@ -1,5 +1,6 @@
 """The service gives each run of the graph a deadline, and refuses settings that cannot keep it."""
 
+import os
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -19,6 +20,14 @@ from layover.service import RUN_LEASE, ConversationService, build_service, check
 from layover.storage.conversations import Conversation
 
 NOW = datetime(2026, 12, 3, 15, 0, tzinfo=UTC)
+
+
+@pytest.fixture(autouse=True)
+def _clean_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    """`Settings(_env_file=None)` still reads the environment; these tests count on the defaults."""
+    for name in list(os.environ):
+        if name.startswith(("LAYOVER_", "LANGFUSE_")) or name in ("DATABASE_URL", "OPENAI_API_KEY"):
+            monkeypatch.delenv(name)
 
 
 class MemoryConversations:

@@ -527,7 +527,6 @@ def build_service(settings: Settings) -> ConversationService:
     if settings.database_url is None:
         raise ValueError("DATABASE_URL is not set; the service keeps everything in PostgreSQL")
     check_time_budget(settings)
-    tracing = build_tracing(settings)
     live = settings.mode is Mode.LIVE
     if live and not (
         settings.openai_api_key and settings.openai_api_key.get_secret_value().strip()
@@ -561,6 +560,9 @@ def build_service(settings: Settings) -> ConversationService:
         graphs = {Mode.SCRIPTED: graph_with(ScriptedChatModel(scripts=SCENARIO_SCRIPTS))}
         if live:
             graphs[Mode.LIVE] = graph_with(build_chat_model(settings))
+        # After every check that can refuse the start: a refused start must not leave a Langfuse
+        # client behind with traces to flush.
+        tracing = build_tracing(settings)
         return ConversationService(
             graphs=graphs,
             conversations=ConversationStore(pool),

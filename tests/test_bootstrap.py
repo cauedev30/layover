@@ -2,6 +2,7 @@ import pytest
 from psycopg_pool import ConnectionPool
 
 from layover import bootstrap as bootstrap_module
+from layover import service as service_module
 from layover.bootstrap import bootstrap
 from layover.config import Mode, Settings
 from layover.rag.chunking import SourceChunk
@@ -87,6 +88,22 @@ def test_build_service_refuses_live_mode_without_a_key(
 
     with pytest.raises(ValueError, match="OPENAI_API_KEY"):
         build_service(settings)
+
+
+def test_a_refused_live_start_builds_no_langfuse_client(
+    no_database_url: None, monkeypatch: pytest.MonkeyPatch
+):
+    built: list[Settings] = []
+    monkeypatch.setattr(service_module, "build_tracing", lambda settings: built.append(settings))
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    settings = Settings(
+        _env_file=None, database_url="postgresql://u:p@localhost/db", mode=Mode.LIVE
+    )
+
+    with pytest.raises(ValueError, match="OPENAI_API_KEY"):
+        build_service(settings)
+
+    assert built == []  # a client built before the refusal would be left unflushed
 
 
 def test_build_service_without_a_database_url_names_the_variable(no_database_url: None):

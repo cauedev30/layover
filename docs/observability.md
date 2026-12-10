@@ -16,7 +16,13 @@ Tags on every trace: `scenario:<id>` (for example `scenario:delay-5h`) and `mode
 traced; the scripted one costs nothing.
 
 Inside a trace, Langfuse records what LangGraph and LangChain do: each graph node, each model call (with the
-tokens and the cost), each tool call (`get_booking`, `search_rules`, `request_refund`, ...) and the rule search.
+tokens and the cost) and each tool call that ran (`get_booking`, `search_rules`, `list_rebooking_options`,
+`rebook`), the rule search among them. Two things have no tool observation of their own:
+
+- `request_refund` does not go through the `tools` node: it goes `agent` to `check_refund` to the pause or the
+  payment, so it shows as those node spans, not as a tool.
+- A refused call (`ok` false in the Bastidores panel: bad arguments, an unknown tool, `request_refund` next to
+  another tool, a search past the deadline) was never run, so it leaves no tool observation either.
 
 ## Three words
 
