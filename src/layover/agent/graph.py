@@ -23,7 +23,9 @@ def build_graph(deps: Deps, checkpointer: BaseCheckpointSaver | None = None) -> 
     for name, node in make_nodes(deps).items():
         builder.add_node(name, node)
     builder.add_edge(START, "agent")
-    builder.add_conditional_edges("agent", route_after_agent, ["tools", "check_refund", END])
+    builder.add_conditional_edges(
+        "agent", route_after_agent, ["agent", "tools", "check_refund", END]
+    )
     builder.add_edge("tools", "agent")
     builder.add_conditional_edges(
         "check_refund", route_after_check, ["agent", "human_approval", "execute_refund"]

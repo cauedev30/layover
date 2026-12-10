@@ -6,6 +6,43 @@ A LangGraph agent for a fictional airline, "Layover Linhas Aéreas", that answer
 
 **Work in progress.**
 
+## How the agent works
+
+The agent is a LangGraph graph with five nodes: `agent` (the model decides), `tools` (booking lookup, rule search, alternative flights, rebooking), `check_refund` (the code verifies the entitlement and the amount), `human_approval` (the graph pauses until a person decides) and `execute_refund` (the only node that refunds). Dashed arrows are routing decisions. This diagram is generated from the compiled graph by `python -m layover.agent.diagram --write` and checked by a test, so it cannot drift from the code.
+
+<!-- graph:start -->
+```mermaid
+---
+config:
+  flowchart:
+    curve: linear
+---
+graph TD;
+	__start__([<p>__start__</p>]):::first
+	agent(agent)
+	tools(tools)
+	check_refund(check_refund)
+	human_approval(human_approval)
+	execute_refund(execute_refund)
+	__end__([<p>__end__</p>]):::last
+	__start__ --> agent;
+	agent -.-> __end__;
+	agent -.-> check_refund;
+	agent -.-> tools;
+	check_refund -.-> agent;
+	check_refund -.-> execute_refund;
+	check_refund -.-> human_approval;
+	execute_refund --> agent;
+	human_approval -.-> agent;
+	human_approval -.-> execute_refund;
+	tools --> agent;
+	agent -.-> agent;
+	classDef default fill:#f2f0ff,color:#1e1b4b,line-height:1.2
+	classDef first fill:#f2f0ff,color:#1e1b4b
+	classDef last fill:#bfb6fc,color:#1e1b4b
+```
+<!-- graph:end -->
+
 ## Run it without an API key
 
 You need Docker and nothing else: the model is a scripted fake, so there is no key, no account and no cost.
@@ -76,6 +113,23 @@ uv run python -m layover.bootstrap
 uv run uvicorn --factory layover.api.app:app_from_env
 ```
 
+To run it with the real model, set `LAYOVER_MODE=live` and `OPENAI_API_KEY` before `bootstrap` (which then
+embeds the rules with OpenAI) and before the API. The chat model is `openai:gpt-6-luna`; the settings below
+are optional (`.env.example` lists them). `live` without the key stops the start with a clear message, and so does a database whose rules were
+embedded by another embedder (or not loaded): run `bootstrap` with `LAYOVER_MODE=live` first. The API never
+re-indexes on its own, because that calls the embedding API and costs money.
+
+| Variable | Default | What it does |
+|---|---|---|
+| `LAYOVER_CHAT_MODEL` | `openai:gpt-6-luna` | The chat model, as `provider:model` (only `openai`) |
+| `LAYOVER_CHAT_REASONING_EFFORT` | `none` | `none`, `low` or `medium`; temperature 0 is sent only with `none` |
+| `LAYOVER_CHAT_MAX_OUTPUT_TOKENS` | `4000` | Cap on one answer, reasoning tokens included |
+| `LAYOVER_OPENAI_TIMEOUT_SECONDS` / `LAYOVER_OPENAI_MAX_RETRIES` | `15` / `1` | Bounds for the chat and embedding calls |
+| `LAYOVER_RUN_DEADLINE_SECONDS` | `50` | After this long a request (all the runs under one lease) starts no new model call or rule search and ends with an apology; the service refuses to start if this plus one call (timeout x (retries + 1)) reaches the 2-minute lease |
+| `LAYOVER_PRICE_INPUT_USD_PER_MTOK` / `..._CACHED_INPUT_...` / `..._OUTPUT_...` | `0.10` / `0.01` / `0.50` | Prices that turn tokens into the cost shown |
+| `LANGFUSE_PUBLIC_KEY` / `LANGFUSE_SECRET_KEY` | empty | With both set, every conversation is traced in Langfuse as one session ([docs/observability.md](docs/observability.md)); empty means no tracing |
+| `LANGFUSE_BASE_URL` | `https://cloud.langfuse.com` | The Langfuse address (this is the EU cloud) |
+
 `bootstrap` makes the tables and loads Resolution 400; run it once per database (running it again is safe: it only loads the rules again when the embedder differs).
 
 To run the API in a container instead (it builds the image, starts PostgreSQL and the API, and runs the
@@ -105,6 +159,15 @@ public by design, because the browser has to call it. The API must list the page
 `LAYOVER_CORS_ORIGINS` (default `http://localhost:3000`, where `npm run dev` serves it). `npm run lint`,
 `npm run typecheck`, `npm test` and `npm run build` are the checks CI runs.
 
+Next to the booking card the chat has a "Bastidores" panel: the agent's graph with the path of the chosen turn
+lit, and each turn's steps in order: the model's calls, the tools with their arguments and results, the rule
+passages (the article the agent cited highlighted), the policy's verdict marked as decided by code, the human's
+decision and the refund. It reads the `steps` the API already returns, so it works in scripted mode, without a key
+(there it says the lines are scripted; with a real model it adds tokens, cost and time per call). On a phone it
+opens full screen from a "Ver bastidores" button.
+
+![The Bastidores panel paused on the human approval](docs/images/backstage.png)
+
 The refund story (`delay-5h`) over HTTP, in a second terminal:
 
 ```
@@ -131,7 +194,7 @@ curl -s localhost:8000/api/conversations/$ID
 | `GET /api/approvals?status=pending` | the refund requests; `status` is `pending`, `approved`, `auto_approved`, `rejected` or `executed`, and absent means all. The query is lowercase, but the `status` in each answer is uppercase (`"EXECUTED"`) |
 | `POST /api/approvals/{request_id}/decision` | `{"decision": "approve" or "reject", "note": ...}`; deciding twice changes nothing |
 
-Every error has the shape `{"error": {"code": "...", "message": "..."}}`. The codes are `scenario_not_found`, `conversation_not_found` and `approval_not_found` (404), `awaiting_approval` and `conversation_busy` (409), `invalid_request` (422), `service_unavailable` (503, the database did not answer) and `internal_error` (500, anything else; both carry the CORS headers). A wrong path answers `not_found` (404), a wrong method `method_not_allowed` (405), and any other HTTP error `http_error`.
+Every error has the shape `{"error": {"code": "...", "message": "..."}}`. The codes are `scenario_not_found`, `conversation_not_found` and `approval_not_found` (404), `awaiting_approval` and `conversation_busy` (409), `invalid_request` (422), `mode_unavailable` (503, the conversation was made in a mode this server does not run, such as a `live` one read by a `scripted` server), `service_unavailable` (503, the database did not answer) and `internal_error` (500, anything else; both carry the CORS headers). A wrong path answers `not_found` (404), a wrong method `method_not_allowed` (405), and any other HTTP error `http_error`.
 
 ## Try the agent in the terminal
 
@@ -153,7 +216,37 @@ uv run python -m layover.agent.demo --scenario delay-40min
 | `delay-40min` | A 40-minute delay. The system denies the refund and the agent explains the right to information |
 
 The output shows the passenger's lines, each tool the agent calls and what the system answered, and, in
-`delay-5h`, the pause, the human's decision and the resume.
+`delay-5h`, the pause, the human's decision and the resume. Add `--steps` to also print what each node did in
+every run (the model calls, the tools and the rule passages found, the policy's verdict, the approval and the
+refund), one line per step.
+
+With `--live` the same scenario runs on the real model, through the service the web app uses: it needs
+`DATABASE_URL` (PostgreSQL with pgvector) and `OPENAI_API_KEY`, costs about US$ 0.001 per conversation, and
+prints the conversation id, which is also its Langfuse session when the Langfuse keys are set. `--say "..."`
+(repeatable) replaces the scenario's lines with your own.
+
+```
+uv run python -m layover.agent.demo --scenario delay-5h --live
+uv run python -m layover.agent.demo --scenario delay-40min --live --say "Quanto posso levar de bagagem de mão?"
+```
+
+## Run it with a real model
+
+Everything above runs on the scripted model. The same service runs on OpenAI's `gpt-6-luna` with
+`LAYOVER_MODE=live` and an `OPENAI_API_KEY`: the agent then writes its own lines, chooses its tools and searches
+Resolution 400 with OpenAI embeddings, while the refund policy, the limit and the pause stay in code.
+
+1. `bootstrap` with `LAYOVER_MODE=live`, so the rules are embedded with the live embedder; the API refuses to
+   start until they are ("Run it locally" lists the settings).
+2. Start the API with `LAYOVER_MODE=live`, then play a scenario in the web app or in the terminal
+   (`demo --live`, "Try the agent in the terminal").
+3. Set the two Langfuse keys to see each conversation as a session, with the tokens and the cost of every call
+   ([docs/observability.md](docs/observability.md)).
+
+Measured on 2026-12-10: the `delay-5h` story with an approved refund made 5 model calls, 8,336 tokens, for
+about US$ 0.001. A conversation made in one mode is read only by a server in the same mode (`mode_unavailable`).
+
+![The same story on the real model, as a Langfuse session](docs/images/langfuse-session.png)
 
 ## Limits
 

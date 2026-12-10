@@ -35,3 +35,21 @@ def test_the_module_runs_without_a_database(tmp_path: Path) -> None:
     assert result.returncode == 0, result.stderr
     document = json.loads(target.read_text(encoding="utf-8"))
     assert "ConversationView" in document["components"]["schemas"]
+
+
+def test_the_steps_are_a_union_discriminated_by_kind(tmp_path: Path) -> None:
+    target = tmp_path / "openapi.json"
+
+    main([str(target)])
+
+    document = json.loads(target.read_text(encoding="utf-8"))
+    items = document["components"]["schemas"]["ConversationView"]["properties"]["steps"]["items"]
+    assert items["discriminator"]["propertyName"] == "kind"
+    assert set(items["discriminator"]["mapping"]) == {
+        "model",
+        "tool",
+        "policy",
+        "approval",
+        "refund",
+    }
+    assert len(items["oneOf"]) == 5

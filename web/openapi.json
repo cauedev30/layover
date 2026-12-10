@@ -1,6 +1,66 @@
 {
   "components": {
     "schemas": {
+      "ApprovalStep": {
+        "description": "The human's decision, written on resume; `waited_seconds` is how long the human took.",
+        "properties": {
+          "approved": {
+            "title": "Approved",
+            "type": "boolean"
+          },
+          "duration_ms": {
+            "title": "Duration Ms",
+            "type": "integer"
+          },
+          "kind": {
+            "const": "approval",
+            "default": "approval",
+            "title": "Kind",
+            "type": "string"
+          },
+          "node": {
+            "const": "human_approval",
+            "default": "human_approval",
+            "title": "Node",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "turn": {
+            "title": "Turn",
+            "type": "integer"
+          },
+          "waited_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Waited Seconds"
+          }
+        },
+        "required": [
+          "turn",
+          "duration_ms",
+          "approved",
+          "note",
+          "waited_seconds"
+        ],
+        "title": "ApprovalStep",
+        "type": "object"
+      },
       "ApprovalView": {
         "description": "A `RefundRequest` as the API shows it: the conversation's id is the thread's id.",
         "properties": {
@@ -198,6 +258,39 @@
             "title": "Status",
             "type": "string"
           },
+          "steps": {
+            "items": {
+              "discriminator": {
+                "mapping": {
+                  "approval": "#/components/schemas/ApprovalStep",
+                  "model": "#/components/schemas/ModelStepView",
+                  "policy": "#/components/schemas/PolicyStep",
+                  "refund": "#/components/schemas/RefundStep",
+                  "tool": "#/components/schemas/ToolStep"
+                },
+                "propertyName": "kind"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/ModelStepView"
+                },
+                {
+                  "$ref": "#/components/schemas/ToolStep"
+                },
+                {
+                  "$ref": "#/components/schemas/PolicyStep"
+                },
+                {
+                  "$ref": "#/components/schemas/ApprovalStep"
+                },
+                {
+                  "$ref": "#/components/schemas/RefundStep"
+                }
+              ]
+            },
+            "title": "Steps",
+            "type": "array"
+          },
           "suggested_messages": {
             "items": {
               "type": "string"
@@ -218,7 +311,8 @@
           "messages",
           "pending_refund",
           "suggested_messages",
-          "usage"
+          "usage",
+          "steps"
         ],
         "title": "ConversationView",
         "type": "object"
@@ -264,6 +358,20 @@
         "title": "DecisionRequest",
         "type": "object"
       },
+      "Denial": {
+        "description": "Why a refund or rebooking was refused.\n\n`FLIGHT_NOT_DISRUPTED`: the flight ran on time. `BASIS_MISMATCH`: the flight was\ndisrupted, but not in the way the passenger claimed (a delay claimed on a cancelled\nflight, or a cancellation claimed on a delayed one).",
+        "enum": [
+          "DELAY_NOT_OVER_4H",
+          "FLIGHT_NOT_DISRUPTED",
+          "BASIS_MISMATCH",
+          "WITHDRAWAL_WINDOW_EXPIRED",
+          "WITHDRAWAL_TOO_CLOSE_TO_DEPARTURE",
+          "ALREADY_REFUNDED",
+          "ALREADY_REBOOKED"
+        ],
+        "title": "Denial",
+        "type": "string"
+      },
       "ErrorBody": {
         "description": "Every error answer has this shape.",
         "properties": {
@@ -286,6 +394,7 @@
               "approval_not_found",
               "awaiting_approval",
               "conversation_busy",
+              "mode_unavailable",
               "invalid_request",
               "not_found",
               "method_not_allowed",
@@ -397,6 +506,96 @@
         "title": "Mode",
         "type": "string"
       },
+      "ModelStepView": {
+        "description": "A model step with what its tokens cost. The price is configuration, so the state keeps only\nthe tokens and the view works the cost out.",
+        "properties": {
+          "cost_usd": {
+            "title": "Cost Usd",
+            "type": "number"
+          },
+          "duration_ms": {
+            "title": "Duration Ms",
+            "type": "integer"
+          },
+          "input_tokens": {
+            "title": "Input Tokens",
+            "type": "integer"
+          },
+          "kind": {
+            "const": "model",
+            "default": "model",
+            "title": "Kind",
+            "type": "string"
+          },
+          "limited": {
+            "title": "Limited",
+            "type": "boolean"
+          },
+          "node": {
+            "const": "agent",
+            "default": "agent",
+            "title": "Node",
+            "type": "string"
+          },
+          "output_tokens": {
+            "title": "Output Tokens",
+            "type": "integer"
+          },
+          "tool_calls": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tool Calls",
+            "type": "array"
+          },
+          "turn": {
+            "title": "Turn",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "turn",
+          "duration_ms",
+          "input_tokens",
+          "output_tokens",
+          "tool_calls",
+          "limited",
+          "cost_usd"
+        ],
+        "title": "ModelStepView",
+        "type": "object"
+      },
+      "Passage": {
+        "description": "A passage of the Resolution the rule search brought back.",
+        "properties": {
+          "article": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Article"
+          },
+          "heading": {
+            "title": "Heading",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "article",
+          "heading",
+          "text"
+        ],
+        "title": "Passage",
+        "type": "object"
+      },
       "PendingRefundView": {
         "properties": {
           "amount_cents": {
@@ -413,6 +612,124 @@
           "amount_cents"
         ],
         "title": "PendingRefundView",
+        "type": "object"
+      },
+      "PolicyStep": {
+        "description": "The code's verdict on a refund request. A field the code did not know is None.",
+        "properties": {
+          "amount_cents": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount Cents"
+          },
+          "approval_limit_cents": {
+            "title": "Approval Limit Cents",
+            "type": "integer"
+          },
+          "article": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Article"
+          },
+          "basis": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RefundBasis"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "booking_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Booking Code"
+          },
+          "denial": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Denial"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "duration_ms": {
+            "title": "Duration Ms",
+            "type": "integer"
+          },
+          "eligible": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Eligible"
+          },
+          "kind": {
+            "const": "policy",
+            "default": "policy",
+            "title": "Kind",
+            "type": "string"
+          },
+          "node": {
+            "const": "check_refund",
+            "default": "check_refund",
+            "title": "Node",
+            "type": "string"
+          },
+          "outcome": {
+            "enum": [
+              "denied",
+              "auto",
+              "needs_approval",
+              "already_paid",
+              "invalid"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          },
+          "turn": {
+            "title": "Turn",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "turn",
+          "duration_ms",
+          "booking_code",
+          "basis",
+          "eligible",
+          "denial",
+          "amount_cents",
+          "article",
+          "approval_limit_cents",
+          "outcome"
+        ],
+        "title": "PolicyStep",
         "type": "object"
       },
       "RefundBasis": {
@@ -436,6 +753,52 @@
         ],
         "title": "RefundStatus",
         "type": "string"
+      },
+      "RefundStep": {
+        "description": "The payment: `executed`, `replayed` (it had already been paid) or `failed` (nothing paid).",
+        "properties": {
+          "amount_cents": {
+            "title": "Amount Cents",
+            "type": "integer"
+          },
+          "duration_ms": {
+            "title": "Duration Ms",
+            "type": "integer"
+          },
+          "kind": {
+            "const": "refund",
+            "default": "refund",
+            "title": "Kind",
+            "type": "string"
+          },
+          "node": {
+            "const": "execute_refund",
+            "default": "execute_refund",
+            "title": "Node",
+            "type": "string"
+          },
+          "outcome": {
+            "enum": [
+              "executed",
+              "replayed",
+              "failed"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          },
+          "turn": {
+            "title": "Turn",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "turn",
+          "duration_ms",
+          "amount_cents",
+          "outcome"
+        ],
+        "title": "RefundStep",
+        "type": "object"
       },
       "Scenario": {
         "description": "A demo case the web UI offers; texts are in Portuguese.\n\n`suggested_messages` is the passenger's side of the conversation, in order: the opening line,\nthen the reply that carries the case to its end.",
@@ -497,6 +860,75 @@
           "text"
         ],
         "title": "SendMessageRequest",
+        "type": "object"
+      },
+      "ToolStep": {
+        "description": "One tool call. `ok` is false when the call was refused: bad arguments, an unknown tool.\n\n`node` is `agent` for a call the provider sent with broken JSON, which that node answered.",
+        "properties": {
+          "args": {
+            "additionalProperties": true,
+            "title": "Args",
+            "type": "object"
+          },
+          "duration_ms": {
+            "title": "Duration Ms",
+            "type": "integer"
+          },
+          "kind": {
+            "const": "tool",
+            "default": "tool",
+            "title": "Kind",
+            "type": "string"
+          },
+          "node": {
+            "default": "tools",
+            "enum": [
+              "tools",
+              "agent"
+            ],
+            "title": "Node",
+            "type": "string"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "passages": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/Passage"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Passages"
+          },
+          "result": {
+            "title": "Result",
+            "type": "string"
+          },
+          "tool": {
+            "title": "Tool",
+            "type": "string"
+          },
+          "turn": {
+            "title": "Turn",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "turn",
+          "duration_ms",
+          "tool",
+          "args",
+          "ok",
+          "result"
+        ],
+        "title": "ToolStep",
         "type": "object"
       },
       "UsageView": {
@@ -646,6 +1078,16 @@
               }
             },
             "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
           }
         },
         "summary": "Decide"
@@ -743,6 +1185,16 @@
               }
             },
             "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
           }
         },
         "summary": "Get Conversation"
@@ -812,6 +1264,16 @@
               }
             },
             "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
           }
         },
         "summary": "Send Message"

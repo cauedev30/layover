@@ -21,6 +21,7 @@ from layover.service import (
     ConversationBusy,
     ConversationNotFound,
     ConversationService,
+    ModeUnavailable,
     ScenarioNotFound,
     build_service,
 )
@@ -39,6 +40,11 @@ _SERVICE_ERRORS: dict[type[Exception], tuple[int, ErrorCode, str]] = {
         409,
         "conversation_busy",
         "Another request is running this conversation; try again in a moment.",
+    ),
+    ModeUnavailable: (
+        503,
+        "mode_unavailable",
+        "This conversation was made in a mode that this server is not running.",
     ),
 }
 

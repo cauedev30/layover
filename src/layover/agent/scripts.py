@@ -119,8 +119,7 @@ SCENARIO_SCRIPTS: dict[str, list[Step]] = {
             rejected=(
                 "Um atendente analisou o seu pedido e não aprovou o reembolso. "
                 "Motivo informado: {note}\n"
-                "Se preferir, ainda posso reacomodar você em outro voo, que também é uma das "
-                "alternativas do Art. 21 da Resolução 400."
+                "O Art. 21 da Resolução 400 também prevê a reacomodação em outro voo."
             ),
         ),
     ],

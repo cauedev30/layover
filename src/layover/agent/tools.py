@@ -88,7 +88,8 @@ class RebookArgs(BaseModel):
 
 
 class RequestRefundArgs(BaseModel):
-    """Ask for a full refund of the booking. The system checks the claim before paying."""
+    """Ask for a full refund of the booking. The system checks the claim before paying, and a
+    human on our team may have to approve it first. Call it alone."""
 
     model_config = ConfigDict(title="request_refund")
 
@@ -110,10 +111,15 @@ TOOL_SCHEMAS: list[type[BaseModel]] = [
 
 @dataclass(frozen=True)
 class ToolOutcome:
-    """What a handler returns: the text for the model and the state keys to change."""
+    """What a handler returns: the text for the model and the state keys to change.
+
+    `detail` is structured data for the steps record (the panel), never for the model:
+    `search_rules` puts the passages it found there.
+    """
 
     content: str
     update: dict[str, Any] = field(default_factory=dict)
+    detail: dict[str, Any] | None = None
 
 
 def format_brl(cents: int) -> str:
@@ -196,8 +202,12 @@ def search_rules(state: AgentState, args: SearchRulesArgs, deps: Deps) -> ToolOu
         logger.exception("rule search failed")
         return ToolOutcome(SEARCH_UNAVAILABLE)
     if not chunks:
-        return ToolOutcome("No rule passages found for this query.")
-    return ToolOutcome("\n\n".join(_excerpt(chunk) for chunk in chunks))
+        return ToolOutcome("No rule passages found for this query.", detail={"passages": []})
+    passages = [
+        {"article": chunk.article, "heading": chunk.heading, "text": chunk.text} for chunk in chunks
+    ]
+    content = "\n\n".join(_excerpt(chunk) for chunk in chunks)
+    return ToolOutcome(content, detail={"passages": passages})
 
 
 def list_rebooking_options(

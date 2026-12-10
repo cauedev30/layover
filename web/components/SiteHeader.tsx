@@ -18,7 +18,6 @@ export function SiteHeader() {
         <Link href="/" className="flex items-center gap-2.5 no-underline">
           <HoldingPatternIcon />
           <b className="text-[19px] font-bold tracking-[-0.01em]">Layover</b>
-          <span className="hidden text-[13px] opacity-70 min-[900px]:inline">Linhas Aéreas</span>
         </Link>
         <nav aria-label="Telas" className="flex h-full gap-4 min-[900px]:gap-7">
           {TABS.map((tab) => {

@@ -2,9 +2,11 @@ import pytest
 from psycopg_pool import ConnectionPool
 
 from layover import bootstrap as bootstrap_module
+from layover import service as service_module
 from layover.bootstrap import bootstrap
 from layover.config import Mode, Settings
-from layover.rag.embeddings import HashingEmbedder
+from layover.rag.chunking import SourceChunk
+from layover.rag.embeddings import EMBEDDING_DIMENSIONS, HashingEmbedder
 from layover.rag.store import RuleStore
 from layover.service import build_service
 
@@ -76,15 +78,84 @@ def test_the_command_without_a_database_url_exits_naming_the_variable(no_databas
     assert "DATABASE_URL" in str(exit_info.value)
 
 
-def test_build_service_refuses_live_mode(no_database_url: None):
+def test_build_service_refuses_live_mode_without_a_key(
+    no_database_url: None, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     settings = Settings(
         _env_file=None, database_url="postgresql://u:p@localhost/db", mode=Mode.LIVE
     )
 
-    with pytest.raises(ValueError, match="live mode is not available yet"):
+    with pytest.raises(ValueError, match="OPENAI_API_KEY"):
         build_service(settings)
+
+
+def test_a_refused_live_start_builds_no_langfuse_client(
+    no_database_url: None, monkeypatch: pytest.MonkeyPatch
+):
+    built: list[Settings] = []
+    monkeypatch.setattr(service_module, "build_tracing", lambda settings: built.append(settings))
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    settings = Settings(
+        _env_file=None, database_url="postgresql://u:p@localhost/db", mode=Mode.LIVE
+    )
+
+    with pytest.raises(ValueError, match="OPENAI_API_KEY"):
+        build_service(settings)
+
+    assert built == []  # a client built before the refusal would be left unflushed
 
 
 def test_build_service_without_a_database_url_names_the_variable(no_database_url: None):
     with pytest.raises(ValueError, match="DATABASE_URL"):
         build_service(Settings(_env_file=None))
+
+
+def _live_settings(database_url: str) -> Settings:
+    return Settings(
+        _env_file=None, database_url=database_url, mode=Mode.LIVE, openai_api_key="sk-test"
+    )
+
+
+@pytest.mark.integration
+def test_build_service_refuses_live_mode_on_rules_made_by_another_embedder(
+    pool: ConnectionPool, database_url: str
+):
+    bootstrap(pool, Settings(_env_file=None, database_url=database_url, mode=Mode.SCRIPTED))
+
+    with pytest.raises(ValueError) as refused:
+        build_service(_live_settings(database_url))
+
+    message = str(refused.value)
+    assert HashingEmbedder().name in message
+    assert "openai:text-embedding-3-small" in message
+    assert "python -m layover.bootstrap" in message
+    assert "LAYOVER_MODE=live" in message
+    # Nothing was re-indexed behind the visitor's back (it would cost money).
+    assert RuleStore(pool).embedder_name() == HashingEmbedder().name
+
+
+@pytest.mark.integration
+def test_build_service_refuses_live_mode_when_no_rules_are_stored(
+    pool: ConnectionPool, database_url: str
+):
+    with pytest.raises(ValueError, match="are not stored") as refused:
+        build_service(_live_settings(database_url))
+
+    assert "python -m layover.bootstrap" in str(refused.value)
+    assert RuleStore(pool).count() == 0
+
+
+@pytest.mark.integration
+def test_build_service_starts_in_live_mode_on_rules_made_by_the_live_embedder(
+    pool: ConnectionPool, database_url: str
+):
+    settings = _live_settings(database_url)
+    chunk = SourceChunk(source="res-400", article="1", heading="Do objeto", text="Texto.")
+    RuleStore(pool).replace_all(
+        [chunk], [[1.0] + [0.0] * (EMBEDDING_DIMENSIONS - 1)], "openai:text-embedding-3-small"
+    )
+
+    service = build_service(settings)
+
+    service.close()

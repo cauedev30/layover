@@ -1,22 +1,24 @@
+import os
+
 import pytest
 from pydantic import ValidationError
 
 from layover.config import Mode, Settings, get_settings
 
-ENV_VARS = (
-    "LAYOVER_MODE",
-    "LAYOVER_REFUND_APPROVAL_LIMIT_CENTS",
-    "LAYOVER_EMBEDDING_MODEL",
+# Besides every LAYOVER_* variable (found in the environment, so a new setting needs no edit here).
+OTHER_ENV_VARS = (
     "OPENAI_API_KEY",
     "DATABASE_URL",
-    "LAYOVER_CORS_ORIGINS",
+    "LANGFUSE_PUBLIC_KEY",
+    "LANGFUSE_SECRET_KEY",
+    "LANGFUSE_BASE_URL",
 )
 
 
 @pytest.fixture(autouse=True)
 def clean_env(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
     """Start every test with no LAYOVER_* variables and no stray .env file in reach."""
-    for name in ENV_VARS:
+    for name in [*OTHER_ENV_VARS, *(n for n in os.environ if n.upper().startswith("LAYOVER_"))]:
         monkeypatch.delenv(name, raising=False)
     monkeypatch.chdir(tmp_path)
 
@@ -28,6 +30,40 @@ def test_defaults_load_without_any_environment_variable() -> None:
     assert settings.refund_approval_limit_cents == 50_000
     assert settings.openai_api_key is None
     assert settings.embedding_model == "text-embedding-3-small"
+
+
+def test_the_chat_model_defaults_to_the_one_model_of_the_project() -> None:
+    settings = Settings()
+
+    assert settings.chat_model == "openai:gpt-6-luna"
+    assert settings.chat_reasoning_effort == "none"
+    assert settings.openai_timeout_seconds == 15
+    assert settings.openai_max_retries == 1
+    assert settings.run_deadline_seconds == 50
+    assert settings.price_input_usd_per_mtok == 0.10
+    assert settings.price_cached_input_usd_per_mtok == 0.01
+    assert settings.price_output_usd_per_mtok == 0.50
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["LAYOVER_OPENAI_TIMEOUT_SECONDS", "LAYOVER_RUN_DEADLINE_SECONDS"],
+)
+@pytest.mark.parametrize("value", ["0", "-1"])
+def test_a_time_limit_must_be_above_zero(monkeypatch: pytest.MonkeyPatch, name, value) -> None:
+    monkeypatch.setenv(name, value)
+
+    with pytest.raises(ValidationError):
+        Settings()
+
+
+def test_the_retries_cannot_be_negative_but_may_be_zero(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("LAYOVER_OPENAI_MAX_RETRIES", "0")
+    assert Settings().openai_max_retries == 0
+
+    monkeypatch.setenv("LAYOVER_OPENAI_MAX_RETRIES", "-1")
+    with pytest.raises(ValidationError):
+        Settings()
 
 
 def test_environment_variables_override_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -140,3 +176,28 @@ def test_cors_origins_accept_a_single_origin(monkeypatch: pytest.MonkeyPatch) ->
 
 def test_get_settings_returns_settings() -> None:
     assert isinstance(get_settings(), Settings)
+
+
+def test_langfuse_is_off_by_default_and_points_at_the_eu_cloud() -> None:
+    settings = Settings()
+
+    assert settings.langfuse_public_key is None
+    assert settings.langfuse_secret_key is None
+    assert settings.langfuse_base_url == "https://cloud.langfuse.com"
+
+
+def test_langfuse_settings_read_the_sdks_own_variable_names(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("LANGFUSE_PUBLIC_KEY", "pk-lf-test")
+    monkeypatch.setenv("LANGFUSE_SECRET_KEY", "sk-lf-test")
+    monkeypatch.setenv("LANGFUSE_BASE_URL", "https://example.test")
+
+    settings = Settings()
+
+    assert settings.langfuse_public_key is not None
+    assert settings.langfuse_public_key.get_secret_value() == "pk-lf-test"
+    assert settings.langfuse_secret_key is not None
+    assert settings.langfuse_secret_key.get_secret_value() == "sk-lf-test"
+    assert settings.langfuse_base_url == "https://example.test"
+    assert "sk-lf-test" not in repr(settings)

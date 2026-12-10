@@ -15,6 +15,7 @@ import pytest
 from fastapi.testclient import TestClient
 from psycopg_pool import PoolTimeout
 
+from layover.agent.steps import RefundStep
 from layover.api import app as app_module
 from layover.api.app import _HTTP_CODES, _SERVICE_ERRORS, _InternalErrorMiddleware, create_app
 from layover.api.schemas import ErrorDetail
@@ -29,6 +30,8 @@ from layover.service import (
     ConversationNotFound,
     ConversationService,
     ConversationView,
+    ModelStepView,
+    ModeUnavailable,
     ScenarioNotFound,
     UsageView,
 )
@@ -55,6 +58,7 @@ def _view(conversation_id: str = "c1") -> ConversationView:
         pending_refund=None,
         suggested_messages=list(SCENARIO.suggested_messages),
         usage=UsageView(input_tokens=0, output_tokens=0, cost_usd=0.0, model_ms=0),
+        steps=[],
     )
 
 
@@ -171,6 +175,31 @@ def test_get_conversation(client: TestClient, stub: ConversationService) -> None
     stub.get.assert_called_once_with("abc")
 
 
+def test_get_conversation_serializes_the_steps_by_kind(
+    client: TestClient, stub: ConversationService
+) -> None:
+    view = _view("abc")
+    view.steps = [
+        ModelStepView(
+            turn=1,
+            duration_ms=900,
+            input_tokens=812,
+            output_tokens=64,
+            tool_calls=["request_refund"],
+            limited=False,
+            cost_usd=0.00011,
+        ),
+        RefundStep(turn=1, duration_ms=2, amount_cents=124_000, outcome="executed"),
+    ]
+    stub.get.return_value = view
+
+    steps = client.get("/api/conversations/abc").json()["steps"]
+
+    assert [step["kind"] for step in steps] == ["model", "refund"]
+    assert steps[0]["cost_usd"] == 0.00011
+    assert steps[1]["node"] == "execute_refund"
+
+
 def test_get_unknown_conversation_is_404(client: TestClient, stub: ConversationService) -> None:
     stub.get.side_effect = ConversationNotFound("abc")
 
@@ -253,6 +282,29 @@ def test_send_message_while_another_request_runs_the_conversation_is_409_busy(
     assert (
         error["message"] == "Another request is running this conversation; try again in a moment."
     )
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "body", "stub_call"),
+    [
+        ("get", "/api/conversations/abc", None, "get"),
+        ("post", "/api/conversations/abc/messages", {"text": "oi"}, "send"),
+        ("post", "/api/approvals/r1/decision", {"decision": "approve"}, "decide"),
+    ],
+)
+def test_a_conversation_of_a_mode_the_server_does_not_run_is_503_mode_unavailable(
+    client: TestClient,
+    stub: ConversationService,
+    method: str,
+    path: str,
+    body: dict | None,
+    stub_call: str,
+) -> None:
+    getattr(stub, stub_call).side_effect = ModeUnavailable("live")
+
+    response = client.request(method, path, json=body)
+
+    _error(response, 503, "mode_unavailable")
 
 
 # --- approvals --------------------------------------------------------------------------------
@@ -392,10 +444,10 @@ def test_openapi_describes_the_views_and_the_error_body(client: TestClient) -> N
 ERROR_REF = "#/components/schemas/ErrorBody"
 DOCUMENTED_ERRORS = {
     ("post", "/api/conversations"): {"404", "422"},
-    ("get", "/api/conversations/{conversation_id}"): {"404"},
-    ("post", "/api/conversations/{conversation_id}/messages"): {"404", "409", "422"},
+    ("get", "/api/conversations/{conversation_id}"): {"404", "503"},
+    ("post", "/api/conversations/{conversation_id}/messages"): {"404", "409", "422", "503"},
     ("get", "/api/approvals"): {"422"},
-    ("post", "/api/approvals/{request_id}/decision"): {"404", "422"},
+    ("post", "/api/approvals/{request_id}/decision"): {"404", "422", "503"},
 }
 
 

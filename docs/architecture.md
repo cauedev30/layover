@@ -28,8 +28,9 @@ Agent     ──► web /approvals ─┘        │                 │
 |---|---|---|
 | `domain` | Bookings, flights and the policy in code: who is entitled to what and how much | Data only |
 | `rag` | Ingest Resolution 400 by article and search excerpts with the article number | PostgreSQL, embeddings |
-| `agent` | The graph, the state, the tools and the prompts | `domain`, `rag`, model |
+| `agent` | The graph, the state, the tools, the prompts and the model factory | `domain`, `rag`, model |
 | `storage` | Everything that speaks SQL: refund requests, conversations, rule excerpts | PostgreSQL |
+| `observability` | Langfuse tracing: the handler, the session and the metadata of each graph run | Langfuse (only when the keys are set) |
 | `service` | The single entry point to the graph: start a conversation, send a message, read, list approvals, decide | `agent`, `storage` |
 | `api` | HTTP: conversation, conversation state, approvals; no rules, only translation | `service` |
 | `web` | Passenger chat and the human agent's approvals inbox | `api` |
@@ -58,11 +59,19 @@ There are five nodes. `check_refund` verifies the entitlement, computes the amou
 request in the refund ledger; `human_approval` only pauses; `execute_refund` is the only node that
 refunds.
 
+The drawing above is for reading. The exact shape comes from the compiled graph: `layover.agent.diagram`
+exports it to `web/lib/agent-graph.json` (the "Bastidores" panel draws from it) and as the Mermaid diagram
+in the README. `uv run python -m layover.agent.diagram --write` rewrites both, with no key or database, and
+`tests/agent/test_diagram.py` fails when either is out of date with `build_graph`.
+
 ### The resume trap
 
 When a graph resumes after `interrupt()`, LangGraph does not continue from the line that paused: it runs
 the pausing node again **from its first line**. Anything the node did before `interrupt()` happens twice.
 That is why `human_approval` does nothing but call `interrupt()` and read the answer: no ledger, no clock.
+The answer carries `approved`, `note` and `waited_seconds` (how long the request waited for the human, from
+its creation to the decision in the ledger); the service works that number out once and gives the same value to
+the resume and to the trace's `approval_wait_seconds`.
 
 The refund itself has the mirror problem. If the process dies after the money moved and before the
 checkpoint was saved, resuming runs `execute_refund` again. The ledger makes `execute` a one-shot gate
@@ -109,6 +118,80 @@ The `get_booking` result also gives the model the current time (from `Deps.clock
 and, for a delayed flight, both the scheduled and the expected departure, so it never has to guess
 what "now" is.
 
+### Broken tool calls
+
+A tool call whose JSON arguments do not parse arrives in the reply's `invalid_tool_calls`, not in
+`tool_calls`. Without care the turn would end there, with no answer. The `agent` node instead gives each call
+a `ToolMessage` with an error (and one to any valid call in the same reply, which is not run), and
+`route_after_agent` sends the graph back to `agent`. The error counts toward `MAX_MODEL_CALLS_PER_TURN`, so a
+model that never gets it right is still stopped. The model is bound with `parallel_tool_calls=False`: one tool
+call at a time.
+
+## Model
+
+The only chat model is `openai:gpt-6-luna` (`LAYOVER_CHAT_MODEL`, written `provider:model`; `openai` is the
+only provider `build_chat_model` knows). `build_service` builds it in `live` mode; the scripted model stays
+for tests and `scripted` mode.
+
+- **API path.** It is a reasoning model, and it calls tools only on OpenAI's Responses API (the installed
+  `langchain-openai` also routes `gpt-6*` there when tools are bound). `build_chat_model` sets
+  `use_responses_api=True` so the choice is visible. The reply's `content` is a list of blocks; the code
+  reads it through `message.text`.
+- **Reasoning effort: `none`** (`LAYOVER_CHAT_REASONING_EFFORT`, also `low` or `medium`). The business rules
+  live in code (`domain/policy.py`), so the model mostly reads, chooses a tool and writes a short answer.
+  Reasoning is billed as output and takes seconds, and the run has to fit a 2-minute lease. Prompt tuning
+  may raise it.
+- **Temperature 0, only with effort `none`.** The model refuses `temperature` with reasoning on (a 400,
+  "Unsupported parameter"; checked on 2026-12-08), so the code sends 0 only when the effort is `none`.
+- **Token cap: 4000 per answer** (`LAYOVER_CHAT_MAX_OUTPUT_TOKENS`). An answer is a few hundred tokens; the
+  rest is headroom for reasoning tokens, which count against the cap and would otherwise cut the answer.
+- **Time budget.** The conversation lease lasts 2 minutes (`RUN_LEASE`), and one run of the graph must never
+  outlast it, also when OpenAI stalls. Three limits work together:
+  - Each OpenAI call (the chat model and the embedder, `OpenAIEmbedder`) gets
+    `LAYOVER_OPENAI_TIMEOUT_SECONDS` (15) and `LAYOVER_OPENAI_MAX_RETRIES` (1), because the client's own
+    defaults (about 10 minutes, 2 retries) would outlive the lease. One call is then at most
+    15 x (1 + 1) = 30 seconds.
+  - The service sets one deadline per request, when it takes the conversation's lease: `LAYOVER_RUN_DEADLINE_SECONDS`
+    (50) from then, passed in each run's `config["configurable"]`, not in the checkpointed state. A request can
+    run the graph more than once under the lease (finish a cut run, resume a decided pause, then the new
+    message), and all of those runs share that deadline, so the lease covers the whole request; a run that starts
+    after it ends at once with the apology. The `agent` node checks it before each model call, and past it the turn ends
+    with the fixed apology (the same path as the per-turn call limit). The `tools` node checks it before
+    `search_rules`, the only tool that calls OpenAI, and answers that call with an error text instead. A run
+    with no deadline in its config (the demo, most tests) behaves as before.
+  - `build_service` refuses to start when `deadline + timeout x (retries + 1)` reaches the lease.
+
+  **Worst case with the defaults: 50 + 30 = 80 seconds**, 40 under the lease: a call that starts just before
+  the deadline can still take its whole budget, and nothing starts after it. A normal turn is two to four
+  model calls of a few seconds each.
+- **Cost.** `cost_usd(input_tokens, output_tokens, settings)` multiplies the tokens by the prices in the
+  settings (US$ per million tokens, checked 2026-12-08: input 0.10, cached input 0.01, output 0.50). The
+  state keeps only tokens, since prices are configuration. LangChain's `output_tokens` already includes the
+  reasoning tokens (`output_token_details.reasoning` is a breakdown), so only `output_tokens` is summed. Cached
+  input tokens are not tracked yet and are priced as fresh ones, so the number is a slight over-estimate.
+  `UsageView.cost_usd` shows it for `live` conversations and `0.0` for `scripted` ones.
+- **Modes in one service.** In `live` mode the service has two graphs, `SCRIPTED` and `LIVE`, on one
+  retriever (the real embedder, so the database must be bootstrapped with it). New conversations are `LIVE`;
+  one made earlier in `scripted` mode keeps working. A conversation whose mode has no graph (a `LIVE` one
+  read by a server running `scripted`) raises `ModeUnavailable`, which the API answers with 503
+  `mode_unavailable`. `live` without `OPENAI_API_KEY` stops `build_service` (and so the API's startup). So does a database whose
+  rules were not embedded by the live embedder (or are missing): without this check every search would fail
+  with `EmbedderMismatchError`, the agent would answer that it cannot look the rule up, and the cited answer
+  would be gone with only a log line to say why. The message names `python -m layover.bootstrap`; the service
+  never re-indexes, because that calls the embedding API (the container runs bootstrap before the API).
+  One database still has one embedder at a time: running the scripted demo or `demo --live` on it re-indexes it
+  for that mode, and the other mode's API then refuses to start until bootstrap runs again (task 9.2 decides
+  how production avoids that).
+
+## Tracing
+
+`ConversationService._run` is the one place the graph starts, so it is also where tracing is attached: it adds a
+fresh Langfuse handler to the run's `config["callbacks"]` and the conversation's id, a trace name (`turn` or
+`resume`), the tags and, on a resume, `approval_wait_seconds` to `config["metadata"]`. The handler is new for
+every run on purpose: Langfuse's handler would otherwise link a resumed run to the paused trace, and here each
+run is a trace of its own inside the conversation's session. Without both keys `build_tracing` returns a
+disabled `Tracing` (no import of Langfuse, empty callbacks and metadata). `docs/observability.md` has the rest.
+
 ## The scripted model and the terminal demo
 
 Tests and the keyless demo plug a `ScriptedChatModel` into `Deps.model`. `agent/scripts.py` holds one
@@ -121,6 +204,89 @@ Amounts and flight times in the answers are copied from what the system returned
 When the graph pauses, it records the human's decision in the ledger and resumes, as the service will.
 `play` receives the approval limit as a parameter; only `main` reads the settings, so the tests do not
 depend on the environment.
+
+`--live` plays the scenario through the real service instead (`play_live`): the real model, the rules in
+PostgreSQL (loaded with the real embedder on the first run), the run deadline and one Langfuse session per
+conversation, whose id it prints. `--say "..."` (repeatable) replaces the scenario's lines, for prompt tuning.
+It runs through `scripts/com_chaves.py` and costs about US$ 0.001 per conversation. It reads everything it prints
+from the view the service returns, the tool calls from the view's steps, and never touches the graph.
+
+`--steps` (scripted and `--live`) also prints the steps each run recorded, one line per step:
+`[turn] kind  details`, for example `[2] policy needs_approval  R$ 1.240,00  Art. 21, I  limit R$ 500,00`.
+
+## Steps
+
+Each node records what it did, and the conversation view returns the record as `steps`: the data the
+"Bastidores" panel draws (`web/components/Backstage.tsx`; the rules behind it, `turnsOf` and `litPath`, are in
+`web/lib/backstage.ts`). The graph in that panel is drawn by hand in `web/lib/graph-layout.ts` (node positions and
+edge paths); a test compares it with `web/lib/agent-graph.json`, so a node or edge added to the code breaks the
+test until it is placed. The panel shows actions and data (the tools called, the passages found, the
+policy's verdict, the human's decision), not a "reasoning" of the model, so it can be audited.
+
+**Why record instead of reading the checkpoint history.** Three reasons: the history has no structured
+passages or policy verdict (only the text the model read); it would be read again on every poll of the screen;
+and its format changes between LangGraph versions.
+
+**The reducer.** `AgentState.steps` is `Annotated[list[dict], operator.add]`: a node returns the steps it
+wrote, and LangGraph appends them to the list in the same checkpoint as the node's other writes. A step is a
+plain dict (`Step.model_dump(mode="json")`), like the rest of the state, and nobody edits one after it is
+written. A conversation saved before steps existed has no `steps` key and the view returns `[]`. Every step
+carries its `turn` (`current_turn`: how many messages the passenger has sent), its `node` and `duration_ms`.
+The price is configuration, not state: the state keeps tokens only, and the service adds `cost_usd` to each
+model step (zero in `scripted` mode, like the conversation's usage).
+
+| `kind` | Node | What it records |
+|---|---|---|
+| `model` | `agent` | tokens in and out, the names of the tools asked for, and `limited` (the turn's call limit or the deadline stopped it: no call, zero tokens) |
+| `tool` | `tools` (or `agent`) | one per call: tool, arguments, `ok`, the result (cut at 600 characters) and, for `search_rules`, the passages (article, heading, text cut at 400). `ok` is false for a refused call: bad arguments, an unknown tool, `request_refund` next to another tool, a search past the deadline. A call whose JSON the provider could not parse is answered by `agent`, so its step says `node="agent"` |
+| `policy` | `check_refund` | the verdict: booking, basis, eligibility, denial, amount, article, the approval limit, and `outcome` (`denied`, `auto`, `needs_approval`, `already_paid`, `invalid`). The fields come from `RefundAssessment` and the request, never from the tool text |
+| `approval` | `human_approval` | `approved`, the human's `note` as given, and `waited_seconds` |
+| `refund` | `execute_refund` | the amount and `outcome` (`executed`, `replayed` when the ledger had already paid it, `failed`) |
+
+In the HTTP API the five are a union discriminated by `kind` (`oneOf` with a `discriminator` mapping in
+`openapi.json`); there is no new route.
+
+**A pause is not a step.** While the graph waits, the view's `status` is already `awaiting_approval`, and the
+panel knows it is stopped at `human_approval`. The `approval` step is written by the run that resumes.
+
+**The double-resume trap.** `human_approval` runs again from its first line on resume (see "The resume trap").
+`interrupt()` raises on the first run, before the node reaches its `return`, and LangGraph saves only the
+interrupt (and the resume value) for a task that interrupted, never its writes (checked in
+`langgraph/pregel/_runner.py`, `commit`). So nothing is recorded while the graph waits. On resume the node runs
+again, `interrupt()` returns the answer, and the step is written once with the node's other writes, in the
+checkpoint of the node's completion. Resuming again (a repeated `decide`, or a resume after `execute_refund`
+crashed) does not run the finished node a second time. The tests resume twice, and resume after a crash in
+`execute_refund`, and count one `approval` and one `refund`.
+
+## Prompt notes
+
+What task 7.2 changed in the prompt (`agent/prompts.py`), the tool descriptions and the graph, and why. Each
+change was checked with `demo --live` on `delay-5h`, three runs in a row.
+
+- **Act in the turn the passenger asks.** The model said "vou enviar o pedido" and waited for another message,
+  although "quero meu dinheiro de volta" already counts as consent. The prompt now says to act in the same answer.
+- **"Um atendente da nossa equipe", never "o sistema".** The passenger read that "o sistema" processed the
+  refund, which sounds cold and hides the human step the demo is about (Cauê's choice, 2026-12-09).
+- **The notice before the pause is written by the code.** Asked in the prompt and in the `request_refund`
+  description, the model still paused without a word in 3 of 3 runs: with effort `none` it almost never writes
+  text in the message that calls a tool. `check_refund` now adds `APPROVAL_NOTICE` (with the amount) to that
+  same message, as a text block before the call (`_with_notice`); a new message between a call and its result
+  would break the order the provider requires. The prompt tells the model not to repeat it.
+- **The paid answer says amount, article and deadline.** "Diga apenas o que o sistema respondeu" made it one
+  bare line with no article. It now names the amount the system confirmed, the article and, if found, the
+  deadline with its article (Art. 29).
+- **Cite the article that grants the right.** In 2 of 3 runs the model cited the article on how a refund is
+  paid (Art. 30) as the basis. The prompt describes which article to cite instead of naming it, so "never cite
+  an article the search did not return" still holds.
+- **Plain text.** The web app shows the text as it is, and the model wrote `**bold**` in 1 of 3 runs.
+- **The rebooking is confirmed with its article.** `cancelled` ended with the new flight and no article in 3
+  of 3 runs; the prompt now asks for the flight's details and the article, as for a paid refund.
+- **The agent speaks for the company.** Asked about something the rules leave to the airline (a dog in the
+  cabin), it told the passenger to "consultar a Layover", which is itself. It now says "nossa equipe".
+
+Checked on 2026-12-09, three runs each: the four scenarios reach their outcome with the article cited; a
+baggage question gets Art. 14; a question the rules do not settle gets "the rules do not define it", with no
+invented answer.
 
 ## Retrieval
 
@@ -214,13 +380,15 @@ polling while the status is `awaiting_approval` or `running`.
 holds no rule. The service's exceptions become answers in `api/app.py`, with one error shape,
 `{"error": {"code", "message"}}`: `scenario_not_found`, `conversation_not_found` and `approval_not_found`
 (404), `awaiting_approval` and `conversation_busy` (409), `invalid_request` (422; the message names the
-fields, never the values), `service_unavailable` (503: the database did not answer) and `internal_error`
+fields, never the values), `mode_unavailable` (503: the conversation's mode has no graph in this server) and
+`service_unavailable` (503: the database did not answer) and `internal_error`
 (500: anything else). The 503 and the 500 carry the CORS headers too: a small middleware inside
 `CORSMiddleware` catches what no handler took, because Starlette's own 500 handler sits outside it and the
 browser would report a "CORS failure" that hides the cause. The endpoints are plain `def`: the service and
 the connection pool are synchronous, and FastAPI runs them in its thread pool. The responses are the
 service's views, so `/openapi.json` describes them and
 the web app can generate its types from it.
+`GET /api/conversations/{id}` also returns the conversation's `steps` (see "Steps").
 
 ## The web app
 
