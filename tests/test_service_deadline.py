@@ -58,7 +58,13 @@ REFUND = _call(
 SEARCH = _call("search_rules", {"query": "atraso"}, "s1")
 
 
-def _service(script: list[tuple[AIMessage, float]], **settings) -> tuple[ConversationService, list]:
+class Crash(Exception):
+    """Stands for the process dying in the middle of a run."""
+
+
+def _service(
+    script: list[tuple[AIMessage | Crash, float]], **settings
+) -> tuple[ConversationService, list]:
     """A service whose model answers `script` in order; each answer takes the given seconds."""
     clock = Clock()
     calls: list[int] = []
@@ -74,6 +80,8 @@ def _service(script: list[tuple[AIMessage, float]], **settings) -> tuple[Convers
 
         def _generate(self, messages, stop=None, run_manager=None, **kwargs):
             reply, seconds = queue.pop(0)
+            if isinstance(reply, Crash):
+                raise reply
             calls.append(1)
             clock.now += timedelta(seconds=seconds)
             return ChatResult(generations=[ChatGeneration(message=reply)])
@@ -136,6 +144,54 @@ def test_the_run_that_resumes_after_a_decision_gets_its_own_new_deadline():
     view = service.get(conversation_id)
     assert len(calls) == 2  # request_refund, then the search call
     assert view.messages[-1].text == TURN_LIMIT_TEXT
+
+
+def test_the_finish_of_a_cut_run_and_the_new_message_share_one_deadline():
+    # The process died after the search, so the turn has a model call left. The next message
+    # finishes that run first, and the finishing call takes 60 s, past the 50 s deadline. The new
+    # message runs under the same lease, so it must not get a deadline of its own: it ends with
+    # the apology, without a model call, and the request stays inside the lease.
+    service, calls = _service(
+        [
+            (SEARCH, 0),
+            (Crash("the process died"), 0),
+            (AIMessage(content="Conforme o Art. 21."), 60),
+            (AIMessage(content="never said"), 0),
+        ]
+    )
+    conversation_id = service.start("delay-5h", None).id
+    with pytest.raises(Crash):
+        service.send(conversation_id, "Oi")
+    assert len(calls) == 1
+
+    view = service.send(conversation_id, "E sobre a bagagem?")
+
+    assert len(calls) == 2  # the finishing call only; "never said" was not asked for
+    assert [message.text for message in view.messages if message.role == "agent"] == [
+        "Conforme o Art. 21.",
+        TURN_LIMIT_TEXT,
+    ]
+
+
+def test_a_cut_run_that_is_finished_alone_gets_a_deadline_too():
+    # The same finish, through `get` (the web app's poll): the run resumes with the request's
+    # deadline, and its one model call is allowed because it starts before it.
+    service, calls = _service(
+        [
+            (SEARCH, 0),
+            (Crash("the process died"), 0),
+            (AIMessage(content="Conforme o Art. 21."), 60),
+        ]
+    )
+    conversation_id = service.start("delay-5h", None).id
+    with pytest.raises(Crash):
+        service.send(conversation_id, "Oi")
+
+    view = service.get(conversation_id)
+
+    assert view.status == "active"
+    assert view.messages[-1].text == "Conforme o Art. 21."
+    assert len(calls) == 2
 
 
 # --- the startup check --------------------------------------------------------------------------

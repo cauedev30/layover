@@ -19,7 +19,8 @@ class Mode(StrEnum):
     SCRIPTED = "scripted"
 
 
-# One run of the graph must fit inside the conversation lease (2 minutes, see `service.RUN_LEASE`).
+# One request (every run of the graph under one lease) must fit inside the conversation lease
+# (2 minutes, see `service.RUN_LEASE`).
 # OpenAI's own defaults (about 10 minutes, 2 retries) would not; the model and the embedder both
 # use these. `build_service` checks that the deadline plus one call's budget stays under the lease.
 OPENAI_TIMEOUT_SECONDS = 15.0

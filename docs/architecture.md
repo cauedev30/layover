@@ -151,9 +151,11 @@ for tests and `scripted` mode.
     `LAYOVER_OPENAI_TIMEOUT_SECONDS` (15) and `LAYOVER_OPENAI_MAX_RETRIES` (1), because the client's own
     defaults (about 10 minutes, 2 retries) would outlive the lease. One call is then at most
     15 x (1 + 1) = 30 seconds.
-  - The service sets a deadline whenever it starts a run (a new message, a resume after a decision, the end of
-    a cut run): `LAYOVER_RUN_DEADLINE_SECONDS` (50) from now, passed in the run's `config["configurable"]`, not
-    in the checkpointed state. The `agent` node checks it before each model call, and past it the turn ends
+  - The service sets one deadline per request, when it takes the conversation's lease: `LAYOVER_RUN_DEADLINE_SECONDS`
+    (50) from then, passed in each run's `config["configurable"]`, not in the checkpointed state. A request can
+    run the graph more than once under the lease (finish a cut run, resume a decided pause, then the new
+    message), and all of those runs share that deadline, so the lease covers the whole request; a run that starts
+    after it ends at once with the apology. The `agent` node checks it before each model call, and past it the turn ends
     with the fixed apology (the same path as the per-turn call limit). The `tools` node checks it before
     `search_rules`, the only tool that calls OpenAI, and answers that call with an error text instead. A run
     with no deadline in its config (the demo, most tests) behaves as before.

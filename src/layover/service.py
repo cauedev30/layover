@@ -235,10 +235,10 @@ class ConversationService:
         conversation = self._load(conversation_id)
         graph = self._graph_for(conversation)
         config = _config(conversation.id)
-        with self._run_lease(conversation.id) as held:
-            if not held:
+        with self._run_lease(conversation.id) as deadline:
+            if deadline is None:
                 raise ConversationBusy(conversation.id)
-            snapshot = self._settle(conversation)
+            snapshot = self._settle(conversation, deadline)
             if snapshot.interrupts:
                 # A new message would drop the pause, and the approved refund would never be paid.
                 raise ConversationAwaitingApproval(conversation.id)
@@ -247,7 +247,7 @@ class ConversationService:
                 # The booking's dates are relative to when the conversation started, not to now.
                 booking = build_booking(conversation.scenario_id, conversation.created_at)
                 graph_input["booking"] = booking.model_dump(mode="json")
-            self._run(graph, graph_input, conversation, "turn")
+            self._run(graph, graph_input, conversation, "turn", deadline)
             snapshot = graph.get_state(config)
         return self._view_of(conversation, snapshot)
 
@@ -263,9 +263,9 @@ class ConversationService:
         """
         conversation = self._load(conversation_id)
         graph = self._graph_for(conversation)
-        with self._run_lease(conversation.id) as held:
-            if held:
-                snapshot = self._settle(conversation)
+        with self._run_lease(conversation.id) as deadline:
+            if deadline is not None:
+                snapshot = self._settle(conversation, deadline)
             else:
                 snapshot = graph.get_state(_config(conversation.id))
         return self._view_of(conversation, snapshot)
@@ -294,9 +294,9 @@ class ConversationService:
             raise ApprovalNotFound(request_id) from None
         conversation = self._conversations.get(decided.thread_id)
         if conversation is not None:
-            with self._run_lease(conversation.id) as held:
-                if held:
-                    self._continue(conversation, decided)
+            with self._run_lease(conversation.id) as deadline:
+                if deadline is not None:
+                    self._continue(conversation, decided, deadline)
         current = self._ledger.get(request_id)
         assert current is not None
         return _approval_view(current)
@@ -311,7 +311,9 @@ class ConversationService:
         if on_close is not None:
             on_close()
 
-    def _continue(self, conversation: Conversation, decided: RefundRequest) -> None:
+    def _continue(
+        self, conversation: Conversation, decided: RefundRequest, deadline: datetime
+    ) -> None:
         graph = self._graph_for(conversation)
         config = _config(conversation.id)
         snapshot = graph.get_state(config)
@@ -331,10 +333,11 @@ class ConversationService:
                 Command(resume=answer),
                 conversation,
                 "resume",
+                deadline,
                 approval_wait_seconds=waited,
             )
         elif self._was_cut(snapshot):
-            self._run(graph, None, conversation, "resume")
+            self._run(graph, None, conversation, "resume", deadline)
 
     def _run(
         self,
@@ -342,20 +345,19 @@ class ConversationService:
         graph_input: Any,
         conversation: Conversation,
         trace_name: Literal["turn", "resume"],
+        deadline: datetime,
         *,
         approval_wait_seconds: float | None = None,
     ) -> None:
-        """Run or resume the graph with a deadline for this run, counted from now, and traced.
+        """Run or resume the graph until `deadline` (the lease's, see `_run_lease`), and traced.
 
         Every start of the graph comes through here (a new message, a resume after a decision,
-        the end of a cut run), so no run can outlast the lease and every run lands in the
+        the end of a cut run), so no request can outlast the lease and every run lands in the
         conversation's Langfuse session. `trace_name` is `turn` for a passenger's message and
         `resume` for the rest (a decision, or a run a dead process left half done).
         """
         config = _config(conversation.id)
-        config["configurable"][RUN_DEADLINE] = self._clock() + timedelta(
-            seconds=self._settings.run_deadline_seconds
-        )
+        config["configurable"][RUN_DEADLINE] = deadline
         config["callbacks"] = self._tracing.callbacks()
         config["metadata"] = self._tracing.metadata(
             conversation, trace_name=trace_name, approval_wait_seconds=approval_wait_seconds
@@ -379,7 +381,7 @@ class ConversationService:
             raise ConversationNotFound(conversation_id)
         return conversation
 
-    def _resume_if_decided(self, conversation: Conversation) -> Any:
+    def _resume_if_decided(self, conversation: Conversation, deadline: datetime) -> Any:
         """The graph's snapshot, after resuming a pause whose request is no longer pending.
 
         Safe to repeat: the resume answer comes from the ledger and its `execute` is idempotent.
@@ -389,33 +391,40 @@ class ConversationService:
         if snapshot.interrupts:
             request = self._ledger.get(snapshot.interrupts[0].value["request_id"])
             if request is not None and request.status != RefundStatus.PENDING:
-                self._continue(conversation, request)
+                self._continue(conversation, request, deadline)
                 snapshot = graph.get_state(_config(conversation.id))
         return snapshot
 
     @contextmanager
-    def _run_lease(self, conversation_id: str) -> Iterator[bool]:
-        """Try to take the right to run this conversation's graph; yields whether it was taken.
+    def _run_lease(self, conversation_id: str) -> Iterator[datetime | None]:
+        """Try to take the right to run this conversation's graph.
 
-        A fresh owner per run, and only the owner gives the lease back, so a request whose lease
-        ran out cannot free the one that took over.
+        Yields the request's deadline when the lease was taken, and None when it was not. One
+        request can run the graph more than once under the lease (finish a cut run, resume a
+        decided pause, then the new message), so the deadline is set here, once, and every run
+        under the lease stops at it: the lease covers the whole request, not each run. A run
+        that starts after it ends at once with the apology.
+
+        A fresh owner per request, and only the owner gives the lease back, so a request whose
+        lease ran out cannot free the one that took over.
         """
         owner = uuid4().hex
         held = self._conversations.acquire_run(conversation_id, owner, RUN_LEASE)
+        deadline = self._clock() + timedelta(seconds=self._settings.run_deadline_seconds)
         try:
-            yield held
+            yield deadline if held else None
         finally:
             if held:
                 self._conversations.release_run(conversation_id, owner)
 
-    def _settle(self, conversation: Conversation) -> Any:
+    def _settle(self, conversation: Conversation, deadline: datetime) -> Any:
         """The snapshot after mending what a dead process left. Call it holding the lease."""
-        snapshot = self._resume_if_decided(conversation)
+        snapshot = self._resume_if_decided(conversation, deadline)
         if self._was_cut(snapshot):
             # The process died during the last run. Finish it, or its half-done step (a refund
             # about to be paid, say) would be skipped by whatever comes next.
             graph = self._graph_for(conversation)
-            self._run(graph, None, conversation, "resume")
+            self._run(graph, None, conversation, "resume", deadline)
             snapshot = graph.get_state(_config(conversation.id))
         return snapshot
 
