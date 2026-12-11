@@ -4,9 +4,9 @@ The eval set is a fixed list of passenger conversations, each with the outcome t
 agent over it gives a number for quality, so a change to a prompt, a tool or the model can be compared with the
 last one, and CI can fail when the number drops.
 
-This page grows with stage 8. Today it covers the case set and its checks (task 8.1), the two deterministic
-scores (task 8.2), the judge (task 8.3), and the command that runs it all, the report, the gate and the Langfuse
-mirror (task 8.4); the sections for the calibration, the minimums and CI are stubs.
+This page covers the case set and its checks, the deterministic scores, the judge, the command that runs it all
+(report, gate and Langfuse mirror), the calibration of the judge, the minimums, and the workflow that runs the
+evals in CI.
 
 ## The case set
 
@@ -360,4 +360,48 @@ Raising the minimums is the natural follow-up of any change that improves those 
 
 ## CI
 
-_To be written in task 8.6._
+`.github/workflows/evals.yml` (workflow `Evals`) runs the evals on GitHub, so a change that makes the agent worse
+turns the pull request red. It is separate from `ci.yml` because it spends money and needs secrets.
+
+**When it runs.** On a pull request, and on a push to `main`, that changes `src/layover/agent/**`,
+`src/layover/rag/**`, `src/layover/evals/**`, `evals/**`, `data/**` or the workflow itself; and by hand
+(`workflow_dispatch`, from the Actions tab). A new push to the same pull request cancels the older run.
+
+**What it does**, in order:
+
+1. Checks that the four secrets are available (below). If not, it stops here, green (next section).
+2. Checks out the code, installs the dependencies (`uv sync --locked`) and starts PostgreSQL from the compose file,
+   as `ci.yml` does.
+3. `python -m layover.bootstrap` with `LAYOVER_MODE=live`: indexes the rules with OpenAI's embedder (the run
+   refuses to start on rules made by another embedder).
+4. `python -m layover.evals run --langfuse --out results.json > report.md`: the 28 cases with the real agent and
+   judge, mirrored in Langfuse.
+5. Copies `report.md` into the job summary and uploads `results.json` and `report.md` as the artifact
+   `evals-results` (kept 14 days). Both happen even if the run itself failed halfway.
+6. `python -m layover.evals gate results.json`: the step that turns the job red. **If the job is red, the gate
+   failed**: a score is under `evals/thresholds.json` (the "Gate failed" lines in the log say which).
+
+**The secrets.** Four repository secrets, set once from a terminal logged in to GitHub (each command asks for the
+value; none is written in the repository):
+
+```bash
+gh secret set OPENAI_API_KEY
+gh secret set LANGFUSE_PUBLIC_KEY
+gh secret set LANGFUSE_SECRET_KEY
+gh secret set LANGFUSE_BASE_URL
+```
+
+**Without secrets** (a pull request from a fork or from Dependabot never receives them, and they may not be set
+yet) the job is **green**: the first step writes a notice and a job summary that names the missing variables, and
+every other step is skipped. A red job therefore always means the gate failed (or the run itself broke), never a
+missing secret.
+
+**Where to read the result.** The job summary of the run (the report: the summary table and what failed); the
+`evals-results` artifact (`results.json`, with every answer); and Langfuse, dataset `layover-evals`, one
+experiment per run, named `eval-<UTC time>`.
+
+**Cost.** Each run is the 28 cases on the real model, a few cents (the three measured runs cost about
+US$ 0.02 each for the agent, plus the judge). The path filter keeps it from running on changes that cannot affect
+the agent.
+
+Example of a red run: _link added after the demo PR_.

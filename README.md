@@ -252,7 +252,8 @@ about US$ 0.001. A conversation made in one mode is read only by a server in the
 The agent's quality is measured on a fixed set of 28 passenger conversations ([docs/evals.md](docs/evals.md)).
 `python -m layover.evals run [--langfuse]` runs them with the real model and the real judge (it spends cents),
 prints the report and writes `results.json`; `python -m layover.evals gate results.json` fails when the numbers
-are under the minimums in `evals/thresholds.json`.
+are under the minimums in `evals/thresholds.json`. The evals also run in CI on every pull request that touches the agent, the rules or the evals themselves,
+and the pull request turns red when the numbers drop ([docs/evals.md#ci](docs/evals.md#ci)).
 
 ## Limits
 
