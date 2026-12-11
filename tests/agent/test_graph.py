@@ -9,10 +9,10 @@ from langgraph.types import Command
 from layover.agent.deps import Deps
 from layover.agent.graph import build_graph, run_graph
 from layover.agent.nodes import (
-    APPROVAL_NOTICE,
     MAX_MODEL_CALLS_PER_TURN,
     TURN_LIMIT_TEXT,
     _with_notice,
+    approval_notice,
 )
 from layover.agent.prompts import build_system_prompt
 from layover.agent.scripted import ScriptedChatModel, call, say
@@ -22,7 +22,9 @@ from layover.agent.tools import (
     REFUND_FAILED,
     REFUND_REJECTED,
 )
+from layover.citations import extract_articles
 from layover.domain.models import BookingStatus
+from layover.domain.policy import RefundBasis
 from layover.domain.refunds import InMemoryRefundLedger, RefundStatus
 from layover.domain.scenarios import alternative_flights, build_booking, make_booking
 from layover.rag.static import SAMPLE_RULES, StaticRetriever
@@ -205,8 +207,13 @@ def test_the_pause_tells_the_passenger_in_the_message_that_asks_for_the_refund()
     messages = graph.get_state(_config()).values["messages"]
     asking = messages[-1]
     assert [c["name"] for c in asking.tool_calls] == ["request_refund"]
-    assert asking.text == APPROVAL_NOTICE.format(amount="R$ 1.240,00")
-    assert "atendente da nossa equipe" in asking.text
+    assert asking.text == (
+        "Pelo Art. 21, I da Resolução 400, o atraso de mais de 4 horas dá direito ao reembolso "
+        "integral. Enviei seu pedido de reembolso de R$ 1.240,00. Como o valor passa do limite "
+        "de aprovação automática, um atendente da nossa equipe precisa aprová-lo. Você recebe a "
+        "resposta aqui assim que ele decidir."
+    )
+    assert extract_articles(asking.text) == ["21"]
     # get_booking and request_refund: the notice replaced the call's message, it added none.
     assert sum(1 for m in messages if isinstance(m, AIMessage) and m.tool_calls) == 2
 
@@ -217,6 +224,79 @@ def test_the_pause_tells_the_passenger_in_the_message_that_asks_for_the_refund()
     position = next(i for i, m in enumerate(after) if m.id == asking.id)
     assert isinstance(after[position + 1], ToolMessage)
     assert after[position + 1].tool_call_id == asking.tool_calls[0]["id"]
+
+
+_WAIT = (
+    "Enviei seu pedido de reembolso de R$ 1.240,00. Como o valor passa do limite de aprovação "
+    "automática, um atendente da nossa equipe precisa aprová-lo. Você recebe a resposta aqui "
+    "assim que ele decidir."
+)
+
+
+@pytest.mark.parametrize(
+    ("basis", "article", "right", "articles"),
+    [
+        (
+            RefundBasis.DELAY,
+            "Art. 21, I",
+            "Pelo Art. 21, I da Resolução 400, o atraso de mais de 4 horas dá direito ao "
+            "reembolso integral.",
+            ["21"],
+        ),
+        (
+            RefundBasis.CANCELLATION,
+            "Art. 21, II",
+            "Pelo Art. 21, II da Resolução 400, o cancelamento do voo dá direito ao reembolso "
+            "integral.",
+            ["21"],
+        ),
+        (
+            RefundBasis.WITHDRAWAL,
+            "Art. 11",
+            "Pelo Art. 11 da Resolução 400, a desistência em até 24 horas da compra, feita com "
+            "7 dias ou mais de antecedência do voo, dá direito ao reembolso integral.",
+            ["11"],
+        ),
+    ],
+)
+def test_the_approval_notice_states_the_right_and_the_article_of_each_basis(
+    basis, article, right, articles
+):
+    notice = approval_notice(basis, article, 124_000)
+
+    assert notice == f"{right} {_WAIT}"
+    assert extract_articles(notice) == articles
+
+
+def test_a_cancellation_above_the_limit_pauses_with_its_article_in_the_notice():
+    ledger = InMemoryRefundLedger()
+    graph = build_graph(
+        _deps(_model(LAY002=_refund_script("LAY002", "CANCELLATION")), ledger), InMemorySaver()
+    )
+
+    run_graph(graph, _start("cancelled"), _config())
+
+    asking = graph.get_state(_config()).values["messages"][-1]
+    assert asking.text.startswith("Pelo Art. 21, II da Resolução 400, o cancelamento do voo")
+    assert "R$ 890,00" in asking.text
+    assert extract_articles(asking.text) == ["21"]
+
+
+def test_a_withdrawal_above_the_limit_pauses_with_its_article_in_the_notice():
+    booking = make_booking(NOW, fare_cents=90_000, purchased_hours_ago=2, departs_in_days=15)
+    ledger = InMemoryRefundLedger()
+    graph = build_graph(
+        _deps(_model(**{booking.code: _refund_script(booking.code, "WITHDRAWAL")}), ledger),
+        InMemorySaver(),
+    )
+    start = {**_start("delay-5h"), "booking": booking.model_dump(mode="json")}
+
+    run_graph(graph, start, _config())
+
+    asking = graph.get_state(_config()).values["messages"][-1]
+    assert asking.text.startswith("Pelo Art. 11 da Resolução 400, a desistência em até 24 horas")
+    assert "R$ 900,00" in asking.text
+    assert extract_articles(asking.text) == ["11"]
 
 
 def test_a_refund_paid_without_a_pause_gets_no_notice():
@@ -290,7 +370,7 @@ def test_rejecting_executes_nothing_and_the_agent_explains():
     assert "não aprovou" in result["messages"][-1].content
     # The message that asked (now with the notice) is still followed by its own result.
     messages = result["messages"]
-    asking = next(i for i, m in enumerate(messages) if m.text.startswith("Enviei seu pedido"))
+    asking = next(i for i, m in enumerate(messages) if "Enviei seu pedido" in m.text)
     assert messages[asking + 1].tool_call_id == messages[asking].tool_calls[0]["id"]
 
 

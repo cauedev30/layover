@@ -270,9 +270,14 @@ change was checked with `demo --live` on `delay-5h`, three runs in a row.
   refund, which sounds cold and hides the human step the demo is about (Cauê's choice, 2026-12-09).
 - **The notice before the pause is written by the code.** Asked in the prompt and in the `request_refund`
   description, the model still paused without a word in 3 of 3 runs: with effort `none` it almost never writes
-  text in the message that calls a tool. `check_refund` now adds `APPROVAL_NOTICE` (with the amount) to that
+  text in the message that calls a tool. `check_refund` now adds the notice (`approval_notice`) to that
   same message, as a text block before the call (`_with_notice`); a new message between a call and its result
-  would break the order the provider requires. The prompt tells the model not to repeat it.
+  would break the order the provider requires. The prompt tells the model not to repeat it. The notice states
+  the passenger's right and its article first ("Pelo Art. 21, I da Resolução 400, o atraso de mais de 4 horas
+  dá direito ao reembolso integral."), then the amount and the wait for a human. The article comes from the
+  policy's assessment (`assess_refund`), so the domain still decides it; the sentence for each basis lives in
+  `nodes.py`. Why: the first evals (8.5) scored the approval cases 0 on citation and correctness, because the
+  last words the passenger read named neither the right nor the article.
 - **The paid answer says amount, article and deadline.** "Diga apenas o que o sistema respondeu" made it one
   bare line with no article. It now names the amount the system confirmed, the article and, if found, the
   deadline with its article (Art. 29).
