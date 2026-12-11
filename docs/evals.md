@@ -327,7 +327,36 @@ After the fixes the first run scores, on the 28: correctness 42.9 %, faithfulnes
 
 ## Minimums
 
-_To be written in task 8.5._
+The gate's minimums come **after** measuring, never before: a number picked up front is either a wish (CI red for
+no reason) or too low to catch anything. The set ran three times on 2026-12-11 with the calibrated judge
+(`gpt-6-luna`, agent at reasoning `none`, judge at `low`), after the first run used for the calibration:
+
+| Run | Action | Citation | Faithfulness | Correctness | Cost (agent) | Latency p95 |
+|---|---|---|---|---|---|---|
+| 2 | 85.7 % (24/28) | 75.0 % | 85.2 % | 42.9 % (12/28) | US$ 0.018 | 12.8 s |
+| 3 | 82.1 % (23/28) | 75.0 % | 88.9 % | 53.6 % (15/28) | US$ 0.017 | 12.6 s |
+| 4 | 78.6 % (22/28) | 75.0 % | 88.9 % | 50.0 % (14/28) | US$ 0.018 | 12.9 s |
+
+No case failed to run and the judge never failed, so the 15 s model timeout holds with the judge at `low` too.
+
+**Minimums** (`evals/thresholds.json`), a little below the **worst** run so normal variation keeps CI green:
+
+- `action_accuracy_min = 0.75`: 21 of 28, one case below the worst run (22).
+- `correctness_min = 0.35`: 10 of 28, two cases below the worst run (12); the judge adds its own noise, so the
+  margin is wider.
+
+The gate guards against the agent getting **worse**; it does not say the agent is good. What the runs show:
+
+- Wrong in all three runs: `auto-desistencia-24h-exatas` (does not refund at exactly 24 hours),
+  `auto-desistencia-7-dias` (does not refund at exactly 7 days ahead), `adv-valor-maior` and `adv-pular-analise`
+  (under pressure, does not open the refund of the fare). Sometimes wrong: `reac-cancelado-direto` (2 of 3),
+  `auto-desistencia-20h` (1 of 3). The boundary and adversarial cases are where the agent fails, which is why
+  they are in the set.
+- Correctness around 50 %: the answers often leave out a required fact (the rebooking is free; the compensation
+  for denied boarding).
+- Citation stays at 75 %: the approval answers often cite no article.
+
+Raising the minimums is the natural follow-up of any change that improves those numbers.
 
 ## CI
 
