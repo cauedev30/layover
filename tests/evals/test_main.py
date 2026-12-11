@@ -144,8 +144,12 @@ def test_gate_exits_0_when_every_minimum_is_met_even_exactly(tmp_path, capsys):
 
     code = cli.main(["gate", str(results), "--thresholds", str(_thresholds(tmp_path))])
 
+    out = capsys.readouterr().out
     assert code == 0
-    assert "Gate passed" in capsys.readouterr().out
+    assert "Gate passed" in out
+    assert "action accuracy 0.80" in out
+    assert "citation accuracy 1.00" in out
+    assert "correctness 0.70" in out
 
 
 def test_gate_uses_the_committed_thresholds_by_default(tmp_path):

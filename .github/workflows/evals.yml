@@ -10,18 +10,28 @@ on:
     paths:
       - "src/layover/agent/**"
       - "src/layover/rag/**"
+      - "src/layover/citations.py"
+      - "src/layover/domain/**"
+      - "src/layover/config.py"
       - "src/layover/evals/**"
       - "evals/**"
       - "data/**"
       - ".github/workflows/evals.yml"
+      - "pyproject.toml"
+      - "uv.lock"
   pull_request:
     paths:
       - "src/layover/agent/**"
       - "src/layover/rag/**"
+      - "src/layover/citations.py"
+      - "src/layover/domain/**"
+      - "src/layover/config.py"
       - "src/layover/evals/**"
       - "evals/**"
       - "data/**"
       - ".github/workflows/evals.yml"
+      - "pyproject.toml"
+      - "uv.lock"
   workflow_dispatch:
 
 permissions:

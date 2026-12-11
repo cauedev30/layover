@@ -112,6 +112,7 @@ def _gate(args: argparse.Namespace) -> int:
         return 1
     print(
         f"Gate passed: action accuracy {summary.action_accuracy:.2f}, "
+        f"citation accuracy {summary.citation_accuracy:.2f}, "
         f"correctness {summary.correctness_mean:.2f}."
     )
     return 0

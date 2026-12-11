@@ -371,7 +371,10 @@ Raising the minimums is the natural follow-up of any change that improves those 
 turns the pull request red. It is separate from `ci.yml` because it spends money and needs secrets.
 
 **When it runs.** On a pull request, and on a push to `main`, that changes `src/layover/agent/**`,
-`src/layover/rag/**`, `src/layover/evals/**`, `evals/**`, `data/**` or the workflow itself; and by hand
+`src/layover/rag/**`, `src/layover/evals/**`, `src/layover/citations.py`, `src/layover/domain/**`,
+`src/layover/config.py`, `evals/**`, `data/**`, `pyproject.toml`, `uv.lock` or the workflow itself (everything that can
+move the gated scores: the agent, the rule search, the citation check, the refund policy, the settings and the
+dependencies); and by hand
 (`workflow_dispatch`, from the Actions tab). A new push to the same pull request cancels the older run.
 
 **What it does**, in order:
@@ -385,8 +388,9 @@ turns the pull request red. It is separate from `ci.yml` because it spends money
    judge, mirrored in Langfuse.
 5. Copies `report.md` into the job summary and uploads `results.json` and `report.md` as the artifact
    `evals-results` (kept 14 days). Both happen even if the run itself failed halfway.
-6. `python -m layover.evals gate results.json`: the step that turns the job red. **If the job is red, the gate
-   failed**: a score is under `evals/thresholds.json` (the "Gate failed" lines in the log say which).
+6. `python -m layover.evals gate results.json`: the step that turns the job red. **If the job is red, either the gate
+   failed** (a score is under `evals/thresholds.json`; the "Gate failed" lines in the log say which) **or the run
+   itself broke** (an earlier step failed: the log of that step says why).
 
 **The secrets.** Four repository secrets, set once from a terminal logged in to GitHub (each command asks for the
 value; none is written in the repository):
@@ -408,7 +412,7 @@ missing secret.
 experiment per run, named `eval-<UTC time>`.
 
 **Cost.** Each run is the 28 cases on the real model, a few cents (the three measured runs cost about
-US$ 0.02 each for the agent, plus the judge). The path filter keeps it from running on changes that cannot affect
-the agent.
+US$ 0.02 each for the agent, plus the judge). The path filter keeps it from running on changes that cannot move the
+scores (docs, the web screens, the API routes), but it does run on a dependency bump (`uv.lock`), which can.
 
 Example of a red run: [pull request #6](https://github.com/cauedev30/layover/pull/6) removes from the prompt the instruction to search the rules and cite the article. Citation falls from 0.79 to 0.00 and the gate fails (`citation accuracy 0.00 is below the minimum 0.60`); the pull request was closed without merging.
