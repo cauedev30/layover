@@ -45,7 +45,7 @@ from layover.domain.scenarios import alternative_flights, build_booking, list_sc
 from layover.observability.tracing import Tracing, build_tracing
 from layover.rag.embeddings import build_embedder
 from layover.rag.retriever import VectorRetriever
-from layover.rag.store import RuleStore
+from layover.rag.store import RuleStore, require_rules_of
 from layover.storage.conversations import Conversation, ConversationStore
 from layover.storage.db import create_pool
 from layover.storage.refunds import PostgresRefundLedger
@@ -497,24 +497,6 @@ class ConversationService:
         return ModelStepView(**step.model_dump(), cost_usd=cost)
 
 
-def _require_rules_of(store: RuleStore, embedder_name: str) -> None:
-    """Refuse to start on rules the live embedder did not make.
-
-    Every rule search would fail, and the agent would answer that it cannot look the rule up: the
-    headline feature, silently gone. Re-indexing here would spend money and hide the cause, so the
-    refusal only names the command that fixes it.
-    """
-    stored = store.embedder_name()
-    if stored == embedder_name:
-        return
-    found = f"were embedded with {stored!r}" if stored is not None else "are not stored at all"
-    raise ValueError(
-        f"LAYOVER_MODE=live needs the rules embedded with {embedder_name!r}, but they {found}. "
-        "Run `python -m layover.bootstrap` with LAYOVER_MODE=live (it re-indexes them, which "
-        "calls the embedding API) and start the service again."
-    )
-
-
 def build_service(settings: Settings) -> ConversationService:
     """The service on the PostgreSQL in `settings`. It makes no tables: run the bootstrap first.
 
@@ -542,7 +524,7 @@ def build_service(settings: Settings) -> ConversationService:
         store = RuleStore(pool)
         embedder = build_embedder(settings)
         if live:
-            _require_rules_of(store, embedder.name)
+            require_rules_of(store, embedder.name)
         retriever = VectorRetriever(store, embedder)
         checkpointer = PostgresSaver(pool)
 
