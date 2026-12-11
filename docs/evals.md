@@ -4,8 +4,8 @@ The eval set is a fixed list of passenger conversations, each with the outcome t
 agent over it gives a number for quality, so a change to a prompt, a tool or the model can be compared with the
 last one, and CI can fail when the number drops.
 
-This page grows with stage 8. Today it covers the case set and its checks (task 8.1); the sections for the
-scores, the judge, the minimums and CI are stubs.
+This page grows with stage 8. Today it covers the case set and its checks (task 8.1) and the two deterministic
+scores (task 8.2); the sections for the judge, the minimums and CI are stubs.
 
 ## The case set
 
@@ -37,7 +37,7 @@ scores, the judge, the minimums and CI are stubs.
 | `reference_answer` | What a good answer says, also for the judge. |
 
 `layover.evals.cases` defines the format (`EvalCase`, frozen, no extra fields), `load_cases(path)` and
-`build_case_booking(case)`, which builds the booking the way the runner (task 8.2) will.
+`build_case_booking(case)`, which builds the booking the way the runner does.
 
 ## The four actions
 
@@ -97,7 +97,50 @@ uv run pytest tests/evals
 
 ## Scores
 
-_To be written in tasks 8.2 (deterministic scores) and 8.3 (the judge)._
+Two scores need no model, because what they check is a fact:
+
+| Score | 1.0 when | Read from |
+|---|---|---|
+| `score_action` | what the conversation left in the system is the case's `expected_action` | the refund ledger and the booking |
+| `score_citation` | every article in `expected_articles` is cited (a case that expects none always gets 1.0) | the text the agent said |
+
+Both return 1.0 or 0.0 and are in `layover.evals.scorers`. They use no LLM on purpose: a model grading a fact it
+can check in code would only add noise and cost, and the same result must always get the same score. The judge
+(task 8.3) grades what code cannot: whether the answer is correct, faithful to the rules it found, and complete.
+A case that failed to run (`CaseResult.error` is set) scores 0.0 on both, so a crash never passes, not even for
+a case that expects nothing to happen.
+
+### How a case runs
+
+`layover.evals.runner.run_case(case, make_deps)` plays the case through the real graph the way the terminal demo
+does (in-memory checkpointer, every call through `run_graph`) and returns a `CaseResult`. `make_deps` is called
+once per case, so each one gets a fresh in-memory ledger and the clock stopped at `EVAL_NOW`. The scripted model
+makes this free and offline (the tests use it); the real model plugs in through `make_deps` too.
+
+- **The pause rule.** The passenger lines are sent in order, but the run **stops at the pause**: when a refund
+  waits for a human, nobody approves it and the remaining lines are not sent. A refund pending approval is the
+  outcome the case expects (`REFUND_PENDING_APPROVAL`).
+- **`observe_action`** reads what happened, never what the model said: a request still `PENDING` in the ledger is
+  `REFUND_PENDING_APPROVAL`; one `EXECUTED` (paid; nobody approves in the evals, so it can only be automatic) is
+  `REFUND_AUTO`; a booking `REBOOKED` is `REBOOKED`; anything else is `NO_ACTION`. If more than one is true it
+  raises, and `run_case` records that as the case's `error`: the graph must never do two things in one case.
+  A model that says "your refund is done" without calling the tool leaves `NO_ACTION`.
+- **`answer`** is every non-empty text the agent said in the conversation, in order, separated by a blank line:
+  what the passenger read. It covers the two-turn cases and the text the system adds when a refund pauses. The
+  articles are extracted from it with `layover.citations.extract_articles`, which reads a whole list after a
+  plural opening ("arts. 21 e 28", "arts. 21, I, e 28" give 21 and 28; "art. 21 e o 28" gives only 21).
+- **`retrieved`** keeps every rule chunk the search returned, in full and without repeats, in the order first
+  seen. The panel's steps cut passages to 400 characters; the judge needs the whole text to check faithfulness.
+- **`tool_calls`** are the tool names in order, from the steps (`request_refund` is recorded as a policy step and
+  is listed too); `input_tokens` and `output_tokens` are summed over the model steps; `latency_ms` is the wall
+  time of the whole case.
+- `run_case` never raises: an exception becomes `error` (`"Type: message"`), with whatever was collected so far.
+
+```bash
+uv run pytest tests/evals
+```
+
+The judge's score is added by task 8.3.
 
 ## Calibration
 
