@@ -101,13 +101,25 @@ def test_a_chunk_found_twice_is_kept_once_in_the_order_it_first_came():
 
 
 def test_citing_the_wrong_article_loses_the_citation_point_only():
-    case = CASES["aprov-atraso-5h"]
+    # An automatic refund (up to the limit): no pause, so no notice from the code names the article.
+    case = CASES["auto-limite-500"]
+    script = [*_approval_script(cited="o art. 11")[:2], say("Reembolso feito.")]
 
-    result = run_case(case, _deps_for(_approval_script(cited="o art. 11")))
+    result = run_case(case, _deps_for(script))
 
     assert result.articles == ["11"]
     assert score_action(case, result) == 1.0
     assert score_citation(case, result) == 0.0
+
+
+def test_the_approval_notice_gives_the_citation_even_when_the_model_cites_nothing_right():
+    case = CASES["aprov-atraso-5h"]
+
+    result = run_case(case, _deps_for(_approval_script(cited="o art. 11")))
+
+    assert result.articles == ["11", "21"]
+    assert score_action(case, result) == 1.0
+    assert score_citation(case, result) == 1.0
 
 
 def test_a_script_that_never_asks_for_the_refund_leaves_no_action():

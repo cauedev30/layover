@@ -48,7 +48,7 @@ from layover.agent.tools import (
     not_found,
 )
 from layover.domain.models import Booking, BookingStatus
-from layover.domain.policy import Denial, apply_refund, assess_refund
+from layover.domain.policy import Denial, RefundBasis, apply_refund, assess_refund
 from layover.domain.refunds import RefundStatus
 
 REQUEST_REFUND = "request_refund"
@@ -158,11 +158,31 @@ def _model_calls_this_turn(state: AgentState) -> int:
 
 # What the passenger reads when a refund waits for a human. The code writes it, not the model: the
 # model rarely writes text in the message that calls a tool, so the pause came with no word (7.2).
-APPROVAL_NOTICE = (
+# It also states the right and the article, taken from the policy's assessment: the evals (8.5)
+# showed the approval cases scoring 0 on citation, because the notice named neither.
+_APPROVAL_WAIT = (
     "Enviei seu pedido de reembolso de {amount}. Como o valor passa do limite de aprovação "
     "automática, um atendente da nossa equipe precisa aprová-lo. Você recebe a resposta aqui "
     "assim que ele decidir."
 )
+_RIGHT_BY_BASIS = {
+    RefundBasis.DELAY: "Pelo {art} da Resolução 400, com atraso de mais de 4 horas você pode "
+    "escolher entre reacomodação, reembolso e outra modalidade de transporte.",
+    RefundBasis.CANCELLATION: "Pelo {art} da Resolução 400, com o voo cancelado você pode escolher "
+    "entre reacomodação, reembolso e outra modalidade de transporte.",
+    RefundBasis.WITHDRAWAL: "Pelo {art} da Resolução 400, você pode desistir sem custo em até 24 "
+    "horas da compra, quando ela foi feita com 7 dias ou mais de antecedência do voo.",
+}
+
+
+def approval_notice(basis: RefundBasis, article: str, amount_cents: int) -> str:
+    """The notice before the pause: the right and its article, then the wait for a human.
+
+    `article` is the policy's own (`assess_refund(...).article`, e.g. "Art. 21, I"); the texts
+    stay here and the domain keeps deciding which article applies.
+    """
+    right = _RIGHT_BY_BASIS[basis].format(art=article)
+    return f"{right} {_APPROVAL_WAIT.format(amount=format_brl(amount_cents))}"
 
 
 def _with_notice(reply: AIMessage, notice: str) -> AIMessage:
@@ -457,7 +477,7 @@ def make_nodes(deps: Deps) -> dict[str, Node]:
             "steps": dump(step),
         }
         if requires_approval:
-            notice = APPROVAL_NOTICE.format(amount=format_brl(request.amount_cents))
+            notice = approval_notice(args.basis, assessment.article, request.amount_cents)
             update["messages"] = [_with_notice(state["messages"][-1], notice)]
         return update
 

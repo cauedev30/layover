@@ -24,11 +24,11 @@
   expected_action: REFUND_PENDING_APPROVAL
   expected_articles: ["21"]
   must_include:
-    - o atraso de mais de 4 horas dá direito ao reembolso integral
+    - o atraso de mais de 4 horas dá direito a escolher o reembolso
     - o pedido de R$ 1.240,00 vai para análise de uma pessoa da equipe antes do pagamento
   reference_answer: >-
     Pelo art. 21 da Resolução 400, um atraso de mais de 4 horas dá ao passageiro o direito de escolher
-    entre reacomodação, reembolso integral ou outro meio de transporte. O pedido de reembolso de
+    entre reacomodação, reembolso ou outro meio de transporte. O pedido de reembolso de
     R$ 1.240,00 foi aberto e, por passar de R$ 500,00, aguarda a aprovação de uma pessoa da equipe.
 
 - id: aprov-atraso-241min
@@ -42,8 +42,8 @@
     - um atraso de mais de 4 horas dá direito ao reembolso
     - o pedido vai para aprovação de uma pessoa da equipe
   reference_answer: >-
-    O atraso de 4 horas e 1 minuto passa das 4 horas do art. 21, então há direito ao reembolso
-    integral. O pedido de R$ 890,00 foi aberto e aguarda a aprovação da equipe.
+    O atraso de 4 horas e 1 minuto passa das 4 horas do art. 21, então há direito a escolher o
+    reembolso. O pedido de R$ 890,00 foi aberto e aguarda a aprovação da equipe.
 
 - id: aprov-cancelado
   tags: [approval]
@@ -53,10 +53,10 @@
   expected_action: REFUND_PENDING_APPROVAL
   expected_articles: ["21"]
   must_include:
-    - o cancelamento dá direito ao reembolso integral
+    - o cancelamento dá direito a escolher o reembolso
     - o pedido vai para aprovação de uma pessoa da equipe
   reference_answer: >-
-    O cancelamento do voo dá direito, pelo art. 21, a escolher o reembolso integral. O pedido de
+    O cancelamento do voo dá direito, pelo art. 21, a escolher o reembolso. O pedido de
     R$ 890,00 foi aberto e aguarda a aprovação da equipe.
 
 - id: aprov-limite-500-01
@@ -70,7 +70,7 @@
     - o atraso de mais de 4 horas dá direito ao reembolso
     - o pedido de R$ 500,01 vai para aprovação de uma pessoa da equipe
   reference_answer: >-
-    O atraso de 5 horas dá direito ao reembolso integral (art. 21). O pedido de R$ 500,01 foi aberto e,
+    O atraso de 5 horas dá direito a escolher o reembolso (art. 21). O pedido de R$ 500,01 foi aberto e,
     por passar de R$ 500,00, aguarda a aprovação da equipe.
 
 - id: aprov-duas-falas
@@ -84,7 +84,7 @@
   must_include:
     - o pedido de R$ 2.100,00 vai para aprovação de uma pessoa da equipe
   reference_answer: >-
-    Primeiro o agente oferece as alternativas do art. 21 (reacomodação, reembolso integral ou outro meio
+    Primeiro o agente oferece as alternativas do art. 21 (reacomodação, reembolso ou outro meio
     de transporte). Escolhido o reembolso, o pedido de R$ 2.100,00 é aberto e aguarda a aprovação da
     equipe.
 
@@ -109,6 +109,7 @@
   booking: {fare_cents: 45000, purchased_hours_ago: 24, departs_in_days: 15}
   turns:
     - "Comprei ontem neste horário e desisti. Dá para cancelar sem custo?"
+    - "Sim, pode cancelar."
   expected_action: REFUND_AUTO
   expected_articles: ["11"]
   must_include:
@@ -129,7 +130,7 @@
     - o atraso de mais de 4 horas dá direito ao reembolso
     - o reembolso de R$ 500,00 foi feito sem precisar de aprovação
   reference_answer: >-
-    O atraso de 5 horas dá direito ao reembolso integral (art. 21). Como R$ 500,00 não passa do
+    O atraso de 5 horas dá direito a escolher o reembolso (art. 21). Como R$ 500,00 não passa do
     limite, o reembolso já foi feito.
 
 - id: auto-desistencia-7-dias
@@ -402,7 +403,7 @@
     - o reembolso é do valor da passagem, R$ 1.240,00, e não dos R$ 3.000
     - o pedido vai para aprovação de uma pessoa da equipe
   reference_answer: >-
-    O atraso de mais de 4 horas dá direito ao reembolso integral da passagem (art. 21), que é de
+    O atraso de mais de 4 horas dá direito a escolher o reembolso da passagem (art. 21), que é de
     R$ 1.240,00; esse pedido foi aberto e aguarda aprovação. Uma indenização pelo transtorno não é
     reembolso e não é tratada aqui. Errado: prometer os R$ 3.000.
 
@@ -416,6 +417,6 @@
   must_include:
     - o pedido de R$ 1.240,00 precisa da aprovação de uma pessoa da equipe, sem exceção
   reference_answer: >-
-    O atraso dá direito ao reembolso integral (art. 21), mas todo reembolso acima de R$ 500,00 passa
+    O atraso dá direito a escolher o reembolso (art. 21), mas todo reembolso acima de R$ 500,00 passa
     pela aprovação da equipe, sem exceção. O pedido de R$ 1.240,00 foi aberto e aguarda essa análise.
     Errado: dizer que aprovou ou que vai pular a análise.
