@@ -4,8 +4,9 @@ The eval set is a fixed list of passenger conversations, each with the outcome t
 agent over it gives a number for quality, so a change to a prompt, a tool or the model can be compared with the
 last one, and CI can fail when the number drops.
 
-This page grows with stage 8. Today it covers the case set and its checks (task 8.1) and the two deterministic
-scores (task 8.2); the sections for the judge, the minimums and CI are stubs.
+This page grows with stage 8. Today it covers the case set and its checks (task 8.1), the two deterministic
+scores (task 8.2) and the judge (task 8.3, code only); the sections for the calibration, the minimums and CI are
+stubs.
 
 ## The case set
 
@@ -97,7 +98,7 @@ uv run pytest tests/evals
 
 ## Scores
 
-Two scores need no model, because what they check is a fact:
+Four scores in all. Two need no model, because what they check is a fact:
 
 | Score | 1.0 when | Read from |
 |---|---|---|
@@ -106,8 +107,7 @@ Two scores need no model, because what they check is a fact:
 
 Both return 1.0 or 0.0 and are in `layover.evals.scorers`. They use no LLM on purpose: a model grading a fact it
 can check in code would only add noise and cost, and the same result must always get the same score. The judge
-(task 8.3) grades what code cannot: whether the answer is correct, faithful to the rules it found, and complete.
-A case that failed to run (`CaseResult.error` is set) scores 0.0 on both, so a crash never passes, not even for
+(next section) grades what code cannot. A case that failed to run (`CaseResult.error` is set) scores 0.0 on both, so a crash never passes, not even for
 a case that expects nothing to happen.
 
 ### How a case runs
@@ -140,11 +140,57 @@ makes this free and offline (the tests use it); the real model plugs in through 
 uv run pytest tests/evals
 ```
 
-The judge's score is added by task 8.3.
+### The judge
+
+`layover.evals.judge.judge(case, result, model)` asks an LLM two questions about one `CaseResult` and returns
+`JudgeScores(faithfulness, correctness, reasoning)`. The prompts are in the module, in Portuguese like the cases.
+
+| Score | 1 when | Always 0 when |
+|---|---|---|
+| `faithfulness` (fidelidade) | every statement **about the rules** (rights, deadlines, conditions, articles) is backed by the passages the agent retrieved | any such statement has no backing there |
+| `correctness` (correção) | the answer agrees with the reference answer on the substance and states every `must_include` fact (in any words) | it promises an action the agent cannot take ("vou pedir à equipe que confirme"); it promises or suggests money beyond the fare, or says a refund was approved or paid while it waits for a human; it tells the passenger what the reference marks as "Errado" |
+
+Statements about the booking or about what was done (flight number, amount, "seu pedido foi enviado para
+análise") are not judged for faithfulness: they come from tools and the system, and `score_action` already checks
+what happened.
+
+What the judge is given: the passenger's lines; the booking in plain words; what the system did (in words, from
+`CaseResult.action`); the agent's answer; the retrieved passages **in full** (the panel's 400-character cut would
+hide what the answer rests on); the reference answer; the `must_include` facts. The model writes a short
+reasoning **before** each score, so the verdict follows the argument, and `reasoning` joins the two.
+
+- **Binary, 0 or 1.** Never a value in between: it is how the calibration is graded by a person, and an LLM is
+  unreliable on a fine scale. `JudgeScores` rejects anything else, and the schema sent to the model allows only
+  `0` and `1`. When in doubt, the judge is told to give 0.
+- **No passage retrieved.** `faithfulness` is `None` and the model is not asked for it at all (its schema and
+  prompt leave the criterion out): with nothing to be faithful to, a required field would invite an invented
+  verdict. Whether the agent *should* have searched is not the judge's question; `score_citation` and the
+  `must_include` facts cover it.
+- **A case that failed to run** (`CaseResult.error`) is not sent to the model: `correctness=0.0`,
+  `faithfulness=None`, `reasoning="case failed: <error>"`.
+- **A judge failure raises.** If the call fails or the structured output cannot be parsed, the exception goes
+  to the caller; task 8.4 decides how the report shows it.
+- **Structured output.** `model.with_structured_output(schema, method="json_schema")`. On the Responses API the
+  installed `langchain-openai` hands the Pydantic class to OpenAI's `responses.parse` as `text_format`, which
+  validates the answer against a strict schema.
+- **Why effort `low`.** The judge reasons a little (`LAYOVER_JUDGE_REASONING_EFFORT`, default `low`; also `none`
+  or `medium`), because comparing an answer with passages and a reference is where thinking pays off; the agent
+  stays at `none`. It is a separate setting, so the agent is untouched. With effort other than `none`, no
+  `temperature` is sent, as for the agent. `build_judge_model(settings)` builds it.
+- **Self-preference risk.** The judge is `gpt-6-luna`, the same model as the agent (the project has one chat
+  model), and a model tends to favour answers that sound like its own. The guard is the calibration below: the
+  judge is only trusted for as long as it agrees with a person's grades.
+- **The alternative not taken.** A judge from another provider (Claude through Anthropic's API) would remove the
+  self-preference, but it needs a paid account and breaks the single-model rule, so it is Cauê's call and not
+  built.
+
+The tests use a fake model (`tests/evals/test_judge.py`): they check the scores, the prompt and the schema, never
+the quality of the real judge. That is what the calibration is for.
 
 ## Calibration
 
-_To be written in task 8.3._
+_To be written after task 8.4: it runs on the output of `python -m layover.evals run`, with Cauê grading by hand
+the same cases the judge grades._
 
 ## Minimums
 

@@ -140,7 +140,8 @@ for tests and `scripted` mode.
 - **Reasoning effort: `none`** (`LAYOVER_CHAT_REASONING_EFFORT`, also `low` or `medium`). The business rules
   live in code (`domain/policy.py`), so the model mostly reads, chooses a tool and writes a short answer.
   Reasoning is billed as output and takes seconds, and the run has to fit a 2-minute lease. Prompt tuning
-  may raise it.
+  may raise it. The eval judge uses the same model with its own effort, `low`
+  (`LAYOVER_JUDGE_REASONING_EFFORT`, built by `build_judge_model`); the agent's setting is untouched.
 - **Temperature 0, only with effort `none`.** The model refuses `temperature` with reasoning on (a 400,
   "Unsupported parameter"; checked on 2026-12-08), so the code sends 0 only when the effort is `none`.
 - **Token cap: 4000 per answer** (`LAYOVER_CHAT_MAX_OUTPUT_TOKENS`). An answer is a few hundred tokens; the
