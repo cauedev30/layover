@@ -411,4 +411,4 @@ experiment per run, named `eval-<UTC time>`.
 US$ 0.02 each for the agent, plus the judge). The path filter keeps it from running on changes that cannot affect
 the agent.
 
-Example of a red run: _link added after the demo PR_.
+Example of a red run: [pull request #6](https://github.com/cauedev30/layover/pull/6) removes from the prompt the instruction to search the rules and cite the article. Citation falls from 0.79 to 0.00 and the gate fails (`citation accuracy 0.00 is below the minimum 0.60`); the pull request was closed without merging.
