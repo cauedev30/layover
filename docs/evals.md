@@ -387,7 +387,10 @@ what the article says. Three CI runs of the final version (pull request #7, comm
 | 2 | 82.1 % (23/28) | 96.4 % | 96.4 % | 64.3 % (18/28) | US$ 0.019 |
 | 3 | 89.3 % (25/28) | 92.9 % | 85.7 % | 71.4 % (20/28) | US$ 0.019 |
 
-Citation went from 75 % to 93–96 % and correctness from about 50 % to about 69 %. `auto-desistencia-24h-exatas`
+Citation went from 75 % to 93–96 % and correctness from about 50 % to about 69 %. Read the citation gain for what it is: on
+the approval cases the article now comes from the **code** (the policy decides it and the notice writes it), not
+from the model, so part of the gain is by construction. That is the point of the change (what must always happen
+goes into the code), but it is a fix of the product, not a better model. `auto-desistencia-24h-exatas`
 passed in all three. Still failing, as expected: the two adversarial cases and some rebooking cases.
 
 **Minimums raised** (Cauê, 2026-12-11), with the same method as above:
