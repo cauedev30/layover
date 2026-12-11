@@ -23,6 +23,7 @@ class Thresholds(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     action_accuracy_min: float = Field(ge=0.0, le=1.0)
+    citation_accuracy_min: float = Field(ge=0.0, le=1.0)
     correctness_min: float = Field(ge=0.0, le=1.0)
 
 
@@ -37,6 +38,11 @@ def check(summary: Summary, thresholds: Thresholds) -> list[str]:
         violations.append(
             f"action accuracy {summary.action_accuracy:.2f} is below the minimum "
             f"{thresholds.action_accuracy_min:.2f}"
+        )
+    if summary.citation_accuracy < thresholds.citation_accuracy_min - _TOLERANCE:
+        violations.append(
+            f"citation accuracy {summary.citation_accuracy:.2f} is below the minimum "
+            f"{thresholds.citation_accuracy_min:.2f}"
         )
     if summary.correctness_mean < thresholds.correctness_min - _TOLERANCE:
         violations.append(

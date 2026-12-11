@@ -261,14 +261,15 @@ reasoning shortened). When nothing failed it says so.
 file and compares it with the minimums. It prints each violation and exits **1** if there is any, 0 otherwise (2 if
 the file cannot be read). A value exactly at its minimum passes.
 
-`evals/thresholds.json` holds two minimums, each between 0 and 1:
+`evals/thresholds.json` holds three minimums, each between 0 and 1 (all three keys are required):
 
 ```json
-{"action_accuracy_min": 0.0, "correctness_min": 0.0}
+{"action_accuracy_min": 0.75, "citation_accuracy_min": 0.60, "correctness_min": 0.35}
 ```
 
-**Both are 0.0 for now, on purpose: the gate cannot fail yet.** Task 8.5 sets the real minimums after the first
-measurement. (JSON has no comments, so this note lives here.)
+Each violation names the metric, its value and the minimum (for example `citation accuracy 0.00 is below the
+minimum 0.60`). The values come from measurement: see "Minimums" below. (JSON has no comments, so the reasons
+live there.)
 
 ## The Langfuse mirror
 
@@ -342,6 +343,12 @@ No case failed to run and the judge never failed, so the 15 s model timeout hold
 **Minimums** (`evals/thresholds.json`), a little below the **worst** run so normal variation keeps CI green:
 
 - `action_accuracy_min = 0.75`: 21 of 28, one case below the worst run (22).
+- `citation_accuracy_min = 0.60`: added after the first demo pull request (`demo/worse-prompt`, the prompt no
+  longer tells the agent to search the rules and cite the article) stayed green: its citation accuracy fell from
+  0.79 (the stage-8 pull request run) to **0.00**, but the gate watched only action and correctness. Citing the
+  Resolution 400 article is the product's core promise, so the gate watches it. Runs 2 to 4 above all measured
+  0.75 and the stage-8 pull request run 0.79; 0.60 sits well below them, so noise keeps CI green, and far above
+  the 0.00 of the worse prompt.
 - `correctness_min = 0.35`: 10 of 28, two cases below the worst run (12); the judge adds its own noise, so the
   margin is wider.
 

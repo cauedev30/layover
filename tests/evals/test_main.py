@@ -120,7 +120,11 @@ def _results(tmp_path: Path, *, action: float, correctness: float) -> Path:
 
 def _thresholds(tmp_path: Path) -> Path:
     path = tmp_path / "thresholds.json"
-    path.write_text(json.dumps({"action_accuracy_min": 0.8, "correctness_min": 0.7}))
+    path.write_text(
+        json.dumps(
+            {"action_accuracy_min": 0.8, "citation_accuracy_min": 0.6, "correctness_min": 0.7}
+        )
+    )
     return path
 
 
