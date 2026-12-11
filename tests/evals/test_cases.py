@@ -81,6 +81,12 @@ def _resolution_articles() -> set[str]:
     return found
 
 
+@pytest.mark.parametrize("case", CASES, ids=lambda case: case.id)
+def test_every_case_builds_its_booking(case: EvalCase):
+    # The policy test builds only the action-tagged cases; this catches a typo in any `booking`.
+    assert build_case_booking(case).fare_cents == case.booking["fare_cents"]
+
+
 def test_every_expected_article_exists_in_the_resolution():
     articles = _resolution_articles()
     assert "21" in articles and "25-A" in articles  # the heading regex works
