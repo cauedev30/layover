@@ -9,7 +9,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 
 from layover.agent.deps import Deps
 from layover.agent.graph import build_graph, run_graph
-from layover.agent.models import build_chat_model, cost_usd
+from layover.agent.models import build_chat_model, build_judge_model, cost_usd
 from layover.agent.nodes import MAX_MODEL_CALLS_PER_TURN
 from layover.config import Settings
 from layover.domain.refunds import InMemoryRefundLedger
@@ -63,6 +63,42 @@ def test_temperature_is_left_out_when_the_model_reasons():
     assert isinstance(model, ChatOpenAI)
     assert model.reasoning_effort == "low"
     assert model.temperature is None
+
+
+def test_the_judge_model_reasons_at_its_own_effort_and_the_agents_stays_as_it_is():
+    settings = _settings(chat_reasoning_effort="none", judge_reasoning_effort="medium")
+
+    judge = build_judge_model(settings)
+    agent = build_chat_model(settings)
+
+    assert isinstance(judge, ChatOpenAI)
+    assert isinstance(agent, ChatOpenAI)
+    assert judge.reasoning_effort == "medium"
+    assert judge.temperature is None
+    assert agent.reasoning_effort == "none"
+    assert agent.temperature == 0
+
+
+def test_the_judge_reasons_a_little_by_default_and_shares_the_agents_model_and_limits():
+    settings = _settings()
+
+    judge = build_judge_model(settings)
+
+    assert isinstance(judge, ChatOpenAI)
+    assert settings.judge_reasoning_effort == "low"
+    assert judge.reasoning_effort == "low"
+    assert judge.model_name == "gpt-6-luna"
+    assert judge.use_responses_api is True
+    assert judge.max_tokens == settings.chat_max_output_tokens
+    assert judge.request_timeout == settings.openai_timeout_seconds
+    assert judge.max_retries == settings.openai_max_retries
+
+
+def test_the_judge_with_no_key_or_another_provider_is_the_same_error():
+    with pytest.raises(ValueError, match="OPENAI_API_KEY"):
+        build_judge_model(_settings(openai_api_key=None))
+    with pytest.raises(ValueError, match="openai"):
+        build_judge_model(_settings(chat_model="anthropic:claude"))
 
 
 @pytest.mark.parametrize("name", ["anthropic:claude", "gpt-6-luna", ":gpt-6-luna", "openai:"])

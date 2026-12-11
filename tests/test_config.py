@@ -37,6 +37,7 @@ def test_the_chat_model_defaults_to_the_one_model_of_the_project() -> None:
 
     assert settings.chat_model == "openai:gpt-6-luna"
     assert settings.chat_reasoning_effort == "none"
+    assert settings.judge_reasoning_effort == "low"
     assert settings.openai_timeout_seconds == 15
     assert settings.openai_max_retries == 1
     assert settings.run_deadline_seconds == 50

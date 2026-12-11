@@ -59,6 +59,9 @@ class Settings(BaseSettings):
     # is the cheapest and fastest, and the only setting where the model accepts `temperature`
     # (the code sets 0). The business rules live in code, so the model has little to reason about.
     chat_reasoning_effort: Literal["none", "low", "medium"] = "none"
+    # The same setting for the eval judge (same model, so the agent is untouched). Grading is
+    # where a little thinking pays off, so it defaults to `low`.
+    judge_reasoning_effort: Literal["none", "low", "medium"] = "low"
     openai_timeout_seconds: float = Field(default=OPENAI_TIMEOUT_SECONDS, gt=0)
     openai_max_retries: int = Field(default=OPENAI_MAX_RETRIES, ge=0)
     # After this long a run starts no new model call or rule search and ends with an apology. A call

@@ -14,6 +14,20 @@ def build_chat_model(settings: Settings) -> BaseChatModel:
     that API is chosen explicitly. With reasoning off (`none`) it accepts `temperature`, so 0 is
     set; with reasoning on it refuses any temperature, so none is sent.
     """
+    return _build_model(settings, settings.chat_reasoning_effort)
+
+
+def build_judge_model(settings: Settings) -> BaseChatModel:
+    """The model that grades the evals: the agent's model with its own reasoning effort.
+
+    Same provider, model, limits and timeouts as `build_chat_model` (the project has one chat
+    model); only the effort differs, from `settings.judge_reasoning_effort`, so the agent is
+    untouched.
+    """
+    return _build_model(settings, settings.judge_reasoning_effort)
+
+
+def _build_model(settings: Settings, reasoning_effort: str) -> BaseChatModel:
     provider, _, name = settings.chat_model.partition(":")
     if provider not in SUPPORTED_PROVIDERS or not name:
         raise ValueError(
@@ -28,8 +42,8 @@ def build_chat_model(settings: Settings) -> BaseChatModel:
         model=name,
         api_key=settings.openai_api_key,
         use_responses_api=True,
-        reasoning_effort=settings.chat_reasoning_effort,
-        temperature=0 if settings.chat_reasoning_effort == "none" else None,
+        reasoning_effort=reasoning_effort,
+        temperature=0 if reasoning_effort == "none" else None,
         max_tokens=settings.chat_max_output_tokens,
         timeout=settings.openai_timeout_seconds,
         max_retries=settings.openai_max_retries,
