@@ -496,9 +496,6 @@ def test_the_system_prompt_names_the_booking_and_the_ground_rules():
 
     assert "LAY001" in prompt
     assert "português" in prompt
-    assert "Art." in prompt
-    assert "Resolução 400" in prompt
-    assert "search_rules" in prompt
     assert "confirme" in prompt.lower()
     assert "já vale como confirmação" in prompt
 
