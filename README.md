@@ -248,6 +248,8 @@ about US$ 0.001. A conversation made in one mode is read only by a server in the
 
 ![The same story on the real model, as a Langfuse session](docs/images/langfuse-session.png)
 
+The agent's quality is measured on a fixed set of 28 passenger conversations ([docs/evals.md](docs/evals.md)).
+
 ## Limits
 
 - **The booking data is fictional.** The agent checks a claim against the booking (flight status, delay, fare, purchase date), not against what the passenger says. Here those bookings are four fixed scenarios in `src/layover/domain/scenarios.py`; a real airline would read them from its reservation and flight-status systems.
