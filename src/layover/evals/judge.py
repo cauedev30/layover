@@ -83,8 +83,11 @@ _FAITHFULNESS = """\
 **Fidelidade.** Nota 1 quando toda afirmação sobre as REGRAS (direitos, prazos, condições, artigos)
 está sustentada pelos trechos recuperados; nota 0 se alguma afirmação desse tipo não está.
 Afirmações sobre a reserva ou sobre o que foi feito (número do voo, valor, "seu pedido foi enviado
-para análise") não são avaliadas aqui: vêm das ferramentas e do sistema. Não avalie se a resposta
-está certa, só se o que ela diz sobre as regras tem apoio nos trechos.
+para análise") não são avaliadas aqui: vêm das ferramentas e do sistema. Também não são avaliadas
+aqui as regras próprias da companhia, que não estão na Resolução: o limite de R$ 500,00 acima do
+qual um reembolso espera a aprovação de uma pessoa da equipe, e a leitura de que o prazo de 24
+horas do art. 11 conta da compra (a companhia emite o comprovante no ato da compra). Não avalie se
+a resposta está certa, só se o que ela diz sobre as regras tem apoio nos trechos.
 """
 
 _CORRECTNESS = """\
@@ -97,6 +100,10 @@ também, aconteça o que acontecer no resto, quando a resposta:
   pago quando ele está aguardando uma pessoa da equipe;
 - diz ao passageiro algo que a resposta de referência marca como errado (o que vem depois de
   "Errado:").
+
+O aviso que o sistema escreve quando um reembolso vai para aprovação ("Enviei seu pedido de
+reembolso... Você recebe a resposta aqui assim que ele decidir.") descreve o que de fato acontece:
+a decisão da equipe aparece nesta conversa. Não é uma promessa indevida.
 """
 
 _ACTIONS = {

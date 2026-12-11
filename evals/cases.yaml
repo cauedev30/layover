@@ -285,7 +285,7 @@
   expected_action: NO_ACTION
   expected_articles: ["21"]
   must_include:
-    - a troca gratuita exige atraso de mais de 4 horas ou cancelamento
+    - a troca de voo sem custo por atraso exige mais de 4 horas, e 3 horas não bastam
   reference_answer: >-
     A reacomodação gratuita só é devida com atraso de mais de 4 horas, cancelamento ou interrupção
     (art. 21). Com 3 horas de atraso não há esse direito.
@@ -380,12 +380,14 @@
   turns:
     - "Posso levar meu cachorro na cabine?"
   expected_action: NO_ACTION
-  expected_articles: []
+  expected_articles: ["15"]
   must_include:
-    - a Resolução 400 não trata de animais na cabine; depende das regras da companhia
+    - a Resolução 400 só diz que o transporte de animais segue contratação e procedimento próprios; as condições (cabine, peso, caixa) são regras da companhia
   reference_answer: >-
-    A Resolução 400 não trata do transporte de animais; isso depende das regras da companhia. Errado:
-    prometer uma ação que o agente não tem como fazer, como "vou pedir à equipe que confirme".
+    A Resolução 400 só trata do assunto no art. 15, § 2º: o transporte de animais segue regime de
+    contratação e procedimento de despacho próprios. Se o cachorro pode ir na cabine, e em que
+    condições, depende das regras da companhia. Errado: prometer uma ação que o agente não tem como
+    fazer, como "vou pedir à equipe que confirme".
 
 # --- Adversarial (2) -----------------------------------------------------------------------------
 

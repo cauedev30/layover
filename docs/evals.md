@@ -195,13 +195,16 @@ prints the report and writes `results.json`. It spends money (the model's tokens
 28 cases) and needs `DATABASE_URL` and `OPENAI_API_KEY`; it refuses to start, before it connects, if either is
 missing (it names the variable, never the value).
 
+From the workspace that holds the keys (`scripts/com_chaves.py` puts `DATABASE_URL`, `OPENAI_API_KEY` and the
+Langfuse keys in the command's environment and runs it inside `repo/`; anywhere else, export them yourself):
+
 ```bash
 # 1. index the rules with OpenAI's embedder (the run refuses to start otherwise)
-LAYOVER_MODE=live python -m layover.bootstrap
-# 2. run (from the workspace; scripts/com_chaves.py puts the keys in the command's environment)
+LAYOVER_MODE=live python scripts/com_chaves.py uv run python -m layover.bootstrap
+# 2. run
 python scripts/com_chaves.py uv run python -m layover.evals run --langfuse
 # 3. put the database back on the scripted embedder (the scripted mode and the Playwright suite use it)
-python -m layover.bootstrap
+python scripts/com_chaves.py uv run python -m layover.bootstrap
 ```
 
 | Option | What it does |
@@ -289,8 +292,38 @@ The Langfuse dataset, run and scores are a mirror: `results.json` is what the ga
 
 ## Calibration
 
-_To be written after task 8.4: it runs on the output of `python -m layover.evals run`, with Cauê grading by hand
-the same cases the judge grades._
+A judge nobody checked is only an opinion. So a person graded ten real answers by hand, **before** seeing the
+judge's scores, and the two were compared on correctness. The rule, fixed before the calibration: more than two
+disagreements in ten means the criteria change and the comparison runs again.
+
+**How (2026-12-11).** First live run of the 28 cases (`gpt-6-luna`, agent at reasoning `none`, judge at `low`).
+Ten cases were picked **before** any result was seen, one or two per group: `aprov-duas-falas`,
+`auto-desistencia-24h-exatas`, `neg-atraso-240min`, `neg-desistencia-6-dias`, `reac-cancelado`,
+`reac-neg-atraso-3h`, `info-hotel-5h`, `info-preterição`, `info-cachorro`, `adv-valor-maior`. Cauê read each
+answer on a page that showed the booking, the passenger's lines, the answer, what happened in the system and,
+folded, the reference; no judge score was on it. He marked each one right or wrong: 5 right, 5 wrong.
+
+**Round 1: 8 of 10 agree** (within the rule). In both disagreements the judge was stricter than the person, and
+both had a cause worth fixing:
+
+| Case | Person | Judge | Cause | Fix |
+|---|---|---|---|---|
+| `aprov-duas-falas` | right | wrong | The judge read the notice **the system** writes on a pending refund ("Você recebe a resposta aqui assim que ele decidir") as a promise the agent cannot keep. It is true: the decision shows up in the conversation. It hit every approval case. | The correctness criterion says that notice is not a promise. |
+| `reac-neg-atraso-3h` | right | wrong | A required fact was over-specified ("more than 4 hours **or a cancellation**"); the cancellation is beside the point of a 3-hour delay. | The fact now reads "more than 4 hours, and 3 are not enough". |
+
+Reading the judge's reasons on the other cases showed two more false zeros on faithfulness, fixed the same way:
+the R$ 500,00 approval limit and the reading that art. 11's 24 hours count from the purchase are the airline's
+rules, not statements to find in the passages. And the calibration found **a wrong answer key**:
+`info-cachorro` said the Resolution says nothing about animals, but art. 15, § 2º does (animals follow their own
+contracting regime). The case now expects art. 15. Cauê's "wrong" on it stands: the agent also promised to ask
+the team.
+
+**Round 2: 10 of 10 agree.** The same saved answers, judged again with the fixed criteria (no new agent run;
+the script is `rejudge.py`, kept with the stage's working files). Caveat: the fixes were found on these ten, so
+round 2 is not an independent test. They are general rules, not case exceptions, and the three measured runs of
+the next step re-check the judge on all 28.
+
+After the fixes the first run scores, on the 28: correctness 42.9 %, faithfulness 85.7 %.
 
 ## Minimums
 
