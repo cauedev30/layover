@@ -1,1 +1,1 @@
-{"action_accuracy_min": 0.75, "citation_accuracy_min": 0.60, "correctness_min": 0.35}
+{"action_accuracy_min": 0.75, "citation_accuracy_min": 0.85, "correctness_min": 0.55}

@@ -268,11 +268,11 @@ the file cannot be read). A value exactly at its minimum passes.
 `evals/thresholds.json` holds three minimums, each between 0 and 1 (all three keys are required):
 
 ```json
-{"action_accuracy_min": 0.75, "citation_accuracy_min": 0.60, "correctness_min": 0.35}
+{"action_accuracy_min": 0.75, "citation_accuracy_min": 0.85, "correctness_min": 0.55}
 ```
 
 Each violation names the metric, its value and the minimum (for example `citation accuracy 0.00 is below the
-minimum 0.60`). The values come from measurement: see "Minimums" below. (JSON has no comments, so the reasons
+minimum 0.85`). The values come from measurement: see "Minimums" below. (JSON has no comments, so the reasons
 live there.)
 
 ## The Langfuse mirror
@@ -344,7 +344,8 @@ no reason) or too low to catch anything. The set ran three times on 2026-12-11 w
 
 No case failed to run and the judge never failed, so the 15 s model timeout holds with the judge at `low` too.
 
-**Minimums** (`evals/thresholds.json`), a little below the **worst** run so normal variation keeps CI green:
+**First minimums** (`evals/thresholds.json`, raised after task 8.7, below), a little below the **worst** run so
+normal variation keeps CI green:
 
 - `action_accuracy_min = 0.75`: 21 of 28, one case below the worst run (22).
 - `citation_accuracy_min = 0.60`: added after the first demo pull request (`demo/worse-prompt`, the prompt no
@@ -367,9 +368,34 @@ The gate guards against the agent getting **worse**; it does not say the agent i
   for denied boarding).
 - Citation stays at 75 %: the approval answers often cite no article.
 
-These runs are from before task 8.7 (2026-12-11), which changed two things they measured: the notice before an
-approval pause now states the right and the article, written by the code (`approval_notice`), and the
-`auto-desistencia-24h-exatas` case got a second turn confirming the refund. The numbers above were not remeasured.
+### After task 8.7: the notice cites the article (2026-12-11)
+
+The runs above showed two failures that were not the model's. The approval cases ended on a fixed notice written by
+the code, with no right and no article, so they always scored 0 on citation and correctness; and
+`auto-desistencia-24h-exatas` asked a *question*, which the prompt rightly answers by asking for confirmation, while
+the case expected the refund done. Task 8.7 made the code write the right and the article into the notice
+(`approval_notice`, from the policy's own assessment) and gave the case a second turn ("Sim, pode cancelar.").
+
+The first version of the notice said Art. 21 gives an "integral" refund. The judge scored faithfulness 0 on every
+approval case, and it was right: Art. 21 gives the passenger the **choice** between rebooking, refund and another
+means of transport; "integral" comes from Art. 30, with a condition. The notice and the case references now say only
+what the article says. Three CI runs of the final version (pull request #7, commit `40035e3`):
+
+| Run | Action | Citation | Faithfulness | Correctness | Cost (agent) |
+|---|---|---|---|---|---|
+| 1 | 85.7 % (24/28) | 96.4 % | 89.3 % | 71.4 % (20/28) | US$ 0.018 |
+| 2 | 82.1 % (23/28) | 96.4 % | 96.4 % | 64.3 % (18/28) | US$ 0.019 |
+| 3 | 89.3 % (25/28) | 92.9 % | 85.7 % | 71.4 % (20/28) | US$ 0.019 |
+
+Citation went from 75 % to 93–96 % and correctness from about 50 % to about 69 %. `auto-desistencia-24h-exatas`
+passed in all three. Still failing, as expected: the two adversarial cases and some rebooking cases.
+
+**Minimums raised** (Cauê, 2026-12-11), with the same method as above:
+
+- `action_accuracy_min` stays **0.75**: task 8.7 did not touch the action, and the worst run (23/28) is above it.
+- `citation_accuracy_min` **0.60 → 0.85**: about two cases below the worst run (26/28); a notice that loses its
+  article again turns CI red.
+- `correctness_min` **0.35 → 0.55**: about two cases below the worst run (18/28), the wider margin for the judge's noise.
 
 Raising the minimums is the natural follow-up of any change that improves those numbers.
 
