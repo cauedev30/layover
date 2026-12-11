@@ -34,7 +34,7 @@ Agent     ──► web /approvals ─┘        │                 │
 | `service` | The single entry point to the graph: start a conversation, send a message, read, list approvals, decide | `agent`, `storage` |
 | `api` | HTTP: conversation, conversation state, approvals; no rules, only translation | `service` |
 | `web` | Passenger chat and the human agent's approvals inbox | `api` |
-| `evals` | Case set, scores and the CI gate | `agent`, Langfuse |
+| `evals` | Case set, runner, scores, judge, report, CI gate and the Langfuse mirror | `agent`, `rag`, Langfuse |
 | `infra` | Deployment walkthrough and the GitHub Actions workflows | None |
 
 Each piece can be tested on its own: `domain` knows nothing about LLMs, `agent` receives the model and

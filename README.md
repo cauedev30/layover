@@ -250,6 +250,9 @@ about US$ 0.001. A conversation made in one mode is read only by a server in the
 ![The same story on the real model, as a Langfuse session](docs/images/langfuse-session.png)
 
 The agent's quality is measured on a fixed set of 28 passenger conversations ([docs/evals.md](docs/evals.md)).
+`python -m layover.evals run [--langfuse]` runs them with the real model and the real judge (it spends cents),
+prints the report and writes `results.json`; `python -m layover.evals gate results.json` fails when the numbers
+are under the minimums in `evals/thresholds.json`.
 
 ## Limits
 

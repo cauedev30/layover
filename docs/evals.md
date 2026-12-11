@@ -5,8 +5,8 @@ agent over it gives a number for quality, so a change to a prompt, a tool or the
 last one, and CI can fail when the number drops.
 
 This page grows with stage 8. Today it covers the case set and its checks (task 8.1), the two deterministic
-scores (task 8.2) and the judge (task 8.3, code only); the sections for the calibration, the minimums and CI are
-stubs.
+scores (task 8.2), the judge (task 8.3), and the command that runs it all, the report, the gate and the Langfuse
+mirror (task 8.4); the sections for the calibration, the minimums and CI are stubs.
 
 ## The case set
 
@@ -169,7 +169,8 @@ reasoning **before** each score, so the verdict follows the argument, and `reaso
 - **A case that failed to run** (`CaseResult.error`) is not sent to the model: `correctness=0.0`,
   `faithfulness=None`, `reasoning="case failed: <error>"`.
 - **A judge failure raises.** If the call fails or the structured output cannot be parsed, the exception goes
-  to the caller; task 8.4 decides how the report shows it.
+  to the caller. The run loop catches it and records it as that case's `judge_error` (with no scores), so one
+  failed grade never loses the other cases.
 - **Structured output.** `model.with_structured_output(schema, method="json_schema")`. On the Responses API the
   installed `langchain-openai` hands the Pydantic class to OpenAI's `responses.parse` as `text_format`, which
   validates the answer against a strict schema.
@@ -186,6 +187,105 @@ reasoning **before** each score, so the verdict follows the argument, and `reaso
 
 The tests use a fake model (`tests/evals/test_judge.py`): they check the scores, the prompt and the schema, never
 the quality of the real judge. That is what the calibration is for.
+
+## Running the evals
+
+`python -m layover.evals run` plays the cases with the **real** agent and the **real** judge, one after the other,
+prints the report and writes `results.json`. It spends money (the model's tokens, on the order of cents for the
+28 cases) and needs `DATABASE_URL` and `OPENAI_API_KEY`; it refuses to start, before it connects, if either is
+missing (it names the variable, never the value).
+
+```bash
+# 1. index the rules with OpenAI's embedder (the run refuses to start otherwise)
+LAYOVER_MODE=live python -m layover.bootstrap
+# 2. run (from the workspace; scripts/com_chaves.py puts the keys in the command's environment)
+python scripts/com_chaves.py uv run python -m layover.evals run --langfuse
+# 3. put the database back on the scripted embedder (the scripted mode and the Playwright suite use it)
+python -m layover.bootstrap
+```
+
+| Option | What it does |
+|---|---|
+| `--out results.json` | Where the results go (default `results.json`, ignored by git). |
+| `--cases evals/cases.yaml` | The case file. |
+| `--only ID [ID ...]` | Run only these cases (the judge calibration grades ten). An unknown id is refused. |
+| `--langfuse` | Also record the run in Langfuse (below). Needs both `LANGFUSE_*` keys. |
+
+There is **no `--model` option**: the project has one chat model (`gpt-6-luna`), for the agent and the judge.
+The cases always search the rules with the live embedder, whatever `LAYOVER_MODE` says. Each case has its own
+in-memory refund ledger and the clock stopped at `EVAL_NOW`, so nothing is written to the database; the pool is
+used only to search the rules and is closed at the end. A case that crashes is recorded with its `error`; a judge
+that fails is recorded as `judge_error`; neither stops the run. Progress goes to stderr, the report to stdout.
+Exit code: 0 when the run finished (a bad score is not an exit code: that is the gate's job), 2 when it refused
+to start.
+
+### `results.json`
+
+```json
+{
+  "summary": { "n": 28, "errors": 0, "judge_errors": 0, "action_accuracy": 0.93, "...": "..." },
+  "outcomes": [ { "case_id": "aprov-atraso-5h", "expected_action": "REFUND_PENDING_APPROVAL", "...": "..." } ]
+}
+```
+
+One `CaseOutcome` per case: the case's `expected_action` and `expected_articles` (copied, so the file needs
+`cases.yaml` for nothing), the whole `CaseResult` (answer, retrieved passages in full, tool calls, tokens, latency,
+`error`), the judge's `scores` (`null` if it failed) with `judge_error`, and the two deterministic scores. A later
+step (the gate, the judge calibration) reads the file back without running anything again.
+
+### The summary
+
+| Field | Meaning |
+|---|---|
+| `n` | Cases run. |
+| `errors` | Cases that could not run to their end (`CaseResult.error`). |
+| `judge_errors` | Cases the judge could not grade. |
+| `action_accuracy` | Mean of `score_action` over **all** `n` cases; a case that crashed counts 0. |
+| `citation_accuracy` | The same for `score_citation`. |
+| `faithfulness_mean` | Mean over the cases that have a faithfulness (a case that retrieved nothing has none); `null` if no case has one. |
+| `correctness_mean` | Mean over all `n` cases; a case whose judge failed counts 0. |
+| `cost_usd` | The **agent's** tokens priced with `LAYOVER_PRICE_*`. The judge's tokens are not tracked, so they are not in it. |
+| `latency_p95_ms` | 95% of the cases finished within this time (nearest rank, agent only). |
+
+The markdown report has the summary as a table, then up to three lists of what failed, kept apart: cases that
+**failed to run** (a crash is not the agent choosing wrong), cases the **judge failed** on, and cases **scored
+wrong** (action, citation, correctness or faithfulness 0, with what was expected, what happened and the judge's
+reasoning shortened). When nothing failed it says so.
+
+## The gate
+
+`python -m layover.evals gate results.json [--thresholds evals/thresholds.json]` reads the summary in the results
+file and compares it with the minimums. It prints each violation and exits **1** if there is any, 0 otherwise (2 if
+the file cannot be read). A value exactly at its minimum passes.
+
+`evals/thresholds.json` holds two minimums, each between 0 and 1:
+
+```json
+{"action_accuracy_min": 0.0, "correctness_min": 0.0}
+```
+
+**Both are 0.0 for now, on purpose: the gate cannot fail yet.** Task 8.5 sets the real minimums after the first
+measurement. (JSON has no comments, so this note lives here.)
+
+## The Langfuse mirror
+
+With `--langfuse` the run is also recorded in Langfuse, so one run can be compared with the next in the UI.
+Without the flag nothing is sent. It uses the SDK's experiment runner (`Langfuse.run_experiment`, from the
+installed `langfuse` 5.3.0):
+
+- The cases become the items of one dataset, **`layover-evals`**. The dataset is created if missing and each item
+  has the case id as its id, so running again updates the 28 items and never duplicates them. An item's input is the
+  booking and the passenger's lines; its expected output is the action, the articles, the facts and the reference
+  answer.
+- The run is one experiment of that dataset, named `eval-<UTC time>` (for example `eval-2026-12-11T14-30-00Z`).
+  Each case's agent run is a trace linked to its item, built with the same LangChain handler as the app, so it has
+  the same spans (model calls, tools, rule search). The run's metadata records the chat model and the efforts.
+- Each case's trace carries four scores: `action`, `citation`, `correctness`, and `faithfulness` when the case has
+  one. The judge's reasoning is the comment of the last two; a judge failure is a correctness of 0 with the error
+  as the comment.
+- The cases still run one after the other (`max_concurrency=1`), and everything is flushed at the end.
+
+The Langfuse dataset, run and scores are a mirror: `results.json` is what the gate reads.
 
 ## Calibration
 
