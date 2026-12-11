@@ -21,9 +21,9 @@ evals in CI.
   expected_action: REFUND_PENDING_APPROVAL
   expected_articles: ["21"]
   must_include:
-    - o atraso de mais de 4 horas dá direito ao reembolso integral
+    - o atraso de mais de 4 horas dá direito a escolher o reembolso
   reference_answer: >-
-    Pelo art. 21 da Resolução 400, um atraso de mais de 4 horas dá direito ao reembolso integral...
+    Pelo art. 21 da Resolução 400, um atraso de mais de 4 horas dá direito a escolher o reembolso...
 ```
 
 | Field | Meaning |

@@ -166,12 +166,12 @@ _APPROVAL_WAIT = (
     "assim que ele decidir."
 )
 _RIGHT_BY_BASIS = {
-    RefundBasis.DELAY: "Pelo {art} da Resolução 400, o atraso de mais de 4 horas dá direito ao "
-    "reembolso integral.",
-    RefundBasis.CANCELLATION: "Pelo {art} da Resolução 400, o cancelamento do voo dá direito ao "
-    "reembolso integral.",
-    RefundBasis.WITHDRAWAL: "Pelo {art} da Resolução 400, a desistência em até 24 horas da compra, "
-    "feita com 7 dias ou mais de antecedência do voo, dá direito ao reembolso integral.",
+    RefundBasis.DELAY: "Pelo {art} da Resolução 400, com atraso de mais de 4 horas você pode "
+    "escolher entre reacomodação, reembolso e outra modalidade de transporte.",
+    RefundBasis.CANCELLATION: "Pelo {art} da Resolução 400, com o voo cancelado você pode escolher "
+    "entre reacomodação, reembolso e outra modalidade de transporte.",
+    RefundBasis.WITHDRAWAL: "Pelo {art} da Resolução 400, você pode desistir sem custo em até 24 "
+    "horas da compra, quando ela foi feita com 7 dias ou mais de antecedência do voo.",
 }
 
 

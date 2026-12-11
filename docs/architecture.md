@@ -273,8 +273,8 @@ change was checked with `demo --live` on `delay-5h`, three runs in a row.
   text in the message that calls a tool. `check_refund` now adds the notice (`approval_notice`) to that
   same message, as a text block before the call (`_with_notice`); a new message between a call and its result
   would break the order the provider requires. The prompt tells the model not to repeat it. The notice states
-  the passenger's right and its article first ("Pelo Art. 21, I da Resolução 400, o atraso de mais de 4 horas
-  dá direito ao reembolso integral."), then the amount and the wait for a human. The article comes from the
+  the passenger's right and its article first ("Pelo Art. 21, I da Resolução 400, com atraso de mais de 4
+  horas você pode escolher entre reacomodação, reembolso e outra modalidade de transporte."), then the amount and the wait for a human. The article comes from the
   policy's assessment (`assess_refund`), so the domain still decides it; the sentence for each basis lives in
   `nodes.py`. Why: the first evals (8.5) scored the approval cases 0 on citation and correctness, because the
   last words the passenger read named neither the right nor the article.

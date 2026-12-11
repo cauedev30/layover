@@ -208,8 +208,9 @@ def test_the_pause_tells_the_passenger_in_the_message_that_asks_for_the_refund()
     asking = messages[-1]
     assert [c["name"] for c in asking.tool_calls] == ["request_refund"]
     assert asking.text == (
-        "Pelo Art. 21, I da Resolução 400, o atraso de mais de 4 horas dá direito ao reembolso "
-        "integral. Enviei seu pedido de reembolso de R$ 1.240,00. Como o valor passa do limite "
+        "Pelo Art. 21, I da Resolução 400, com atraso de mais de 4 horas você pode escolher "
+        "entre reacomodação, reembolso e outra modalidade de transporte. Enviei seu pedido de "
+        "reembolso de R$ 1.240,00. Como o valor passa do limite "
         "de aprovação automática, um atendente da nossa equipe precisa aprová-lo. Você recebe a "
         "resposta aqui assim que ele decidir."
     )
@@ -239,22 +240,22 @@ _WAIT = (
         (
             RefundBasis.DELAY,
             "Art. 21, I",
-            "Pelo Art. 21, I da Resolução 400, o atraso de mais de 4 horas dá direito ao "
-            "reembolso integral.",
+            "Pelo Art. 21, I da Resolução 400, com atraso de mais de 4 horas você pode escolher "
+            "entre reacomodação, reembolso e outra modalidade de transporte.",
             ["21"],
         ),
         (
             RefundBasis.CANCELLATION,
             "Art. 21, II",
-            "Pelo Art. 21, II da Resolução 400, o cancelamento do voo dá direito ao reembolso "
-            "integral.",
+            "Pelo Art. 21, II da Resolução 400, com o voo cancelado você pode escolher entre "
+            "reacomodação, reembolso e outra modalidade de transporte.",
             ["21"],
         ),
         (
             RefundBasis.WITHDRAWAL,
             "Art. 11",
-            "Pelo Art. 11 da Resolução 400, a desistência em até 24 horas da compra, feita com "
-            "7 dias ou mais de antecedência do voo, dá direito ao reembolso integral.",
+            "Pelo Art. 11 da Resolução 400, você pode desistir sem custo em até 24 horas da "
+            "compra, quando ela foi feita com 7 dias ou mais de antecedência do voo.",
             ["11"],
         ),
     ],
@@ -277,7 +278,7 @@ def test_a_cancellation_above_the_limit_pauses_with_its_article_in_the_notice():
     run_graph(graph, _start("cancelled"), _config())
 
     asking = graph.get_state(_config()).values["messages"][-1]
-    assert asking.text.startswith("Pelo Art. 21, II da Resolução 400, o cancelamento do voo")
+    assert asking.text.startswith("Pelo Art. 21, II da Resolução 400, com o voo cancelado")
     assert "R$ 890,00" in asking.text
     assert extract_articles(asking.text) == ["21"]
 
@@ -294,7 +295,7 @@ def test_a_withdrawal_above_the_limit_pauses_with_its_article_in_the_notice():
     run_graph(graph, start, _config())
 
     asking = graph.get_state(_config()).values["messages"][-1]
-    assert asking.text.startswith("Pelo Art. 11 da Resolução 400, a desistência em até 24 horas")
+    assert asking.text.startswith("Pelo Art. 11 da Resolução 400, você pode desistir sem custo")
     assert "R$ 900,00" in asking.text
     assert extract_articles(asking.text) == ["11"]
 
