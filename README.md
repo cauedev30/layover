@@ -123,6 +123,7 @@ re-indexes on its own, because that calls the embedding API and costs money.
 |---|---|---|
 | `LAYOVER_CHAT_MODEL` | `openai:gpt-6-luna` | The chat model, as `provider:model` (only `openai`) |
 | `LAYOVER_CHAT_REASONING_EFFORT` | `none` | `none`, `low` or `medium`; temperature 0 is sent only with `none` |
+| `LAYOVER_JUDGE_REASONING_EFFORT` | `low` | The same for the eval judge (`none`, `low` or `medium`); the agent keeps its own setting |
 | `LAYOVER_CHAT_MAX_OUTPUT_TOKENS` | `4000` | Cap on one answer, reasoning tokens included |
 | `LAYOVER_OPENAI_TIMEOUT_SECONDS` / `LAYOVER_OPENAI_MAX_RETRIES` | `15` / `1` | Bounds for the chat and embedding calls |
 | `LAYOVER_RUN_DEADLINE_SECONDS` | `50` | After this long a request (all the runs under one lease) starts no new model call or rule search and ends with an apology; the service refuses to start if this plus one call (timeout x (retries + 1)) reaches the 2-minute lease |
@@ -247,6 +248,12 @@ Measured on 2026-12-10: the `delay-5h` story with an approved refund made 5 mode
 about US$ 0.001. A conversation made in one mode is read only by a server in the same mode (`mode_unavailable`).
 
 ![The same story on the real model, as a Langfuse session](docs/images/langfuse-session.png)
+
+The agent's quality is measured on a fixed set of 28 passenger conversations ([docs/evals.md](docs/evals.md)).
+`python -m layover.evals run [--langfuse]` runs them with the real model and the real judge (it spends cents),
+prints the report and writes `results.json`; `python -m layover.evals gate results.json` fails when the numbers
+are under the minimums in `evals/thresholds.json`. The evals also run in CI on every pull request that touches the agent, the rules or the evals themselves,
+and the pull request turns red when the numbers drop ([docs/evals.md#ci](docs/evals.md#ci)); [pull request #6](https://github.com/cauedev30/layover/pull/6) is an example: a worse prompt that stops citing the Resolution, caught by the gate.
 
 ## Limits
 

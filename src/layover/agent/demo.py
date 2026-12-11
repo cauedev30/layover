@@ -29,10 +29,9 @@ from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMe
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.types import Command
 
-from layover.agent.deps import Deps
 from layover.agent.graph import build_graph, run_graph
-from layover.agent.scripted import ScriptedChatModel
 from layover.agent.scripted import Step as ScriptStep
+from layover.agent.scripted_deps import scripted_deps
 from layover.agent.scripts import SCENARIO_SCRIPTS
 from layover.agent.steps import (
     STEPS,
@@ -54,8 +53,7 @@ from layover.agent.tools import (
 from layover.bootstrap import bootstrap
 from layover.config import Mode, Settings, get_settings
 from layover.domain.refunds import InMemoryRefundLedger, RefundRequest
-from layover.domain.scenarios import alternative_flights, build_booking, list_scenarios
-from layover.rag.static import SAMPLE_RULES, StaticRetriever
+from layover.domain.scenarios import build_booking, list_scenarios
 from layover.rag.types import Retriever
 from layover.service import (
     ConversationService,
@@ -179,26 +177,6 @@ def format_step(step: Step | ModelStepView) -> str:
             parts.append(f'"{step.note}"')
         return head + "  ".join(parts)
     return head + f"refund {step.outcome}  {format_brl(step.amount_cents)}"
-
-
-def scripted_deps(
-    *,
-    now: datetime,
-    ledger: InMemoryRefundLedger,
-    approval_limit_cents: int,
-    scripts: dict[str, list[ScriptStep]] = SCENARIO_SCRIPTS,
-    retriever: Retriever | None = None,
-) -> Deps:
-    """The graph's dependencies with no key, database or network: the scripted model, the fixed
-    sample rules (unless `retriever` is given) and a clock stopped at `now`."""
-    return Deps(
-        model=ScriptedChatModel(scripts=scripts),
-        retriever=StaticRetriever(SAMPLE_RULES) if retriever is None else retriever,
-        ledger=ledger,
-        clock=lambda: now,
-        approval_limit_cents=approval_limit_cents,
-        flights=alternative_flights,
-    )
 
 
 def play(

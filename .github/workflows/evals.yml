@@ -1,0 +1,143 @@
+name: Evals
+
+# Runs the agent's evals with the real model and fails when quality drops under the minimums in
+# evals/thresholds.json (acceptance criterion 4). It is a separate workflow from ci.yml: it spends
+# money (cents per run) and needs secrets, so it runs only when something that can change the
+# agent's answers changes.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "src/layover/agent/**"
+      - "src/layover/rag/**"
+      - "src/layover/citations.py"
+      - "src/layover/domain/**"
+      - "src/layover/config.py"
+      - "src/layover/evals/**"
+      - "evals/**"
+      - "data/**"
+      - ".github/workflows/evals.yml"
+      - "pyproject.toml"
+      - "uv.lock"
+  pull_request:
+    paths:
+      - "src/layover/agent/**"
+      - "src/layover/rag/**"
+      - "src/layover/citations.py"
+      - "src/layover/domain/**"
+      - "src/layover/config.py"
+      - "src/layover/evals/**"
+      - "evals/**"
+      - "data/**"
+      - ".github/workflows/evals.yml"
+      - "pyproject.toml"
+      - "uv.lock"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A new push to the same pull request makes the older run useless, so cancel it instead of paying
+# for it. A push to main or a manual run has no PR number: it falls back to the ref.
+concurrency:
+  group: evals-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  evals:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      DATABASE_URL: postgresql://layover:layover@localhost:5432/layover
+    steps:
+      # Pull requests from forks and from Dependabot do not receive secrets, and the secrets may not
+      # be set yet. In those cases the job must be green with a message, not red: nobody did anything
+      # wrong. The values only go through `env:` and are tested for empty, never printed.
+      - name: Check that the secrets are available
+        id: secrets
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          LANGFUSE_PUBLIC_KEY: ${{ secrets.LANGFUSE_PUBLIC_KEY }}
+          LANGFUSE_SECRET_KEY: ${{ secrets.LANGFUSE_SECRET_KEY }}
+          LANGFUSE_BASE_URL: ${{ secrets.LANGFUSE_BASE_URL }}
+        run: |
+          missing=""
+          for name in OPENAI_API_KEY LANGFUSE_PUBLIC_KEY LANGFUSE_SECRET_KEY LANGFUSE_BASE_URL; do
+            if [ -z "${!name}" ]; then
+              missing="$missing $name"
+            fi
+          done
+          if [ -n "$missing" ]; then
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Evals skipped: secrets are not available (missing:$missing)."
+            {
+              echo "## Evals skipped"
+              echo
+              echo "The evals were skipped because secrets are not available to this run (a pull request"
+              echo "from a fork, from Dependabot, or secrets not set in the repository)."
+              echo
+              echo "Missing:$missing"
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v7
+        if: steps.secrets.outputs.ready == 'true'
+
+      # Installs uv; the Python version comes from .python-version (3.12).
+      - uses: astral-sh/setup-uv@v10.4.0
+        if: steps.secrets.outputs.ready == 'true'
+
+      - name: Install dependencies
+        if: steps.secrets.outputs.ready == 'true'
+        run: uv sync --locked
+
+      # The same database the tests use: the compose file is what developers run.
+      - name: Start PostgreSQL
+        if: steps.secrets.outputs.ready == 'true'
+        run: docker compose up -d --wait db
+
+      # `live` makes bootstrap embed the rules with OpenAI's embedder. The evals refuse to start when
+      # the stored rules were made by another embedder, because their vectors cannot be compared.
+      - name: Index the rules with the real embedder
+        if: steps.secrets.outputs.ready == 'true'
+        env:
+          LAYOVER_MODE: live
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: uv run python -m layover.bootstrap
+
+      # The report goes to stdout (report.md), the progress to stderr (the job log). The exit code is
+      # 0 when the run finished, whatever the scores: the gate step below is what judges them.
+      - name: Run the evals
+        if: steps.secrets.outputs.ready == 'true'
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          LANGFUSE_PUBLIC_KEY: ${{ secrets.LANGFUSE_PUBLIC_KEY }}
+          LANGFUSE_SECRET_KEY: ${{ secrets.LANGFUSE_SECRET_KEY }}
+          LANGFUSE_BASE_URL: ${{ secrets.LANGFUSE_BASE_URL }}
+        run: uv run python -m layover.evals run --langfuse --out results.json > report.md
+
+      # always() so the report is still published when the run itself failed halfway.
+      - name: Publish the report in the job summary
+        if: always() && steps.secrets.outputs.ready == 'true'
+        run: |
+          if [ -f report.md ]; then
+            cat report.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload the results
+        if: always() && steps.secrets.outputs.ready == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: evals-results
+          path: |
+            results.json
+            report.md
+          if-no-files-found: ignore
+          retention-days: 14
+
+      # This is the step that turns the job red: a score under the minimums in evals/thresholds.json.
+      - name: Gate
+        if: steps.secrets.outputs.ready == 'true'
+        run: uv run python -m layover.evals gate results.json

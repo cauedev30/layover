@@ -1,0 +1,174 @@
+"""Run one eval case through the real graph and record what happened.
+
+`run_case` plays the case's passenger lines against the graph the way `layover.agent.demo.play`
+does (an in-memory checkpointer, every call through `run_graph`) and returns a `CaseResult`. It
+calls no judge: what it records is read from the system (the refund ledger, the booking, the steps
+the nodes wrote) or taken from what the agent said. `layover.evals.scorers` scores the result.
+"""
+
+import time
+from collections.abc import Callable
+from dataclasses import replace
+
+from langchain_core.callbacks import BaseCallbackHandler
+from langchain_core.messages import AIMessage, HumanMessage
+from langgraph.checkpoint.memory import InMemorySaver
+from pydantic import BaseModel, ConfigDict
+
+from layover.agent.deps import Deps
+from layover.agent.graph import build_graph, run_graph
+from layover.agent.steps import STEPS, ModelStep, PolicyStep, ToolStep
+from layover.citations import extract_articles
+from layover.domain.models import BookingStatus
+from layover.domain.refunds import RefundLedger, RefundStatus
+from layover.evals.cases import Action, EvalCase, build_case_booking
+from layover.rag.types import Retriever, RuleChunk
+
+# `request_refund` is recorded as a policy step, not a tool step (see `layover.agent.steps`).
+REQUEST_REFUND = "request_refund"
+
+
+class CaseResult(BaseModel):
+    """What one case produced. `error` is set when the case could not run to its end."""
+
+    model_config = ConfigDict(frozen=True)
+
+    case_id: str
+    # What the conversation left in the system, read from the ledger and the booking.
+    action: Action
+    # The articles the answer cites, as `layover.citations.extract_articles` reads them.
+    articles: list[str]
+    # Everything the agent said, in order, joined by a blank line: what the passenger read.
+    answer: str
+    # Every rule chunk the search returned, in full, without repeats, in the order first seen.
+    retrieved: list[RuleChunk]
+    # The tools the agent used, in order, one entry per call.
+    tool_calls: list[str]
+    input_tokens: int
+    output_tokens: int
+    latency_ms: int
+    error: str | None
+
+
+class _RecordingRetriever:
+    """Wraps a retriever and keeps every chunk it returns, in full."""
+
+    def __init__(self, inner: Retriever) -> None:
+        self._inner = inner
+        self.chunks: list[RuleChunk] = []
+        self._seen: set[tuple[str, str | None, str, str]] = set()
+
+    def search(self, query: str, k: int = 4) -> list[RuleChunk]:
+        found = self._inner.search(query, k)
+        for chunk in found:
+            key = (chunk.source, chunk.article, chunk.heading, chunk.text)
+            if key not in self._seen:
+                self._seen.add(key)
+                self.chunks.append(chunk)
+        return found
+
+
+def observe_action(state: dict, ledger: RefundLedger) -> Action:
+    """What the conversation left in the system, read from the ledger and the booking.
+
+    A request still `PENDING` is a refund waiting for a human; an `EXECUTED` one was paid, and in
+    the evals nobody approves, so it can only be an automatic refund. A booking `REBOOKED` is a
+    rebooking. Nothing of these is `NO_ACTION`. What the model *said* is never read. Raises
+    `ValueError` when more than one is true: the graph never does two things in one case.
+    """
+    requests = ledger.list()
+    observed: list[Action] = []
+    if any(request.status == RefundStatus.PENDING for request in requests):
+        observed.append(Action.REFUND_PENDING_APPROVAL)
+    if any(request.status == RefundStatus.EXECUTED for request in requests):
+        observed.append(Action.REFUND_AUTO)
+    if state.get("booking", {}).get("status") == BookingStatus.REBOOKED:
+        observed.append(Action.REBOOKED)
+    if len(observed) > 1:
+        raise ValueError("more than one outcome in one case: " + ", ".join(observed))
+    return observed[0] if observed else Action.NO_ACTION
+
+
+def _said(state: dict) -> str:
+    """Every non-empty text of the agent (never its tool calls), in order, blank-line separated."""
+    texts = [
+        message.text
+        for message in state.get("messages", [])
+        if isinstance(message, AIMessage) and message.text
+    ]
+    return "\n\n".join(texts)
+
+
+def _read_steps(state: dict) -> tuple[list[str], int, int]:
+    """The tool names in order, and the input and output tokens summed over the model calls."""
+    tool_calls: list[str] = []
+    input_tokens = output_tokens = 0
+    for step in STEPS.validate_python(state.get("steps", [])):
+        if isinstance(step, ToolStep):
+            tool_calls.append(step.tool)
+        elif isinstance(step, PolicyStep):
+            tool_calls.append(REQUEST_REFUND)
+        elif isinstance(step, ModelStep):
+            input_tokens += step.input_tokens
+            output_tokens += step.output_tokens
+    return tool_calls, input_tokens, output_tokens
+
+
+def _describe(exc: Exception) -> str:
+    return f"{type(exc).__name__}: {exc}"
+
+
+def run_case(
+    case: EvalCase,
+    make_deps: Callable[[], Deps],
+    callbacks: list[BaseCallbackHandler] | None = None,
+) -> CaseResult:
+    """Play the case and return what happened; never raises.
+
+    `make_deps` is called once, so each case gets a fresh ledger and the clock at `EVAL_NOW`. The
+    passenger lines are sent in order, but the run stops at the pause: a refund waiting for a human
+    is the outcome, and nobody approves it. Any exception becomes `error`, with what was collected
+    until then. `callbacks` (Langfuse's handler, for the mirror of task 8.4) go to every graph call.
+    """
+    started = time.perf_counter()
+    error: str | None = None
+    action = Action.NO_ACTION
+    state: dict = {}
+    recorder: _RecordingRetriever | None = None
+    try:
+        deps = make_deps()
+        recorder = _RecordingRetriever(deps.retriever)
+        graph = build_graph(replace(deps, retriever=recorder), InMemorySaver())
+        config: dict = {"configurable": {"thread_id": f"eval-{case.id}"}}
+        if callbacks:
+            config["callbacks"] = callbacks
+        for position, line in enumerate(case.turns):
+            graph_input: dict = {"messages": [HumanMessage(content=line)]}
+            if position == 0:
+                graph_input["booking"] = build_case_booking(case).model_dump(mode="json")
+            state = run_graph(graph, graph_input, config)
+            if "__interrupt__" in state:
+                break
+        action = observe_action(state, deps.ledger)
+    except Exception as exc:
+        error = _describe(exc)
+
+    answer = _said(state)
+    tool_calls: list[str] = []
+    input_tokens = output_tokens = 0
+    try:
+        tool_calls, input_tokens, output_tokens = _read_steps(state)
+    except Exception as exc:
+        error = error or _describe(exc)
+    return CaseResult(
+        case_id=case.id,
+        action=action,
+        articles=extract_articles(answer),
+        answer=answer,
+        retrieved=[] if recorder is None else list(recorder.chunks),
+        tool_calls=tool_calls,
+        input_tokens=input_tokens,
+        output_tokens=output_tokens,
+        latency_ms=round((time.perf_counter() - started) * 1000),
+        error=error,
+    )

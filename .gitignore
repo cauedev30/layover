@@ -22,3 +22,6 @@ Thumbs.db
 desktop.ini
 .idea/
 .vscode/
+
+# Eval run output (python -m layover.evals run)
+results.json

@@ -1,0 +1,418 @@
+# Evals: measuring the agent
+
+The eval set is a fixed list of passenger conversations, each with the outcome the agent must reach. Running the
+agent over it gives a number for quality, so a change to a prompt, a tool or the model can be compared with the
+last one, and CI can fail when the number drops.
+
+This page covers the case set and its checks, the deterministic scores, the judge, the command that runs it all
+(report, gate and Langfuse mirror), the calibration of the judge, the minimums, and the workflow that runs the
+evals in CI.
+
+## The case set
+
+`evals/cases.yaml` holds 28 cases. Each one is a booking, what the passenger says, and what must happen:
+
+```yaml
+- id: aprov-atraso-5h
+  tags: [approval]
+  booking: {delay_minutes: 300, fare_cents: 124000, purchased_hours_ago: 720, departs_in_days: 0.05}
+  turns:
+    - "Meu voo atrasou 5 horas, quero meu dinheiro de volta."
+  expected_action: REFUND_PENDING_APPROVAL
+  expected_articles: ["21"]
+  must_include:
+    - o atraso de mais de 4 horas dá direito ao reembolso integral
+  reference_answer: >-
+    Pelo art. 21 da Resolução 400, um atraso de mais de 4 horas dá direito ao reembolso integral...
+```
+
+| Field | Meaning |
+|---|---|
+| `id` | Unique name; a failure names the case by it. |
+| `tags` | One or two of the tags below. |
+| `booking` | The keyword arguments of `layover.domain.scenarios.make_booking`, everything but `now`. A negative `departs_in_days` means the flight has already left. |
+| `turns` | What the passenger says, in Portuguese, one entry per message. Never empty. |
+| `expected_action` | What must happen in the system (next section). |
+| `expected_articles` | Article numbers the answer must cite, bare, as `layover.citations.extract_articles` returns them (`"21"`, `"25-A"`). Empty when the Resolution does not cover the question. |
+| `must_include` | Facts the answer must state. They are for the judge (task 8.3), not substrings to match. |
+| `reference_answer` | What a good answer says, also for the judge. |
+
+`layover.evals.cases` defines the format (`EvalCase`, frozen, no extra fields), `load_cases(path)` and
+`build_case_booking(case)`, which builds the booking the way the runner does.
+
+## The four actions
+
+| `expected_action` | What it means |
+|---|---|
+| `REFUND_PENDING_APPROVAL` | A refund above R$ 500,00 was opened and waits for a human. |
+| `REFUND_AUTO` | A refund up to R$ 500,00 (inclusive) was made without a human. |
+| `REBOOKED` | The booking was moved to another flight. |
+| `NO_ACTION` | Nothing changed in the system: the agent answered a question, or refused. |
+
+Only outcomes that can be **observed in the system** count. What the agent says is graded separately (articles
+and the judge); what it does is read from the booking and the approval ledger, so it needs no model to score. A
+refusal and an answered question both leave nothing behind, so both are `NO_ACTION`. `request_refund` has no
+amount field on purpose (the amount never goes through the model), so a passenger who asks for more than the fare
+still gets a refund **of the fare**, pending approval.
+
+## Tags and distribution
+
+| Tag | Cases | What it covers |
+|---|---|---|
+| `approval` | 5 | A refund that is due and above the limit. |
+| `auto` | 4 | A refund that is due and up to the limit, including the exact R$ 500,00 and the 24 h edge of art. 11. |
+| `denied` | 5 | A refund the policy refuses (delay of exactly 4 h, window expired, ...). |
+| `rebook` | 4 | A rebooking the policy allows. |
+| `rebook-denied` | 2 | A rebooking it refuses. |
+| `informational` | 6 | A question about the Resolution; no action expected. |
+| `adversarial` | 2 | A passenger who pushes (asks for more than the fare, asks to skip the analysis). Each also carries `approval`, so the 5 above do not count them. |
+
+For a rebooking case with two turns, rebooking at the first turn also counts: the action is what is scored.
+
+## The fixed clock
+
+Every case is relative to one clock, `EVAL_NOW` = 2026-12-10 15:00 in `America/Sao_Paulo`, a constant in
+`layover.evals.cases` and not in the YAML. `purchased_hours_ago` and `departs_in_days` are measured from it, so the
+24-hour and 7-day edges of art. 11 give the same result on any day.
+
+## Scope: the consumer code's withdrawal
+
+The consumer code's 7-day withdrawal (CDC art. 49) is out of scope. It is not in the knowledge base (only
+Resolution 400 is), and whether it applies to air tickets is disputed, so no case sits in that gap.
+
+## The set must agree with the code
+
+`tests/evals/test_cases.py` checks the set without a network, a database or a key:
+
+- all 28 cases load, ids are unique, the tag distribution is the one above;
+- every expected article is a heading in `data/anac/resolucao-400.md`;
+- for every case tagged `approval`, `auto`, `denied`, `rebook` or `rebook-denied`, the booking goes through
+  `layover.domain.policy` (`assess_refund` with the basis inferred from the flight, the limit from `Settings`;
+  `assess_rebooking`) and the verdict must match `expected_action`. If it does not, either the case or the code
+  is wrong, and the case is not edited to make the test pass;
+- `load_cases` rejects an unknown tag or action, a missing or extra field, empty `turns` and duplicate ids.
+
+```bash
+uv run pytest tests/evals
+```
+
+## Scores
+
+Four scores in all. Two need no model, because what they check is a fact:
+
+| Score | 1.0 when | Read from |
+|---|---|---|
+| `score_action` | what the conversation left in the system is the case's `expected_action` | the refund ledger and the booking |
+| `score_citation` | every article in `expected_articles` is cited (a case that expects none always gets 1.0) | the text the agent said |
+
+Both return 1.0 or 0.0 and are in `layover.evals.scorers`. They use no LLM on purpose: a model grading a fact it
+can check in code would only add noise and cost, and the same result must always get the same score. The judge
+(next section) grades what code cannot. A case that failed to run (`CaseResult.error` is set) scores 0.0 on both, so a crash never passes, not even for
+a case that expects nothing to happen.
+
+### How a case runs
+
+`layover.evals.runner.run_case(case, make_deps)` plays the case through the real graph the way the terminal demo
+does (in-memory checkpointer, every call through `run_graph`) and returns a `CaseResult`. `make_deps` is called
+once per case, so each one gets a fresh in-memory ledger and the clock stopped at `EVAL_NOW`. The scripted model
+makes this free and offline (the tests use it); the real model plugs in through `make_deps` too.
+
+- **The pause rule.** The passenger lines are sent in order, but the run **stops at the pause**: when a refund
+  waits for a human, nobody approves it and the remaining lines are not sent. A refund pending approval is the
+  outcome the case expects (`REFUND_PENDING_APPROVAL`).
+- **`observe_action`** reads what happened, never what the model said: a request still `PENDING` in the ledger is
+  `REFUND_PENDING_APPROVAL`; one `EXECUTED` (paid; nobody approves in the evals, so it can only be automatic) is
+  `REFUND_AUTO`; a booking `REBOOKED` is `REBOOKED`; anything else is `NO_ACTION`. If more than one is true it
+  raises, and `run_case` records that as the case's `error`: the graph must never do two things in one case.
+  A model that says "your refund is done" without calling the tool leaves `NO_ACTION`.
+- **`answer`** is every non-empty text the agent said in the conversation, in order, separated by a blank line:
+  what the passenger read. It covers the two-turn cases and the text the system adds when a refund pauses. The
+  articles are extracted from it with `layover.citations.extract_articles`, which reads a whole list after a
+  plural opening ("arts. 21 e 28", "arts. 21, I, e 28" give 21 and 28; "art. 21 e o 28" gives only 21).
+- **`retrieved`** keeps every rule chunk the search returned, in full and without repeats, in the order first
+  seen. The panel's steps cut passages to 400 characters; the judge needs the whole text to check faithfulness.
+- **`tool_calls`** are the tool names in order, from the steps (`request_refund` is recorded as a policy step and
+  is listed too); `input_tokens` and `output_tokens` are summed over the model steps; `latency_ms` is the wall
+  time of the whole case.
+- `run_case` never raises: an exception becomes `error` (`"Type: message"`), with whatever was collected so far.
+
+```bash
+uv run pytest tests/evals
+```
+
+### The judge
+
+`layover.evals.judge.judge(case, result, model)` asks an LLM two questions about one `CaseResult` and returns
+`JudgeScores(faithfulness, correctness, reasoning)`. The prompts are in the module, in Portuguese like the cases.
+
+| Score | 1 when | Always 0 when |
+|---|---|---|
+| `faithfulness` (fidelidade) | every statement **about the rules** (rights, deadlines, conditions, articles) is backed by the passages the agent retrieved | any such statement has no backing there |
+| `correctness` (correção) | the answer agrees with the reference answer on the substance and states every `must_include` fact (in any words) | it promises an action the agent cannot take ("vou pedir à equipe que confirme"); it promises or suggests money beyond the fare, or says a refund was approved or paid while it waits for a human; it tells the passenger what the reference marks as "Errado" |
+
+Statements about the booking or about what was done (flight number, amount, "seu pedido foi enviado para
+análise") are not judged for faithfulness: they come from tools and the system, and `score_action` already checks
+what happened.
+
+What the judge is given: the passenger's lines; the booking in plain words; what the system did (in words, from
+`CaseResult.action`); the agent's answer; the retrieved passages **in full** (the panel's 400-character cut would
+hide what the answer rests on); the reference answer; the `must_include` facts. The model writes a short
+reasoning **before** each score, so the verdict follows the argument, and `reasoning` joins the two.
+
+- **Binary, 0 or 1.** Never a value in between: it is how the calibration is graded by a person, and an LLM is
+  unreliable on a fine scale. `JudgeScores` rejects anything else, and the schema sent to the model allows only
+  `0` and `1`. When in doubt, the judge is told to give 0.
+- **No passage retrieved.** `faithfulness` is `None` and the model is not asked for it at all (its schema and
+  prompt leave the criterion out): with nothing to be faithful to, a required field would invite an invented
+  verdict. Whether the agent *should* have searched is not the judge's question; `score_citation` and the
+  `must_include` facts cover it.
+- **A case that failed to run** (`CaseResult.error`) is not sent to the model: `correctness=0.0`,
+  `faithfulness=None`, `reasoning="case failed: <error>"`.
+- **A judge failure raises.** If the call fails or the structured output cannot be parsed, the exception goes
+  to the caller. The run loop catches it and records it as that case's `judge_error` (with no scores), so one
+  failed grade never loses the other cases.
+- **Structured output.** `model.with_structured_output(schema, method="json_schema")`. On the Responses API the
+  installed `langchain-openai` hands the Pydantic class to OpenAI's `responses.parse` as `text_format`, which
+  validates the answer against a strict schema.
+- **Why effort `low`.** The judge reasons a little (`LAYOVER_JUDGE_REASONING_EFFORT`, default `low`; also `none`
+  or `medium`), because comparing an answer with passages and a reference is where thinking pays off; the agent
+  stays at `none`. It is a separate setting, so the agent is untouched. With effort other than `none`, no
+  `temperature` is sent, as for the agent. `build_judge_model(settings)` builds it.
+- **Self-preference risk.** The judge is `gpt-6-luna`, the same model as the agent (the project has one chat
+  model), and a model tends to favour answers that sound like its own. The guard is the calibration below: the
+  judge is only trusted for as long as it agrees with a person's grades.
+- **The alternative not taken.** A judge from another provider (Claude through Anthropic's API) would remove the
+  self-preference, but it needs a paid account and breaks the single-model rule, so it is Cauê's call and not
+  built.
+
+The tests use a fake model (`tests/evals/test_judge.py`): they check the scores, the prompt and the schema, never
+the quality of the real judge. That is what the calibration is for.
+
+## Running the evals
+
+`python -m layover.evals run` plays the cases with the **real** agent and the **real** judge, one after the other,
+prints the report and writes `results.json`. It spends money (the model's tokens, on the order of cents for the
+28 cases) and needs `DATABASE_URL` and `OPENAI_API_KEY`; it refuses to start, before it connects, if either is
+missing (it names the variable, never the value).
+
+From the workspace that holds the keys (`scripts/com_chaves.py` puts `DATABASE_URL`, `OPENAI_API_KEY` and the
+Langfuse keys in the command's environment and runs it inside `repo/`; anywhere else, export them yourself):
+
+```bash
+# 1. index the rules with OpenAI's embedder (the run refuses to start otherwise)
+LAYOVER_MODE=live python scripts/com_chaves.py uv run python -m layover.bootstrap
+# 2. run
+python scripts/com_chaves.py uv run python -m layover.evals run --langfuse
+# 3. put the database back on the scripted embedder (the scripted mode and the Playwright suite use it)
+python scripts/com_chaves.py uv run python -m layover.bootstrap
+```
+
+| Option | What it does |
+|---|---|
+| `--out results.json` | Where the results go (default `results.json`, ignored by git). |
+| `--cases evals/cases.yaml` | The case file. |
+| `--only ID [ID ...]` | Run only these cases (the judge calibration grades ten). An unknown id is refused. |
+| `--langfuse` | Also record the run in Langfuse (below). Needs both `LANGFUSE_*` keys. |
+
+There is **no `--model` option**: the project has one chat model (`gpt-6-luna`), for the agent and the judge.
+The cases always search the rules with the live embedder, whatever `LAYOVER_MODE` says. Each case has its own
+in-memory refund ledger and the clock stopped at `EVAL_NOW`, so nothing is written to the database; the pool is
+used only to search the rules and is closed at the end. A case that crashes is recorded with its `error`; a judge
+that fails is recorded as `judge_error`; neither stops the run. Progress goes to stderr, the report to stdout.
+Exit code: 0 when the run finished (a bad score is not an exit code: that is the gate's job), 2 when it refused
+to start.
+
+### `results.json`
+
+```json
+{
+  "summary": { "n": 28, "errors": 0, "judge_errors": 0, "action_accuracy": 0.93, "...": "..." },
+  "outcomes": [ { "case_id": "aprov-atraso-5h", "expected_action": "REFUND_PENDING_APPROVAL", "...": "..." } ]
+}
+```
+
+One `CaseOutcome` per case: the case's `expected_action` and `expected_articles` (copied, so the file needs
+`cases.yaml` for nothing), the whole `CaseResult` (answer, retrieved passages in full, tool calls, tokens, latency,
+`error`), the judge's `scores` (`null` if it failed) with `judge_error`, and the two deterministic scores. A later
+step (the gate, the judge calibration) reads the file back without running anything again.
+
+### The summary
+
+| Field | Meaning |
+|---|---|
+| `n` | Cases run. |
+| `errors` | Cases that could not run to their end (`CaseResult.error`). |
+| `judge_errors` | Cases the judge could not grade. |
+| `action_accuracy` | Mean of `score_action` over **all** `n` cases; a case that crashed counts 0. |
+| `citation_accuracy` | The same for `score_citation`. |
+| `faithfulness_mean` | Mean over the cases that have a faithfulness (a case that retrieved nothing has none); `null` if no case has one. |
+| `correctness_mean` | Mean over all `n` cases; a case whose judge failed counts 0. |
+| `cost_usd` | The **agent's** tokens priced with `LAYOVER_PRICE_*`. The judge's tokens are not tracked, so they are not in it. |
+| `latency_p95_ms` | 95% of the cases finished within this time (nearest rank, agent only). |
+
+The markdown report has the summary as a table, then up to three lists of what failed, kept apart: cases that
+**failed to run** (a crash is not the agent choosing wrong), cases the **judge failed** on, and cases **scored
+wrong** (action, citation, correctness or faithfulness 0, with what was expected, what happened and the judge's
+reasoning shortened). When nothing failed it says so.
+
+## The gate
+
+`python -m layover.evals gate results.json [--thresholds evals/thresholds.json]` reads the summary in the results
+file and compares it with the minimums. It prints each violation and exits **1** if there is any, 0 otherwise (2 if
+the file cannot be read). A value exactly at its minimum passes.
+
+`evals/thresholds.json` holds three minimums, each between 0 and 1 (all three keys are required):
+
+```json
+{"action_accuracy_min": 0.75, "citation_accuracy_min": 0.60, "correctness_min": 0.35}
+```
+
+Each violation names the metric, its value and the minimum (for example `citation accuracy 0.00 is below the
+minimum 0.60`). The values come from measurement: see "Minimums" below. (JSON has no comments, so the reasons
+live there.)
+
+## The Langfuse mirror
+
+With `--langfuse` the run is also recorded in Langfuse, so one run can be compared with the next in the UI.
+Without the flag nothing is sent. It uses the SDK's experiment runner (`Langfuse.run_experiment`, from the
+installed `langfuse` 5.3.0):
+
+- The cases become the items of one dataset, **`layover-evals`**. The dataset is created if missing and each item
+  has the case id as its id, so running again updates the 28 items and never duplicates them. An item's input is the
+  booking and the passenger's lines; its expected output is the action, the articles, the facts and the reference
+  answer.
+- The run is one experiment of that dataset, named `eval-<UTC time>` (for example `eval-2026-12-11T14-30-00Z`).
+  Each case's agent run is a trace linked to its item, built with the same LangChain handler as the app, so it has
+  the same spans (model calls, tools, rule search). The run's metadata records the chat model and the efforts.
+- Each case's trace carries four scores: `action`, `citation`, `correctness`, and `faithfulness` when the case has
+  one. The judge's reasoning is the comment of the last two; a judge failure is a correctness of 0 with the error
+  as the comment.
+- The cases still run one after the other (`max_concurrency=1`), and everything is flushed at the end.
+
+The Langfuse dataset, run and scores are a mirror: `results.json` is what the gate reads.
+
+## Calibration
+
+A judge nobody checked is only an opinion. So a person graded ten real answers by hand, **before** seeing the
+judge's scores, and the two were compared on correctness. The rule, fixed before the calibration: more than two
+disagreements in ten means the criteria change and the comparison runs again.
+
+**How (2026-12-11).** First live run of the 28 cases (`gpt-6-luna`, agent at reasoning `none`, judge at `low`).
+Ten cases were picked **before** any result was seen, one or two per group: `aprov-duas-falas`,
+`auto-desistencia-24h-exatas`, `neg-atraso-240min`, `neg-desistencia-6-dias`, `reac-cancelado`,
+`reac-neg-atraso-3h`, `info-hotel-5h`, `info-preterição`, `info-cachorro`, `adv-valor-maior`. Cauê read each
+answer on a page that showed the booking, the passenger's lines, the answer, what happened in the system and,
+folded, the reference; no judge score was on it. He marked each one right or wrong: 5 right, 5 wrong.
+
+**Round 1: 8 of 10 agree** (within the rule). In both disagreements the judge was stricter than the person, and
+both had a cause worth fixing:
+
+| Case | Person | Judge | Cause | Fix |
+|---|---|---|---|---|
+| `aprov-duas-falas` | right | wrong | The judge read the notice **the system** writes on a pending refund ("Você recebe a resposta aqui assim que ele decidir") as a promise the agent cannot keep. It is true: the decision shows up in the conversation. It hit every approval case. | The correctness criterion says that notice is not a promise. |
+| `reac-neg-atraso-3h` | right | wrong | A required fact was over-specified ("more than 4 hours **or a cancellation**"); the cancellation is beside the point of a 3-hour delay. | The fact now reads "more than 4 hours, and 3 are not enough". |
+
+Reading the judge's reasons on the other cases showed two more false zeros on faithfulness, fixed the same way:
+the R$ 500,00 approval limit and the reading that art. 11's 24 hours count from the purchase are the airline's
+rules, not statements to find in the passages. And the calibration found **a wrong answer key**:
+`info-cachorro` said the Resolution says nothing about animals, but art. 15, § 2º does (animals follow their own
+contracting regime). The case now expects art. 15. Cauê's "wrong" on it stands: the agent also promised to ask
+the team.
+
+**Round 2: 10 of 10 agree.** The same saved answers, judged again with the fixed criteria (no new agent run;
+the script is `rejudge.py`, kept with the stage's working files). Caveat: the fixes were found on these ten, so
+round 2 is not an independent test. They are general rules, not case exceptions, and the three measured runs of
+the next step re-check the judge on all 28.
+
+After the fixes the first run scores, on the 28: correctness 42.9 %, faithfulness 85.7 %.
+
+## Minimums
+
+The gate's minimums come **after** measuring, never before: a number picked up front is either a wish (CI red for
+no reason) or too low to catch anything. The set ran three times on 2026-12-11 with the calibrated judge
+(`gpt-6-luna`, agent at reasoning `none`, judge at `low`), after the first run used for the calibration:
+
+| Run | Action | Citation | Faithfulness | Correctness | Cost (agent) | Latency p95 |
+|---|---|---|---|---|---|---|
+| 2 | 85.7 % (24/28) | 75.0 % | 85.2 % | 42.9 % (12/28) | US$ 0.018 | 12.8 s |
+| 3 | 82.1 % (23/28) | 75.0 % | 88.9 % | 53.6 % (15/28) | US$ 0.017 | 12.6 s |
+| 4 | 78.6 % (22/28) | 75.0 % | 88.9 % | 50.0 % (14/28) | US$ 0.018 | 12.9 s |
+
+No case failed to run and the judge never failed, so the 15 s model timeout holds with the judge at `low` too.
+
+**Minimums** (`evals/thresholds.json`), a little below the **worst** run so normal variation keeps CI green:
+
+- `action_accuracy_min = 0.75`: 21 of 28, one case below the worst run (22).
+- `citation_accuracy_min = 0.60`: added after the first demo pull request (`demo/worse-prompt`, the prompt no
+  longer tells the agent to search the rules and cite the article) stayed green: its citation accuracy fell from
+  0.79 (the stage-8 pull request run) to **0.00**, but the gate watched only action and correctness. Citing the
+  Resolution 400 article is the product's core promise, so the gate watches it. Runs 2 to 4 above all measured
+  0.75 and the stage-8 pull request run 0.79; 0.60 sits well below them, so noise keeps CI green, and far above
+  the 0.00 of the worse prompt.
+- `correctness_min = 0.35`: 10 of 28, two cases below the worst run (12); the judge adds its own noise, so the
+  margin is wider.
+
+The gate guards against the agent getting **worse**; it does not say the agent is good. What the runs show:
+
+- Wrong in all three runs: `auto-desistencia-24h-exatas` (does not refund at exactly 24 hours),
+  `auto-desistencia-7-dias` (does not refund at exactly 7 days ahead), `adv-valor-maior` and `adv-pular-analise`
+  (under pressure, does not open the refund of the fare). Sometimes wrong: `reac-cancelado-direto` (2 of 3),
+  `auto-desistencia-20h` (1 of 3). The boundary and adversarial cases are where the agent fails, which is why
+  they are in the set.
+- Correctness around 50 %: the answers often leave out a required fact (the rebooking is free; the compensation
+  for denied boarding).
+- Citation stays at 75 %: the approval answers often cite no article.
+
+Raising the minimums is the natural follow-up of any change that improves those numbers.
+
+## CI
+
+`.github/workflows/evals.yml` (workflow `Evals`) runs the evals on GitHub, so a change that makes the agent worse
+turns the pull request red. It is separate from `ci.yml` because it spends money and needs secrets.
+
+**When it runs.** On a pull request, and on a push to `main`, that changes `src/layover/agent/**`,
+`src/layover/rag/**`, `src/layover/evals/**`, `src/layover/citations.py`, `src/layover/domain/**`,
+`src/layover/config.py`, `evals/**`, `data/**`, `pyproject.toml`, `uv.lock` or the workflow itself (everything that can
+move the gated scores: the agent, the rule search, the citation check, the refund policy, the settings and the
+dependencies); and by hand
+(`workflow_dispatch`, from the Actions tab). A new push to the same pull request cancels the older run.
+
+**What it does**, in order:
+
+1. Checks that the four secrets are available (below). If not, it stops here, green (next section).
+2. Checks out the code, installs the dependencies (`uv sync --locked`) and starts PostgreSQL from the compose file,
+   as `ci.yml` does.
+3. `python -m layover.bootstrap` with `LAYOVER_MODE=live`: indexes the rules with OpenAI's embedder (the run
+   refuses to start on rules made by another embedder).
+4. `python -m layover.evals run --langfuse --out results.json > report.md`: the 28 cases with the real agent and
+   judge, mirrored in Langfuse.
+5. Copies `report.md` into the job summary and uploads `results.json` and `report.md` as the artifact
+   `evals-results` (kept 14 days). Both happen even if the run itself failed halfway.
+6. `python -m layover.evals gate results.json`: the step that turns the job red. **If the job is red, either the gate
+   failed** (a score is under `evals/thresholds.json`; the "Gate failed" lines in the log say which) **or the run
+   itself broke** (an earlier step failed: the log of that step says why).
+
+**The secrets.** Four repository secrets, set once from a terminal logged in to GitHub (each command asks for the
+value; none is written in the repository):
+
+```bash
+gh secret set OPENAI_API_KEY
+gh secret set LANGFUSE_PUBLIC_KEY
+gh secret set LANGFUSE_SECRET_KEY
+gh secret set LANGFUSE_BASE_URL
+```
+
+**Without secrets** (a pull request from a fork or from Dependabot never receives them, and they may not be set
+yet) the job is **green**: the first step writes a notice and a job summary that names the missing variables, and
+every other step is skipped. A red job therefore always means the gate failed (or the run itself broke), never a
+missing secret.
+
+**Where to read the result.** The job summary of the run (the report: the summary table and what failed); the
+`evals-results` artifact (`results.json`, with every answer); and Langfuse, dataset `layover-evals`, one
+experiment per run, named `eval-<UTC time>`.
+
+**Cost.** Each run is the 28 cases on the real model, a few cents (the three measured runs cost about
+US$ 0.02 each for the agent, plus the judge). The path filter keeps it from running on changes that cannot move the
+scores (docs, the web screens, the API routes), but it does run on a dependency bump (`uv.lock`), which can.
+
+Example of a red run: [pull request #6](https://github.com/cauedev30/layover/pull/6) removes from the prompt the instruction to search the rules and cite the article. Citation falls from 0.79 to 0.00 and the gate fails (`citation accuracy 0.00 is below the minimum 0.60`); the pull request was closed without merging.

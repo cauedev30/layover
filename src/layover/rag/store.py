@@ -85,3 +85,21 @@ class RuleStore:
         with self._pool.connection() as conn:
             row = conn.execute("SELECT count(*) AS n FROM rule_chunks").fetchone()
         return row["n"]
+
+
+def require_rules_of(store: RuleStore, embedder_name: str) -> None:
+    """Refuse to start on rules the live embedder did not make.
+
+    Every rule search would fail, and the agent would answer that it cannot look the rule up: the
+    headline feature, silently gone. Re-indexing here would spend money and hide the cause, so the
+    refusal only names the command that fixes it.
+    """
+    stored = store.embedder_name()
+    if stored == embedder_name:
+        return
+    found = f"were embedded with {stored!r}" if stored is not None else "are not stored at all"
+    raise ValueError(
+        f"LAYOVER_MODE=live needs the rules embedded with {embedder_name!r}, but they {found}. "
+        "Run `python -m layover.bootstrap` with LAYOVER_MODE=live (it re-indexes them, which "
+        "calls the embedding API) and start the service again."
+    )

@@ -21,8 +21,8 @@ from pathlib import Path
 from langchain_core.runnables.graph import NodeStyles
 from langgraph.graph.state import CompiledStateGraph
 
-from layover.agent.demo import scripted_deps
 from layover.agent.graph import build_graph
+from layover.agent.scripted_deps import scripted_deps
 from layover.domain.refunds import InMemoryRefundLedger
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
