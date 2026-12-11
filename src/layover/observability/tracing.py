@@ -44,6 +44,11 @@ class Tracing:
     def enabled(self) -> bool:
         return self._handler_factory is not None
 
+    @property
+    def client(self) -> Any:
+        """The Langfuse client, or None when tracing is off (the evals' mirror uses it)."""
+        return self._client
+
     def callbacks(self) -> list[BaseCallbackHandler]:
         """A new handler for one graph run.
 

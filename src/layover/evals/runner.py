@@ -10,6 +10,7 @@ import time
 from collections.abc import Callable
 from dataclasses import replace
 
+from langchain_core.callbacks import BaseCallbackHandler
 from langchain_core.messages import AIMessage, HumanMessage
 from langgraph.checkpoint.memory import InMemorySaver
 from pydantic import BaseModel, ConfigDict
@@ -117,13 +118,17 @@ def _describe(exc: Exception) -> str:
     return f"{type(exc).__name__}: {exc}"
 
 
-def run_case(case: EvalCase, make_deps: Callable[[], Deps]) -> CaseResult:
+def run_case(
+    case: EvalCase,
+    make_deps: Callable[[], Deps],
+    callbacks: list[BaseCallbackHandler] | None = None,
+) -> CaseResult:
     """Play the case and return what happened; never raises.
 
     `make_deps` is called once, so each case gets a fresh ledger and the clock at `EVAL_NOW`. The
     passenger lines are sent in order, but the run stops at the pause: a refund waiting for a human
     is the outcome, and nobody approves it. Any exception becomes `error`, with what was collected
-    until then.
+    until then. `callbacks` (Langfuse's handler, for the mirror of task 8.4) go to every graph call.
     """
     started = time.perf_counter()
     error: str | None = None
@@ -134,7 +139,9 @@ def run_case(case: EvalCase, make_deps: Callable[[], Deps]) -> CaseResult:
         deps = make_deps()
         recorder = _RecordingRetriever(deps.retriever)
         graph = build_graph(replace(deps, retriever=recorder), InMemorySaver())
-        config = {"configurable": {"thread_id": f"eval-{case.id}"}}
+        config: dict = {"configurable": {"thread_id": f"eval-{case.id}"}}
+        if callbacks:
+            config["callbacks"] = callbacks
         for position, line in enumerate(case.turns):
             graph_input: dict = {"messages": [HumanMessage(content=line)]}
             if position == 0:
