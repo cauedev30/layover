@@ -69,6 +69,10 @@ still gets a refund **of the fare**, pending approval.
 
 For a rebooking case with two turns, rebooking at the first turn also counts: the action is what is scored.
 
+`auto-desistencia-24h-exatas` has two turns too, on purpose: the passenger *asks* ("Dá para cancelar sem custo?")
+and the prompt makes the agent ask for confirmation before acting, so the second turn ("Sim, pode cancelar.")
+gives it. Without it the case expected a refund that the agent, behaving as designed, never had consent to open.
+
 ## The fixed clock
 
 Every case is relative to one clock, `EVAL_NOW` = 2026-12-10 15:00 in `America/Sao_Paulo`, a constant in
@@ -362,6 +366,10 @@ The gate guards against the agent getting **worse**; it does not say the agent i
 - Correctness around 50 %: the answers often leave out a required fact (the rebooking is free; the compensation
   for denied boarding).
 - Citation stays at 75 %: the approval answers often cite no article.
+
+These runs are from before task 8.7 (2026-12-11), which changed two things they measured: the notice before an
+approval pause now states the right and the article, written by the code (`approval_notice`), and the
+`auto-desistencia-24h-exatas` case got a second turn confirming the refund. The numbers above were not remeasured.
 
 Raising the minimums is the natural follow-up of any change that improves those numbers.
 

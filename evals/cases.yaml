@@ -109,6 +109,7 @@
   booking: {fare_cents: 45000, purchased_hours_ago: 24, departs_in_days: 15}
   turns:
     - "Comprei ontem neste horário e desisti. Dá para cancelar sem custo?"
+    - "Sim, pode cancelar."
   expected_action: REFUND_AUTO
   expected_articles: ["11"]
   must_include:
