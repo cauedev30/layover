@@ -145,9 +145,8 @@ def test_gate_exits_0_when_every_minimum_is_met_even_exactly(tmp_path, capsys):
 
 
 def test_gate_uses_the_committed_thresholds_by_default(tmp_path):
-    results = _results(tmp_path, action=0.0, correctness=0.0)
-
-    assert cli.main(["gate", str(results)]) == 0  # the first file is all zeros until task 8.5
+    assert cli.main(["gate", str(_results(tmp_path, action=1.0, correctness=1.0))]) == 0
+    assert cli.main(["gate", str(_results(tmp_path, action=0.0, correctness=0.0))]) == 1
 
 
 def test_gate_on_a_missing_file_is_a_refusal_not_a_pass(tmp_path, capsys):

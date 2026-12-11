@@ -69,6 +69,7 @@ def test_load_thresholds_rejects_an_unknown_field_and_a_value_outside_zero_to_on
 
 
 def test_the_committed_thresholds_file_loads():
-    assert load_thresholds(DEFAULT_THRESHOLDS_PATH) == Thresholds(
-        action_accuracy_min=0.0, correctness_min=0.0
-    )
+    # The values are set by measurement (docs/evals.md, "Minimums"); only their shape is pinned.
+    thresholds = load_thresholds(DEFAULT_THRESHOLDS_PATH)
+    assert 0.0 < thresholds.action_accuracy_min <= 1.0
+    assert 0.0 < thresholds.correctness_min <= 1.0
