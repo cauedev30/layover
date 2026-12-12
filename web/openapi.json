@@ -394,6 +394,7 @@
               "approval_not_found",
               "awaiting_approval",
               "conversation_busy",
+              "turn_limit_reached",
               "mode_unavailable",
               "invalid_request",
               "not_found",
@@ -969,6 +970,7 @@
   "paths": {
     "/api/approvals": {
       "get": {
+        "description": "The newest `limit` refund requests (50 by default, at most 200), newest first.",
         "operationId": "list_approvals_api_approvals_get",
         "parameters": [
           {
@@ -992,6 +994,18 @@
                 }
               ],
               "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
             }
           }
         ],

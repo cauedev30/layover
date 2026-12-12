@@ -11,7 +11,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List Approvals */
+        /**
+         * List Approvals
+         * @description The newest `limit` refund requests (50 by default, at most 200), newest first.
+         */
         get: operations["list_approvals_api_approvals_get"];
         put?: never;
         post?: never;
@@ -276,7 +279,7 @@ export interface components {
              * Code
              * @enum {string}
              */
-            code: "scenario_not_found" | "conversation_not_found" | "approval_not_found" | "awaiting_approval" | "conversation_busy" | "mode_unavailable" | "invalid_request" | "not_found" | "method_not_allowed" | "http_error" | "service_unavailable" | "internal_error";
+            code: "scenario_not_found" | "conversation_not_found" | "approval_not_found" | "awaiting_approval" | "conversation_busy" | "turn_limit_reached" | "mode_unavailable" | "invalid_request" | "not_found" | "method_not_allowed" | "http_error" | "service_unavailable" | "internal_error";
             /** Message */
             message: string;
         };
@@ -540,6 +543,7 @@ export interface operations {
         parameters: {
             query?: {
                 status?: ("pending" | "approved" | "auto_approved" | "rejected" | "executed") | null;
+                limit?: number;
             };
             header?: never;
             path?: never;
