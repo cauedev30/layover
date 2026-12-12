@@ -53,12 +53,14 @@ docker compose up -d --wait --build
 
 Open http://localhost:3000 and play both roles:
 
-1. In the first tab, choose **"Voo atrasou 5 horas"** and click the suggested line, then the next one
-   that appears. The refund is above the limit (R$ 500,00), so the agent does not pay: the screen says the
-   request is under review.
+1. In the first tab, choose **"Voo atrasou 5 horas"** and click the suggested line. It already asks for the
+   money back, so the agent asks for the refund at once. The refund is above the limit (R$ 500,00), so the agent
+   does not pay: the screen says the request is under review.
 2. In a second tab, open **Aprovações**, find the waiting request and click **Aprovar reembolso** (or **Recusar**,
    with a note).
-3. Go back to the first tab: it updates by itself and the agent tells the passenger what was decided.
+3. Go back to the first tab: it updates by itself and the agent tells the passenger what was decided. Then click
+   the next suggested line ("Em quanto tempo recebo o dinheiro de volta?"): the agent answers with the refund
+   deadline of Art. 29.
 
 ![The four situations the visitor can play](docs/images/picker.png)
 
@@ -180,14 +182,15 @@ The refund story (`delay-5h`) over HTTP, in a second terminal:
 curl -s localhost:8000/api/scenarios
 # start a conversation; the answer has its "id" and the two "suggested_messages"
 curl -s -X POST localhost:8000/api/conversations -H 'Content-Type: application/json'   -d '{"scenario_id": "delay-5h"}'
-# send both lines (replace $ID); after the second one the status is "awaiting_approval"
+# send the first line (replace $ID); it asks for the refund, so the status is already "awaiting_approval"
 curl -s -X POST localhost:8000/api/conversations/$ID/messages -H 'Content-Type: application/json'   -d '{"text": "Meu voo atrasou 5 horas, quero meu dinheiro de volta."}'
-curl -s -X POST localhost:8000/api/conversations/$ID/messages -H 'Content-Type: application/json'   -d '{"text": "Prefiro o reembolso integral."}'
 # the human's inbox: the pending request has an "id" ($REQUEST_ID)
 curl -s 'localhost:8000/api/approvals?status=pending'
 curl -s -X POST localhost:8000/api/approvals/$REQUEST_ID/decision -H 'Content-Type: application/json'   -d '{"decision": "approve", "note": "ok"}'
 # the conversation is "active" again, with the refund confirmation
 curl -s localhost:8000/api/conversations/$ID
+# only now the second line: a message while the refund waits would be a 409 awaiting_approval
+curl -s -X POST localhost:8000/api/conversations/$ID/messages -H 'Content-Type: application/json'   -d '{"text": "Em quanto tempo recebo o dinheiro de volta?"}'
 ```
 
 | Route | Does |
@@ -216,9 +219,9 @@ uv run python -m layover.agent.demo --scenario delay-40min
 
 | Scenario | What happens |
 |---|---|
-| `delay-5h` | A 5-hour delay. The refund is above the limit, so the graph **pauses**; `--decision approve` (default) or `reject` is the human's answer, and the graph resumes |
+| `delay-5h` | A 5-hour delay. The first line already asks for the money back; the refund is above the limit, so the graph **pauses**; `--decision approve` (default) or `reject` is the human's answer, and the graph resumes. The second line asks how long the money takes (Art. 29) |
 | `cancelled` | A cancelled flight. The agent lists free alternatives and rebooks on the first one |
-| `withdrawal-24h` | A purchase made 20 hours ago. The refund is below the limit and is paid without a human |
+| `withdrawal-24h` | A purchase made 20 hours ago. The first line is the request; the refund is below the limit and is paid without a human. The second line asks how long the money takes (Art. 29) |
 | `delay-40min` | A 40-minute delay. The system denies the refund and the agent explains the right to information |
 
 The output shows the passenger's lines, each tool the agent calls and what the system answered, and, in

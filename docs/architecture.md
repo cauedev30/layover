@@ -248,6 +248,16 @@ script per booking code: the agent's side of each scenario. The passenger's side
 (`REFUND_EXECUTED`, `REFUND_REJECTED`, `REFUND_DENIED`) and answers for each, as a real model would.
 Amounts and flight times in the answers are copied from what the system returned, never calculated.
 
+The scripts tell the story the real model tells. With the real model the two refund cases are solved on
+the passenger's first line ("quero meu dinheiro de volta" already is the choice), so `delay-5h` and
+`withdrawal-24h` ask for the refund at once: `delay-5h` pauses for a human on line 1 (the code writes the notice,
+with the right and its article) and `withdrawal-24h` is paid on the spot. Their second suggested line, "Em quanto
+tempo recebo o dinheiro de volta?", comes after the refund and is answered from Art. 29 alone, conditionally
+("Quando o reembolso é aprovado, ..."), because in `delay-5h` a human may have rejected it. A message sent while
+the refund waits is a `409 awaiting_approval`, so a client (or `scripts/kill_test.py`) sends only the first line
+to reach the pause. The search for Art. 29 finds it first with both retrievers (the keyword one and the hashing
+one; `tests/agent/test_scripts.py`).
+
 `agent/demo.py` plays one scenario against the real graph with an in-memory checkpointer and ledger.
 When the graph pauses, it records the human's decision in the ledger and resumes, as the service will.
 `play` receives the approval limit as a parameter; only `main` reads the settings, so the tests do not
