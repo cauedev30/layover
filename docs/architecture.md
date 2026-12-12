@@ -331,9 +331,11 @@ change was checked with `demo --live` on `delay-5h`, three runs in a row.
   same message, as a text block before the call (`_with_notice`); a new message between a call and its result
   would break the order the provider requires. The prompt tells the model not to repeat it. The notice states
   the passenger's right and its article first ("Pelo Art. 21, I da Resolução 400, com atraso de mais de 4
-  horas você pode escolher entre reacomodação, reembolso e outra modalidade de transporte."), then the amount and the wait for a human. The article comes from the
-  policy's assessment (`assess_refund`), so the domain still decides it; the sentence for each basis lives in
-  `nodes.py`. Why: the first evals (8.5) scored the approval cases 0 on citation and correctness, because the
+  horas você pode escolher entre reacomodação, reembolso e outra modalidade de transporte."), then the amount
+  and the wait for a human. The article and the basis come from the policy's assessment (`assess_refund`), so
+  the domain still decides them; the sentence for each basis lives in `nodes.py`, and a test ties its hours and
+  days to the policy's constants. For a withdrawal the sentence counts the 24 hours "do recebimento do
+  comprovante da compra", as Art. 11 does. Why: the first evals (8.5) scored the approval cases 0 on citation and correctness, because the
   last words the passenger read named neither the right nor the article.
 - **The paid answer says amount, article and deadline.** "Diga apenas o que o sistema respondeu" made it one
   bare line with no article. It now names the amount the system confirmed, the article and, if found, the
