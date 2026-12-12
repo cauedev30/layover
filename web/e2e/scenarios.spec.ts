@@ -5,6 +5,7 @@ import {
   PENDING_TEXT,
   SCENARIOS,
   approvalsLoaded,
+  expectScriptOver,
   pendingCard,
   say,
   sayBoth,
@@ -25,7 +26,7 @@ test("withdrawal in 24 hours is paid at once, with no human in the loop", async 
   await expect(page.getByRole("log").getByText(DEADLINE_TEXT)).toBeVisible();
   await expect(page.getByRole("log").getByText("Resolução 400, art. 29")).toBeVisible();
   await expect(page.getByText(PENDING_TEXT)).toHaveCount(0);
-  await expect(page.getByLabel("Mensagem")).toBeEnabled();
+  await expectScriptOver(page);
 
   const approvals = await context.newPage();
   await approvals.goto("/approvals");
@@ -44,7 +45,7 @@ test("a 40-minute delay is refused, citing the rule", async ({ page }) => {
 
   await expect(page.getByText(/Resolução 400, art\. \d+/).first()).toBeVisible();
   await expect(page.getByText(PENDING_TEXT)).toHaveCount(0);
-  await expect(page.getByLabel("Mensagem")).toBeEnabled();
+  await expectScriptOver(page);
 });
 
 test("a cancelled flight is rebooked, and the booking says so", async ({ page }) => {

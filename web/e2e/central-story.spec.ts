@@ -8,7 +8,9 @@ import {
   SCENARIOS,
   approvalsLoaded,
   decidedRow,
+  expectLineOffered,
   expectPaidOnce,
+  expectWaitingForHuman,
   pendingCard,
   playToApproval,
   rejectWaiting,
@@ -24,7 +26,7 @@ const CONVERSATION_SETTLE_MS = CONVERSATION_POLL_MS + 500;
 
 test("the passenger waits, the approver pays, the passenger is told", async ({ page, context }) => {
   const id = await playToApproval(page);
-  await expect(page.getByLabel("Mensagem")).toBeDisabled();
+  await expectWaitingForHuman(page);
 
   const approvals = await context.newPage();
   await approvals.goto("/approvals");
@@ -37,7 +39,7 @@ test("the passenger waits, the approver pays, the passenger is told", async ({ p
   await page.bringToFront();
   await expect(page.getByText(PENDING_TEXT)).toBeHidden();
   await expect(page.getByRole("log").getByText(PAID_TEXT)).toBeVisible();
-  await expect(page.getByLabel("Mensagem")).toBeEnabled();
+  await expectLineOffered(page, SCENARIOS.refund.lines[1]);
 
   // The second line comes after the refund: how long the money takes, from Art. 29.
   await say(page, SCENARIOS.refund.lines[1]);
@@ -98,7 +100,7 @@ test("two approvers deciding at the same moment pay once", async ({ page, contex
   await expectPaidOnce(request, id);
 });
 
-test("a rejection reaches the passenger with the reason, and the chat works again", async ({
+test("a rejection reaches the passenger with the reason, and the next line is offered again", async ({
   page,
   context,
 }) => {
@@ -121,7 +123,7 @@ test("a rejection reaches the passenger with the reason, and the chat works agai
         "Um atendente analisou o seu pedido e não aprovou o reembolso. Motivo informado: Documentos incompletos",
       ),
   ).toBeVisible();
-  await expect(page.getByLabel("Mensagem")).toBeEnabled();
+  await expectLineOffered(page, SCENARIOS.refund.lines[1]);
 
   await approvals.bringToFront();
   await expect(decidedRow(approvals, requestId)).toContainText("Recusado em");
@@ -158,7 +160,7 @@ test("reloading while the refund waits for a human keeps the notice and the paus
     await expect(page.getByRole("log").getByText(SCENARIOS.refund.lines[0], { exact: true })).toBeVisible();
     await expect(page.getByRole("log").getByText(NOTICE_TEXT)).toBeVisible();
     await expect(page.getByText(PENDING_TEXT)).toBeVisible();
-    await expect(page.getByLabel("Mensagem")).toBeDisabled();
+    await expectWaitingForHuman(page);
   } finally {
     await rejectWaiting(request, id);
   }

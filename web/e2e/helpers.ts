@@ -69,6 +69,28 @@ export async function say(page: Page, line: string): Promise<void> {
   await expect(page.getByRole("log").getByText(line, { exact: true })).toBeVisible();
 }
 
+/**
+ * In a scripted conversation the only action is the next suggested line (a button, no text field). The wait for
+ * the attendant shows the same words the live composer used as its placeholder.
+ */
+export async function expectWaitingForHuman(page: Page): Promise<void> {
+  await expect(page.getByText("Aguardando a decisão do atendente")).toBeVisible();
+  await expect(page.getByRole("textbox")).toHaveCount(0);
+  await expect(page.getByText("Próxima fala do roteiro")).toHaveCount(0);
+}
+
+/** The next suggested line is on offer and can be sent. */
+export async function expectLineOffered(page: Page, line: string): Promise<void> {
+  await expect(page.getByRole("button", { name: line, exact: true })).toBeEnabled();
+  await expect(page.getByRole("textbox")).toHaveCount(0);
+}
+
+/** Every line was said: the composer says the script is over and offers the way back to the picker. */
+export async function expectScriptOver(page: Page): Promise<void> {
+  await expect(page.getByText("Fim do roteiro.")).toBeVisible();
+  await expect(page.getByRole("textbox")).toHaveCount(0);
+}
+
 /** Plays a scenario's two lines, one after the other. */
 export async function sayBoth(page: Page, scenario: Scenario): Promise<void> {
   for (const line of scenario.lines) await say(page, line);
