@@ -20,6 +20,8 @@ press. `get` and `send` close that window themselves (`_resume_if_decided`).
 import logging
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from contextvars import ContextVar
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any, Literal
 from uuid import uuid4
@@ -57,6 +59,18 @@ from layover.storage.db import create_pool
 from layover.storage.refunds import PostgresRefundLedger
 
 logger = logging.getLogger(__name__)
+
+
+@dataclass
+class _Request:
+    """What happened in one request, for `_run_lease`: did it run the graph?"""
+
+    ran_graph: bool = False
+
+
+# The request being served by this thread (set by `_run_lease`, read by `_run`). A context variable
+# and not an attribute of the service: the service is shared by the threads of the API.
+_current_request: ContextVar[_Request | None] = ContextVar("current_request", default=None)
 
 
 class ConversationNotFound(Exception):
@@ -402,14 +416,11 @@ class ConversationService:
         config["metadata"] = self._tracing.metadata(
             conversation, trace_name=trace_name, approval_wait_seconds=approval_wait_seconds
         )
-        try:
-            run_graph(graph, graph_input, config)
-        finally:
-            # Sent now, in this request: the container can stop between two visits, and what is
-            # still queued then is lost. Also when the run raised: that trace is the one to read.
-            # A failure to send is logged and swallowed (`Tracing.flush`); with tracing off it is
-            # a no-op. `docs/observability.md` says how long it can block.
-            self._tracing.flush()
+        request = _current_request.get()
+        if request is not None:
+            # Marked before the run, so a run that raises still gets its traces sent.
+            request.ran_graph = True
+        run_graph(graph, graph_input, config)
 
     @staticmethod
     def _was_cut(snapshot: Any) -> bool:
@@ -453,16 +464,30 @@ class ConversationService:
         that starts after it ends at once with the apology.
 
         A fresh owner per request, and only the owner gives the lease back, so a request whose
-        lease ran out cannot free the one that took over.
+        lease ran out cannot free the one that took over. When the request has run the graph (at
+        least once, even if a run raised), the traces are sent once, after the lease is given back.
         """
         owner = uuid4().hex
         held = self._conversations.acquire_run(conversation_id, owner, RUN_LEASE)
         deadline = self._clock() + timedelta(seconds=self._settings.run_deadline_seconds)
+        request = _Request()
+        token = _current_request.set(request)
         try:
             yield deadline if held else None
         finally:
-            if held:
-                self._conversations.release_run(conversation_id, owner)
+            _current_request.reset(token)
+            try:
+                if held:
+                    self._conversations.release_run(conversation_id, owner)
+            finally:
+                if request.ran_graph:
+                    # Once per request, after the lease is back (a conversation must not stay
+                    # locked while Langfuse is slow), and also when a run raised: that trace is the
+                    # one to read. The container can stop between two visits, and what is still
+                    # queued then is lost. A failure to send is logged and swallowed
+                    # (`Tracing.flush`); with tracing off it is a no-op. `docs/observability.md`
+                    # says how long it can block.
+                    self._tracing.flush()
 
     def _settle(self, conversation: Conversation, deadline: datetime) -> Any:
         """The snapshot after mending what a dead process left. Call it holding the lease."""

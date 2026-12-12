@@ -230,14 +230,15 @@ for tests and `scripted` mode.
 
 ## Tracing
 
-`ConversationService._run` is the one place the graph starts, so it is also where tracing is attached (and where the
-traces are sent: `Tracing.flush()` runs when the graph run ends, also when it raises, because the container can stop
-between two visits and what is still queued is lost). It adds a
+`ConversationService._run` is the one place the graph starts, so it is also where tracing is attached. It adds a
 fresh Langfuse handler to the run's `config["callbacks"]` and the conversation's id, a trace name (`turn` or
 `resume`), the tags and, on a resume, `approval_wait_seconds` to `config["metadata"]`. The handler is new for
 every run on purpose: Langfuse's handler would otherwise link a resumed run to the paused trace, and here each
 run is a trace of its own inside the conversation's session. Without both keys `build_tracing` returns a
-disabled `Tracing` (no import of Langfuse, empty callbacks and metadata). `docs/observability.md` has the rest.
+disabled `Tracing` (no import of Langfuse, empty callbacks and metadata). The traces are **sent once per request**,
+by `_run_lease` after it gives the conversation's lease back, when the request ran the graph at least once (also if
+a run raised); a poll that runs nothing sends nothing. The container can stop between two visits, and what is
+still queued then is lost. `docs/observability.md` has the rest.
 
 ## The scripted model and the terminal demo
 

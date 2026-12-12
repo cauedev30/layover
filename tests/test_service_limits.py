@@ -377,6 +377,75 @@ def test_the_traces_are_flushed_also_when_the_run_raises():
     assert flushes.count == 1
 
 
+def test_a_request_that_runs_the_graph_twice_flushes_once():
+    # The first request dies in the model call and leaves a cut run. The next `send` finishes that
+    # run and then takes the new message: two graph runs, one request, one flush (after the lease).
+    flushes = Flushes()
+    rig = Rig(tracing=Tracing(client=flushes), **_salted())
+    conversation_id = rig.service.start("delay-5h", None).id
+    rig.live_raises = RuntimeError("the process died")
+    with pytest.raises(RuntimeError):
+        rig.service.send(conversation_id, "Oi")
+    assert flushes.count == 1
+    rig.live_raises = None
+
+    rig.service.send(conversation_id, "E então?")
+
+    assert rig.live_calls == 3  # the failed call, the finishing call, the new message's call
+    assert flushes.count == 2
+
+
+def test_the_flush_comes_after_the_lease_is_given_back():
+    events: list[str] = []
+    rig = Rig(Mode.SCRIPTED, tracing=Tracing(client=_Recorder(events)))
+    release = rig.store.release_run
+
+    def release_run(conversation_id: str, owner: str) -> None:
+        events.append("release")
+        release(conversation_id, owner)
+
+    rig.store.release_run = release_run  # type: ignore[method-assign]
+    conversation_id = rig.service.start("delay-5h", None).id
+
+    rig.service.send(conversation_id, "Meu voo atrasou 5 horas.")
+
+    assert events == ["release", "flush"]
+
+
+class _Recorder:
+    def __init__(self, events: list[str]) -> None:
+        self.events = events
+
+    def flush(self) -> None:
+        self.events.append("flush")
+
+
+def test_a_poll_that_runs_nothing_does_not_flush():
+    flushes = Flushes()
+    rig = Rig(Mode.SCRIPTED, tracing=Tracing(client=flushes))
+    conversation_id = rig.service.start("delay-5h", None).id
+    rig.service.send(conversation_id, "Meu voo atrasou 5 horas.")
+    flushes.count = 0
+
+    for _ in range(3):
+        rig.service.get(conversation_id)
+
+    assert flushes.count == 0
+
+
+def test_a_refused_send_runs_nothing_and_does_not_flush():
+    flushes = Flushes()
+    rig = Rig(Mode.SCRIPTED, tracing=Tracing(client=flushes), max_turns=1)
+    conversation_id = rig.service.start("delay-40min", None).id
+    rig.service.send(conversation_id, "Oi")
+    flushes.count = 0
+
+    with pytest.raises(TurnLimitReached):
+        rig.service.send(conversation_id, "De novo")
+
+    assert flushes.count == 0
+
+
 def test_with_tracing_off_a_run_flushes_nothing_and_does_not_fail():
     rig = Rig(Mode.SCRIPTED)  # `Tracing()` is the disabled one
     conversation_id = rig.service.start("delay-5h", None).id
