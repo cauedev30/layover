@@ -127,6 +127,50 @@ a `ToolMessage` with an error (and one to any valid call in the same reply, whic
 model that never gets it right is still stopped. The model is bound with `parallel_tool_calls=False`: one tool
 call at a time.
 
+### The demo's limits
+
+The public demo calls a paid model with the project's key, so `layover/limits.py` bounds it. A visitor is
+never turned away: past a limit the **new** conversation is simply born `scripted`, which costs nothing.
+
+| Limit | Setting | Default | What happens past it |
+|---|---|---|---|
+| `live` conversations a day | `LAYOVER_DAILY_CONVERSATION_CAP` | 30 | the new conversation is born `scripted` |
+| conversations of one visitor a day | `LAYOVER_PER_IP_CONVERSATION_CAP` | 15 | the new conversation is born `scripted` |
+| passenger messages in one conversation | `LAYOVER_MAX_TURNS` | 12 | `409 turn_limit_reached`; the graph does not run |
+| OpenAI's credit | (OpenAI's own spending limit) | US$ 2 a month | the turn ends with an answer; new conversations are born `scripted` until 00:00 UTC |
+
+- **`LimitGuard` decides, `ConversationService` asks.** `start` (in `live` mode only: in `scripted` mode no count
+  is made) hashes the visitor's address and asks `mode_for_new_conversation`. The counts are queries on
+  `conversations` (`count_since` for the `live` ones, `count_by_ip_since` for the visitor), since 00:00 UTC, so
+  every process sees the same numbers. A conversation born `live` stays `live` when a cap is reached later: its
+  mode is a column. Two requests at the same moment can both read a count just under the cap and overshoot it
+  by one; that is accepted, because the cap is a brake and the spending limit at OpenAI is what stops the bill.
+- **The visitor is a keyed hash.** `hash_ip` is HMAC-SHA256 of the address with `LAYOVER_IP_HASH_SALT`; the plain
+  address is never stored or logged. Without a salt there is no hash: the per-visitor cap is off, the daily cap
+  still holds, and the live service logs one warning when it is built. The address is the connection's, or the
+  first value of the header named by `LAYOVER_CLIENT_IP_HEADER` (Vercel: `x-vercel-forwarded-for`) when it is
+  set and present. No other header is read: `X-Forwarded-For` is written by the client, so believing it would
+  let anyone pass for a new visitor on every request.
+- **The turn limit** is checked by `send` after the "awaiting approval" check and before the graph runs, in both
+  modes, over the passenger messages already in the conversation's state.
+- **An exhausted credit ends the turn, it does not break it.** OpenAI answers `429` with the code
+  `insufficient_quota` (an ordinary rate limit has `rate_limit_exceeded` and keeps its old behaviour: the
+  exception leaves the graph). What `ChatOpenAI` raises is `langchain_openai`'s `OpenAIRateLimitError`, a
+  subclass of `openai.RateLimitError`; `models.is_quota_exhausted` reads its `status_code` and `code`. The
+  `agent` node catches it and ends the turn like the call limit does: one final assistant message in
+  Portuguese (the demo's AI usage limit is over, a new conversation follows a script, what was concluded
+  stands: it never says the request failed, because a refund may have been paid in this very turn), then END, and
+  a `limited` model step with no tokens. If the exception left the graph instead, the run would be "cut", and
+  every later `get` would finish it by calling the model again. The node also calls `Deps.on_quota_exhausted`,
+  which is `LimitGuard.live_exhausted`: until 00:00 UTC new conversations are `scripted`, without counting.
+- **That is the one thing the service keeps in Python between calls**, on purpose: a restarted process (the
+  container sleeps and wakes) finds out again with one failed call, and a table for it would be one more thing to
+  keep right.
+- **The scripted graph of a `live` service makes no OpenAI call.** It searches the rules by keyword in memory
+  (`StaticRetriever(SAMPLE_RULES)`, verbatim passages of the Resolution; `test_scripts.py` checks that the four
+  scripts find every article they cite). A search that embeds the question would fail exactly when the credit is
+  gone and the script is all that is left. In `scripted` mode the graph keeps the database retriever, as before.
+
 ## Model
 
 The only chat model is `openai:gpt-6-luna` (`LAYOVER_CHAT_MODEL`, written `provider:model`; `openai` is the
@@ -186,7 +230,9 @@ for tests and `scripted` mode.
 
 ## Tracing
 
-`ConversationService._run` is the one place the graph starts, so it is also where tracing is attached: it adds a
+`ConversationService._run` is the one place the graph starts, so it is also where tracing is attached (and where the
+traces are sent: `Tracing.flush()` runs when the graph run ends, also when it raises, because the container can stop
+between two visits and what is still queued is lost). It adds a
 fresh Langfuse handler to the run's `config["callbacks"]` and the conversation's id, a trace name (`turn` or
 `resume`), the tags and, on a resume, `approval_wait_seconds` to `config["metadata"]`. The handler is new for
 every run on purpose: Langfuse's handler would otherwise link a resumed run to the paused trace, and here each
@@ -333,7 +379,7 @@ the conversation from the database. Three tables of the project and the checkpoi
 |---|---|
 | `rule_chunks` | one row per article of Resolution 400, with its embedding and the embedder's name |
 | `refund_requests` | the refund ledger: every request, its status and who decided it |
-| `conversations` | one row per conversation: scenario, mode, creation time (the id is the graph's `thread_id`), and the run lease |
+| `conversations` | one row per conversation: scenario, mode, `ip_hash` (a keyed hash of the visitor, never the address), creation time (the id is the graph's `thread_id`), and the run lease |
 | `checkpoints`, `checkpoint_blobs`, `checkpoint_writes`, `checkpoint_migrations` (the checkpointer's own) | the graph's state after each step, per `thread_id` |
 
 The first three come from `storage/schema.sql`, the checkpointer's from `PostgresSaver.setup()`; the
@@ -342,7 +388,7 @@ and running it again changes nothing).
 
 A conversation is its row, its checkpoints and its requests in the ledger, so any process that knows the
 id can continue it. `ConversationService` is the only code that touches the graph; it keeps no state
-between calls. If a process dies after the human's decision reached the ledger but before the graph
+between calls (but for the guard's "credit is over" day, see "The demo's limits"). If a process dies after the human's decision reached the ledger but before the graph
 resumed, `get` and `send` finish the resume. If a process dies in the middle of a run (before paying, say),
 `send`, a repeated `decide` and `get` finish that run, so the refund is paid and the confirmation appears
 without the passenger typing again.
@@ -385,7 +431,7 @@ polling while the status is `awaiting_approval` or `running`.
 `api/routes.py` parses the request, calls one `ConversationService` method and returns what it gives; it
 holds no rule. The service's exceptions become answers in `api/app.py`, with one error shape,
 `{"error": {"code", "message"}}`: `scenario_not_found`, `conversation_not_found` and `approval_not_found`
-(404), `awaiting_approval` and `conversation_busy` (409), `invalid_request` (422; the message names the
+(404), `awaiting_approval`, `conversation_busy` and `turn_limit_reached` (409), `invalid_request` (422; the message names the
 fields, never the values), `mode_unavailable` (503: the conversation's mode has no graph in this server) and
 `service_unavailable` (503: the database did not answer) and `internal_error`
 (500: anything else). The 503 and the 500 carry the CORS headers too: a small middleware inside
@@ -395,6 +441,10 @@ the connection pool are synchronous, and FastAPI runs them in its thread pool. T
 service's views, so `/openapi.json` describes them and
 the web app can generate its types from it.
 `GET /api/conversations/{id}` also returns the conversation's `steps` (see "Steps").
+`GET /api/approvals` takes `?limit=` (default 50, 1 to 200, otherwise 422): a SQL `LIMIT` over the list ordered
+newest first, so the limit keeps the newest requests. The order is by creation time only: an old request that is
+still `PENDING` is dropped once more than `limit` newer ones exist, so a client that needs every pending request
+asks with `?status=pending`.
 
 ## The web app
 

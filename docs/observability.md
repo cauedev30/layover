@@ -75,9 +75,32 @@ splits the input into fresh and cached tokens and prices each part by its own ra
 | `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` | empty | Tracing is on only when both are set |
 | `LANGFUSE_BASE_URL` | `https://cloud.langfuse.com` | The EU cloud. The SDK's own variable name |
 
-The values go through `layover.config.Settings` and are handed to the SDK explicitly. The service flushes the
-queue when it closes (`ConversationService.close`); Langfuse otherwise sends in the background every few
-seconds. A failure of Langfuse never breaks a conversation.
+The values go through `layover.config.Settings` and are handed to the SDK explicitly. A failure of Langfuse never
+breaks a conversation.
+
+## When the traces are sent
+
+Langfuse sends in the background every few seconds, but the API runs in a container that stops after a few idle
+minutes, and what is still queued then is lost. So `ConversationService._run` calls `Tracing.flush()` when every
+run of the graph ends (a message, a resume after a decision, the end of a cut run), also when the run raises, and
+`close()` flushes once more. With tracing off there is no client and the call does nothing. A flush that fails is
+logged and swallowed.
+
+**How long a flush can block** (Langfuse SDK 5.3.0, OpenTelemetry 1.46.1, read in the installed code and measured
+on 2026-12-12 against addresses that do not answer, with made-up keys and no real call):
+
+- `Langfuse.flush()` runs `force_flush` of the span processor, which exports what is queued **synchronously**. Its
+  `timeout_millis` argument is not used (an open issue of OpenTelemetry Python, `#4568`), so the bound comes from
+  the exporter instead: every export has a deadline of `LANGFUSE_TIMEOUT`, **5 seconds by default**, covering all
+  its attempts and the waits between them.
+- Measured: a refused connection, an address nobody answers and a name that does not resolve all gave a flush of
+  **5.0 s** (3.0 s for the unresolvable name). The retries wait 1, 2, 4... seconds, but never past the deadline.
+- So a Langfuse that is down costs **up to about 5 s per graph run** (a request that finishes a cut run, resumes a
+  decided pause and takes a message runs the graph up to three times: up to about 15 s). The score and media queues
+  that `flush` also joins are empty here, because the service writes no scores.
+- Not measured: a flush that arrives while the background worker is itself in the middle of a failing export waits
+  for that one (at most 5 s) before its own, so the worst case in an outage is about twice the figures above.
+- Setting `LANGFUSE_TIMEOUT` (read by the SDK itself, in seconds) lowers the bound; it is not a project setting.
 
 ## The tests never trace
 

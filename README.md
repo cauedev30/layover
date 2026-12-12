@@ -128,6 +128,11 @@ re-indexes on its own, because that calls the embedding API and costs money.
 | `LAYOVER_OPENAI_TIMEOUT_SECONDS` / `LAYOVER_OPENAI_MAX_RETRIES` | `15` / `1` | Bounds for the chat and embedding calls |
 | `LAYOVER_RUN_DEADLINE_SECONDS` | `50` | After this long a request (all the runs under one lease) starts no new model call or rule search and ends with an apology; the service refuses to start if this plus one call (timeout x (retries + 1)) reaches the 2-minute lease |
 | `LAYOVER_PRICE_INPUT_USD_PER_MTOK` / `..._CACHED_INPUT_...` / `..._OUTPUT_...` | `0.10` / `0.01` / `0.50` | Prices that turn tokens into the cost shown |
+| `LAYOVER_DAILY_CONVERSATION_CAP` | `30` | In `live` mode, how many `live` conversations a day (UTC); past it a new conversation is born `scripted`, nobody is turned away. `0` closes the `live` mode |
+| `LAYOVER_PER_IP_CONVERSATION_CAP` | `15` | The same for the conversations of one visitor a day, of any mode (needs `LAYOVER_IP_HASH_SALT`) |
+| `LAYOVER_MAX_TURNS` | `12` | Passenger messages one conversation takes; the next one is `409 turn_limit_reached`. Both modes |
+| `LAYOVER_IP_HASH_SALT` | empty | Secret that hashes each visitor's IP (HMAC-SHA256; the plain IP is never stored or logged). Empty: the per-visitor cap is off and the live service warns once |
+| `LAYOVER_CLIENT_IP_HEADER` | empty | Header with the visitor's real IP behind a proxy (Vercel: `x-vercel-forwarded-for`); its first value is used. Empty: the connection's address. No other header is read |
 | `LANGFUSE_PUBLIC_KEY` / `LANGFUSE_SECRET_KEY` | empty | With both set, every conversation is traced in Langfuse as one session ([docs/observability.md](docs/observability.md)); empty means no tracing |
 | `LANGFUSE_BASE_URL` | `https://cloud.langfuse.com` | The Langfuse address (this is the EU cloud) |
 
@@ -191,11 +196,11 @@ curl -s localhost:8000/api/conversations/$ID
 | `GET /api/scenarios` | the four demo scenarios, each with its `origin` and `destination` airport codes |
 | `POST /api/conversations` | starts a conversation (`201`) |
 | `GET /api/conversations/{id}` | the conversation as it is now; `status` is `active`, `awaiting_approval` or `running` (keep polling while it is one of the last two) |
-| `POST /api/conversations/{id}/messages` | the passenger's next line (1 to 1,000 characters); `409 awaiting_approval` while a refund waits for a human, `409 conversation_busy` while another request is running the conversation (send again in a moment) |
-| `GET /api/approvals?status=pending` | the refund requests; `status` is `pending`, `approved`, `auto_approved`, `rejected` or `executed`, and absent means all. The query is lowercase, but the `status` in each answer is uppercase (`"EXECUTED"`) |
+| `POST /api/conversations/{id}/messages` | the passenger's next line (1 to 1,000 characters); `409 awaiting_approval` while a refund waits for a human, `409 conversation_busy` while another request is running the conversation (send again in a moment), `409 turn_limit_reached` when the conversation already has `LAYOVER_MAX_TURNS` messages |
+| `GET /api/approvals?status=pending&limit=50` | the refund requests, newest first; `status` is `pending`, `approved`, `auto_approved`, `rejected` or `executed`, and absent means all. The query is lowercase, but the `status` in each answer is uppercase (`"EXECUTED"`). `limit` (default 50, 1 to 200, otherwise 422) keeps the newest ones |
 | `POST /api/approvals/{request_id}/decision` | `{"decision": "approve" or "reject", "note": ...}`; deciding twice changes nothing |
 
-Every error has the shape `{"error": {"code": "...", "message": "..."}}`. The codes are `scenario_not_found`, `conversation_not_found` and `approval_not_found` (404), `awaiting_approval` and `conversation_busy` (409), `invalid_request` (422), `mode_unavailable` (503, the conversation was made in a mode this server does not run, such as a `live` one read by a `scripted` server), `service_unavailable` (503, the database did not answer) and `internal_error` (500, anything else; both carry the CORS headers). A wrong path answers `not_found` (404), a wrong method `method_not_allowed` (405), and any other HTTP error `http_error`.
+Every error has the shape `{"error": {"code": "...", "message": "..."}}`. The codes are `scenario_not_found`, `conversation_not_found` and `approval_not_found` (404), `awaiting_approval`, `conversation_busy` and `turn_limit_reached` (409), `invalid_request` (422), `mode_unavailable` (503, the conversation was made in a mode this server does not run, such as a `live` one read by a `scripted` server), `service_unavailable` (503, the database did not answer) and `internal_error` (500, anything else; both carry the CORS headers). A wrong path answers `not_found` (404), a wrong method `method_not_allowed` (405), and any other HTTP error `http_error`.
 
 ## Try the agent in the terminal
 
