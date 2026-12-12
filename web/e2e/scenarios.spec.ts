@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import {
+  DEADLINE_TEXT,
   PAID_TEXT,
   PENDING_TEXT,
   SCENARIOS,
@@ -19,7 +20,10 @@ test("withdrawal in 24 hours is paid at once, with no human in the loop", async 
   const id = await startScenario(page, SCENARIOS.withdrawal);
   await sayBoth(page, SCENARIOS.withdrawal);
 
+  // The first line is the request and is paid at once; the second asks how long the money takes.
   await expect(page.getByRole("log").getByText(PAID_TEXT)).toBeVisible();
+  await expect(page.getByRole("log").getByText(DEADLINE_TEXT)).toBeVisible();
+  await expect(page.getByRole("log").getByText("Resolução 400, art. 29")).toBeVisible();
   await expect(page.getByText(PENDING_TEXT)).toHaveCount(0);
   await expect(page.getByLabel("Mensagem")).toBeEnabled();
 

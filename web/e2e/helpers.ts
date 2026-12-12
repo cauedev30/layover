@@ -3,11 +3,18 @@ import { expect, type APIRequestContext, type Locator, type Page } from "@playwr
 /** Where the API listens: only the cleanup helpers below call it, the screens use their own setting. */
 const API_URL = process.env.E2E_API_URL ?? "http://localhost:8000";
 
-/** The demo scenarios as the picker shows them, with the passenger's two suggested lines in order. */
+/**
+ * The demo scenarios as the picker shows them, with the passenger's two suggested lines in order. In the
+ * two refund cases the first line already is the request (the real model solves them there), so the
+ * refund pauses (`refund`) or is paid (`withdrawal`) on line 1, and line 2 asks how long the money takes.
+ */
 export const SCENARIOS = {
   refund: {
     title: "Voo atrasou 5 horas",
-    lines: ["Meu voo atrasou 5 horas, quero meu dinheiro de volta.", "Prefiro o reembolso integral."],
+    lines: [
+      "Meu voo atrasou 5 horas, quero meu dinheiro de volta.",
+      "Em quanto tempo recebo o dinheiro de volta?",
+    ],
   },
   cancelled: {
     title: "Voo cancelado",
@@ -17,7 +24,7 @@ export const SCENARIOS = {
     title: "Arrependimento em 24 horas",
     lines: [
       "Comprei a passagem ontem e me arrependi, quero cancelar.",
-      "Sim, pode cancelar e reembolsar.",
+      "Em quanto tempo recebo o dinheiro de volta?",
     ],
   },
   shortDelay: {
@@ -36,6 +43,12 @@ export const PENDING_TEXT = "Seu pedido de reembolso de R$ 1.240,00 está em an�
 
 /** What the agent says once the refund is paid. */
 export const PAID_TEXT = "foi concluído";
+
+/** What the agent answers to "Em quanto tempo recebo o dinheiro de volta?" (Art. 29). */
+export const DEADLINE_TEXT = "o prazo para recebê-lo é de 7 dias, a contar da data da solicitação";
+
+/** What the code tells the passenger when it sends the refund to a human (the refund scenario). */
+export const NOTICE_TEXT = "um atendente da nossa equipe precisa aprová-lo";
 
 /** Opens the picker, chooses a scenario and returns the conversation id the page put in the URL. */
 export async function startScenario(page: Page, scenario: Scenario): Promise<string> {
@@ -61,10 +74,13 @@ export async function sayBoth(page: Page, scenario: Scenario): Promise<void> {
   for (const line of scenario.lines) await say(page, line);
 }
 
-/** Starts the refund scenario and sends both lines: it ends with the refund waiting for a human. */
+/**
+ * Starts the refund scenario and sends its first line, which already asks for the money back: the
+ * conversation ends with the refund waiting for a human. The second line comes after the decision.
+ */
 export async function playToApproval(page: Page): Promise<string> {
   const id = await startScenario(page, SCENARIOS.refund);
-  await sayBoth(page, SCENARIOS.refund);
+  await say(page, SCENARIOS.refund.lines[0]);
   await expect(page.getByText(PENDING_TEXT)).toBeVisible();
   return id;
 }
