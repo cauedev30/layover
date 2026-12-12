@@ -85,8 +85,12 @@ class Summary(BaseModel):
     # None when no case had a retrieved passage to be faithful to.
     faithfulness_mean: float | None
     correctness_mean: float
-    # The agent's tokens only: the judge's are not tracked.
+    # The agent's tokens only, as in every earlier results file, so old and new runs compare.
     cost_usd: float
+    # The judge's tokens, priced the same way; None in a file written before they were counted.
+    judge_cost_usd: float | None = None
+    # The two together; None in that same old file.
+    total_cost_usd: float | None = None
     latency_p95_ms: int
 
 
@@ -101,12 +105,23 @@ class ResultsFile(BaseModel):
 
 def summarize(outcomes: Sequence[CaseOutcome], settings: Settings) -> Summary:
     """Means over all cases (a crash or a failed judge counts 0), except faithfulness, which
-    skips the cases that have none. The cost is the agent's, from `settings`' prices."""
+    skips the cases that have none. Cost is shown for the agent, for the judge and in total, all
+    from `settings`' prices."""
     if not outcomes:
         raise ValueError("there is no outcome to summarize")
     n = len(outcomes)
     faithfulness = [o.faithfulness for o in outcomes if o.faithfulness is not None]
     latencies = sorted(o.result.latency_ms for o in outcomes)
+    agent_cost = cost_usd(
+        sum(o.result.input_tokens for o in outcomes),
+        sum(o.result.output_tokens for o in outcomes),
+        settings,
+    )
+    judge_cost = cost_usd(
+        sum(o.scores.input_tokens for o in outcomes if o.scores is not None),
+        sum(o.scores.output_tokens for o in outcomes if o.scores is not None),
+        settings,
+    )
     return Summary(
         n=n,
         errors=sum(1 for o in outcomes if o.result.error is not None),
@@ -115,11 +130,9 @@ def summarize(outcomes: Sequence[CaseOutcome], settings: Settings) -> Summary:
         citation_accuracy=sum(o.citation_score for o in outcomes) / n,
         faithfulness_mean=sum(faithfulness) / len(faithfulness) if faithfulness else None,
         correctness_mean=sum(o.correctness for o in outcomes) / n,
-        cost_usd=cost_usd(
-            sum(o.result.input_tokens for o in outcomes),
-            sum(o.result.output_tokens for o in outcomes),
-            settings,
-        ),
+        cost_usd=agent_cost,
+        judge_cost_usd=judge_cost,
+        total_cost_usd=agent_cost + judge_cost,
         # Nearest rank: the smallest value with at least 95% of the cases at or under it.
         latency_p95_ms=latencies[math.ceil(0.95 * n) - 1],
     )
@@ -132,6 +145,10 @@ def write_results(path: Path, summary: Summary, outcomes: Sequence[CaseOutcome])
 
 def read_results(path: Path) -> ResultsFile:
     return ResultsFile.model_validate_json(path.read_text(encoding="utf-8"))
+
+
+def _usd(value: float | None) -> str:
+    return "not recorded" if value is None else f"US$ {value:.4f}"
 
 
 def _percent(value: float) -> str:
@@ -178,10 +195,10 @@ def to_markdown(summary: Summary, outcomes: Sequence[CaseOutcome]) -> str:
         f"| Citation accuracy | {_percent(summary.citation_accuracy)} |",
         f"| Faithfulness (mean) | {faithfulness} |",
         f"| Correctness (mean) | {_percent(summary.correctness_mean)} |",
-        f"| Cost, agent only | US$ {summary.cost_usd:.4f} |",
+        f"| Cost, agent | US$ {summary.cost_usd:.4f} |",
+        f"| Cost, judge | {_usd(summary.judge_cost_usd)} |",
+        f"| Cost, total | {_usd(summary.total_cost_usd)} |",
         f"| Latency p95 | {summary.latency_p95_ms} ms |",
-        "",
-        "The cost counts the agent's tokens only; the judge's tokens are not counted.",
     ]
 
     crashed = [o for o in outcomes if o.result.error is not None]

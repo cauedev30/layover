@@ -11,10 +11,12 @@ and not the other way round. The criteria are written below, in Portuguese like 
 answers. Nothing here calls a model on its own: the caller passes one (`build_judge_model`).
 """
 
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
+from langchain_core.callbacks import BaseCallbackHandler
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import HumanMessage, SystemMessage
+from langchain_core.outputs import LLMResult
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from layover.domain.models import Booking, FlightStatus
@@ -27,7 +29,9 @@ class JudgeScores(BaseModel):
     """What the judge decided. Each score is exactly 0.0 or 1.0.
 
     `faithfulness` is None when the case retrieved no passage: there was nothing to be faithful to,
-    so the judge is not asked.
+    so the judge is not asked. `input_tokens` and `output_tokens` are what the judge's call used
+    (output includes reasoning, as for the agent); 0 when the case was not sent to the model, and
+    in a results file written before they were counted.
     """
 
     model_config = ConfigDict(frozen=True)
@@ -35,6 +39,8 @@ class JudgeScores(BaseModel):
     faithfulness: float | None
     correctness: float
     reasoning: str
+    input_tokens: int = 0
+    output_tokens: int = 0
 
     @field_validator("faithfulness", "correctness")
     @classmethod
@@ -127,6 +133,25 @@ _FLIGHT_STATUS = {
 }
 
 
+class _TokenCounter(BaseCallbackHandler):
+    """Adds up the tokens of every model call it sees (`AIMessage.usage_metadata`).
+
+    The structured-output call goes through the chat model like any other, so the callback is
+    independent of how the answer is parsed.
+    """
+
+    def __init__(self) -> None:
+        self.input_tokens = 0
+        self.output_tokens = 0
+
+    def on_llm_end(self, response: LLMResult, **kwargs: Any) -> None:
+        for generations in response.generations:
+            for generation in generations:
+                usage = getattr(getattr(generation, "message", None), "usage_metadata", None) or {}
+                self.input_tokens += usage.get("input_tokens", 0)
+                self.output_tokens += usage.get("output_tokens", 0)
+
+
 def judge(case: EvalCase, result: CaseResult, model: BaseChatModel) -> JudgeScores:
     """Grade one result with `model`; a case that failed to run is 0 without a model call.
 
@@ -144,11 +169,13 @@ def judge(case: EvalCase, result: CaseResult, model: BaseChatModel) -> JudgeScor
     ask_faithfulness = bool(result.retrieved)
     schema = _FullVerdict if ask_faithfulness else _CorrectnessVerdict
     structured = model.with_structured_output(schema, method="json_schema")
+    tokens = _TokenCounter()
     verdict = structured.invoke(
         [
             SystemMessage(content=_system_prompt(ask_faithfulness)),
             HumanMessage(content=_case_prompt(case, result)),
-        ]
+        ],
+        config={"callbacks": [tokens]},
     )
     if isinstance(verdict, _FullVerdict):
         return JudgeScores(
@@ -158,11 +185,15 @@ def judge(case: EvalCase, result: CaseResult, model: BaseChatModel) -> JudgeScor
                 f"Fidelidade: {verdict.faithfulness_reasoning}\n"
                 f"Correção: {verdict.correctness_reasoning}"
             ),
+            input_tokens=tokens.input_tokens,
+            output_tokens=tokens.output_tokens,
         )
     return JudgeScores(
         faithfulness=None,
         correctness=float(verdict.correctness),
         reasoning=f"Correção: {verdict.correctness_reasoning}",
+        input_tokens=tokens.input_tokens,
+        output_tokens=tokens.output_tokens,
     )
 
 
