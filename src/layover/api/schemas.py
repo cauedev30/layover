@@ -26,6 +26,7 @@ ErrorCode = Literal[
     "approval_not_found",
     "awaiting_approval",
     "conversation_busy",
+    "turn_limit_reached",
     "mode_unavailable",
     "invalid_request",
     "not_found",

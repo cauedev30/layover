@@ -1,12 +1,16 @@
 import { expect, test } from "@playwright/test";
 import { CONVERSATION_POLL_MS } from "../lib/useConversation";
 import {
+  DEADLINE_TEXT,
+  NOTICE_TEXT,
   PAID_TEXT,
   PENDING_TEXT,
   SCENARIOS,
   approvalsLoaded,
   decidedRow,
+  expectLineOffered,
   expectPaidOnce,
+  expectWaitingForHuman,
   pendingCard,
   playToApproval,
   rejectWaiting,
@@ -22,7 +26,7 @@ const CONVERSATION_SETTLE_MS = CONVERSATION_POLL_MS + 500;
 
 test("the passenger waits, the approver pays, the passenger is told", async ({ page, context }) => {
   const id = await playToApproval(page);
-  await expect(page.getByLabel("Mensagem")).toBeDisabled();
+  await expectWaitingForHuman(page);
 
   const approvals = await context.newPage();
   await approvals.goto("/approvals");
@@ -35,7 +39,12 @@ test("the passenger waits, the approver pays, the passenger is told", async ({ p
   await page.bringToFront();
   await expect(page.getByText(PENDING_TEXT)).toBeHidden();
   await expect(page.getByRole("log").getByText(PAID_TEXT)).toBeVisible();
-  await expect(page.getByLabel("Mensagem")).toBeEnabled();
+  await expectLineOffered(page, SCENARIOS.refund.lines[1]);
+
+  // The second line comes after the refund: how long the money takes, from Art. 29.
+  await say(page, SCENARIOS.refund.lines[1]);
+  await expect(page.getByRole("log").getByText(DEADLINE_TEXT)).toBeVisible();
+  await expect(page.getByRole("log").getByText("Resolução 400, art. 29")).toBeVisible();
 
   // The approver's list says "Pago" only once the chat's poll has paid (it may read "pagamento em andamento" first).
   await approvals.bringToFront();
@@ -91,7 +100,7 @@ test("two approvers deciding at the same moment pay once", async ({ page, contex
   await expectPaidOnce(request, id);
 });
 
-test("a rejection reaches the passenger with the reason, and the chat works again", async ({
+test("a rejection reaches the passenger with the reason, and the next line is offered again", async ({
   page,
   context,
 }) => {
@@ -114,28 +123,47 @@ test("a rejection reaches the passenger with the reason, and the chat works agai
         "Um atendente analisou o seu pedido e não aprovou o reembolso. Motivo informado: Documentos incompletos",
       ),
   ).toBeVisible();
-  await expect(page.getByLabel("Mensagem")).toBeEnabled();
+  await expectLineOffered(page, SCENARIOS.refund.lines[1]);
 
   await approvals.bringToFront();
   await expect(decidedRow(approvals, requestId)).toContainText("Recusado em");
 });
 
 test("reloading in the middle of a conversation keeps the messages", async ({ page }) => {
+  // The withdrawal case, which needs no human: the refund is paid on the first line, so the
+  // conversation can be reloaded with the second line still on offer.
   await page.goto("/");
-  const [opening] = SCENARIOS.refund.lines;
-  await page.getByRole("button", { name: SCENARIOS.refund.title }).click();
+  const [opening, next] = SCENARIOS.withdrawal.lines;
+  await page.getByRole("button", { name: SCENARIOS.withdrawal.title }).click();
   await page.waitForURL(/[?&]c=/);
   await say(page, opening);
-  await expect(page.getByRole("log").getByText("Qual você prefere?")).toBeVisible();
+  await expect(page.getByRole("log").getByText(PAID_TEXT)).toBeVisible();
 
   await page.reload();
 
   await expect(page.getByRole("log").getByText(opening, { exact: true })).toBeVisible();
-  await expect(page.getByRole("log").getByText("Qual você prefere?")).toBeVisible();
+  await expect(page.getByRole("log").getByText(PAID_TEXT)).toBeVisible();
   // The conversation goes on from where it was: the next line is the one on offer.
-  await expect(
-    page.getByRole("button", { name: SCENARIOS.refund.lines[1], exact: true }),
-  ).toBeVisible();
+  await expect(page.getByRole("button", { name: next, exact: true })).toBeVisible();
+});
+
+test("reloading while the refund waits for a human keeps the notice and the pause", async ({
+  page,
+  request,
+}) => {
+  const id = await playToApproval(page);
+  try {
+    await expect(page.getByRole("log").getByText(NOTICE_TEXT)).toBeVisible();
+
+    await page.reload();
+
+    await expect(page.getByRole("log").getByText(SCENARIOS.refund.lines[0], { exact: true })).toBeVisible();
+    await expect(page.getByRole("log").getByText(NOTICE_TEXT)).toBeVisible();
+    await expect(page.getByText(PENDING_TEXT)).toBeVisible();
+    await expectWaitingForHuman(page);
+  } finally {
+    await rejectWaiting(request, id);
+  }
 });
 
 test("Ver conversa opens that conversation's chat in a new page", async ({

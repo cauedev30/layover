@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
-import { act, renderHook } from "@testing-library/react";
+import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError, decide as decideCall, listApprovals } from "./api";
 import type { ApprovalView } from "./api";
+import { resetVisibility, setVisibility } from "./testVisibility";
 import { useApprovals } from "./useApprovals";
 
 vi.mock("./api", async (importOriginal) => {
@@ -64,7 +65,10 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  // Vitest has no globals, so Testing Library does not unmount by itself: a hook left mounted would still listen.
+  cleanup();
   vi.useRealTimers();
+  resetVisibility();
 });
 
 describe("useApprovals loading and polling", () => {
@@ -140,6 +144,84 @@ describe("useApprovals loading and polling", () => {
     listMock.mockImplementation(() => Promise.resolve(server.all));
     await advance(5000);
     expect(result.current.error).toBeNull();
+  });
+});
+
+describe("useApprovals polling in a hidden tab", () => {
+  it("stops polling while the tab is hidden and polls at once when it is visible again", async () => {
+    renderHook(() => useApprovals());
+    await advance(0);
+    await advance(5000);
+    expect(calls()).toBe(2);
+
+    setVisibility("hidden");
+    await advance(60_000);
+    expect(calls()).toBe(2);
+
+    setVisibility("visible");
+    await advance(0);
+    expect(calls()).toBe(3);
+    await advance(5000);
+    expect(calls()).toBe(4);
+  });
+
+  it("makes the first load in a tab opened already hidden, then waits for the tab to show", async () => {
+    setVisibility("hidden");
+    const { result } = renderHook(() => useApprovals());
+    await advance(0);
+    expect(calls()).toBe(1);
+    expect(result.current.loaded).toBe(true);
+
+    await advance(60_000);
+    expect(calls()).toBe(1);
+
+    setVisibility("visible");
+    await advance(0);
+    expect(calls()).toBe(2);
+  });
+
+  it("never has two polls in flight when the tab shows while one is open", async () => {
+    renderHook(() => useApprovals());
+    await advance(0);
+    const slow = deferred<ApprovalView[]>();
+    listMock.mockImplementation(() => slow.promise);
+    await advance(5000);
+    expect(calls()).toBe(2);
+
+    setVisibility("hidden");
+    setVisibility("visible");
+    await advance(10_000);
+    expect(calls()).toBe(2);
+  });
+
+  it("a decision still refreshes the list while the tab is hidden", async () => {
+    server.all = [approval({ id: "r1" })];
+    const { result } = renderHook(() => useApprovals());
+    await advance(0);
+    setVisibility("hidden");
+    decideMock.mockImplementation(async () => {
+      server.all = [approval({ id: "r1", status: "REJECTED", decided_at: "2026-12-07T17:30:00Z" })];
+      return server.all[0];
+    });
+
+    await act(async () => {
+      await result.current.decide("r1", "reject", "");
+    });
+
+    expect(result.current.pending).toEqual([]);
+    expect(result.current.decided.map((r) => r.id)).toEqual(["r1"]);
+  });
+
+  it("removes the listener on unmount: showing the tab afterwards polls nothing", async () => {
+    const { unmount } = renderHook(() => useApprovals());
+    await advance(0);
+    setVisibility("hidden");
+
+    unmount();
+    setVisibility("visible");
+    await advance(30_000);
+
+    expect(calls()).toBe(1);
   });
 });
 

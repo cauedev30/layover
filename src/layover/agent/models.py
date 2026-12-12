@@ -50,6 +50,25 @@ def _build_model(settings: Settings, reasoning_effort: str) -> BaseChatModel:
     )
 
 
+# The `code` OpenAI puts on a 429 when the account has no credit left (or has reached its monthly
+# limit), as opposed to `rate_limit_exceeded`, which passes in seconds.
+INSUFFICIENT_QUOTA = "insufficient_quota"
+
+
+def is_quota_exhausted(error: BaseException) -> bool:
+    """Whether `error` is OpenAI's 429 for an account with no credit: `insufficient_quota`.
+
+    What arrives from `ChatOpenAI.invoke` is `langchain_openai`'s `OpenAIRateLimitError`, a subclass
+    of `openai.RateLimitError`: an `APIStatusError` with `status_code` 429 and the error body's
+    `code` and `type` (both are `insufficient_quota` in this case; an ordinary rate limit has
+    `rate_limit_exceeded`). The attributes are read instead of the class so that the scripted
+    demo and the evals, which never need the SDK, do not import it through this module.
+    """
+    if getattr(error, "status_code", None) != 429:
+        return False
+    return INSUFFICIENT_QUOTA in (getattr(error, "code", None), getattr(error, "type", None))
+
+
 def cost_usd(input_tokens: int, output_tokens: int, settings: Settings) -> float:
     """What the tokens cost, in US dollars.
 

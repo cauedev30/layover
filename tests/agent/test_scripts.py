@@ -1,9 +1,10 @@
 import io
 import re
 from datetime import UTC, datetime
+from pathlib import Path
 
 import pytest
-from langchain_core.messages import AIMessage, ToolMessage
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
 from layover.agent.demo import Outcome, main, play
 from layover.agent.scripted import SCRIPT_ENDED, call, say
@@ -12,8 +13,12 @@ from layover.citations import extract_articles
 from layover.domain.models import BookingStatus
 from layover.domain.refunds import RefundStatus
 from layover.domain.scenarios import list_scenarios
-from layover.rag.static import SAMPLE_RULES
+from layover.rag.chunking import split_articles
+from layover.rag.embeddings import HashingEmbedder
+from layover.rag.ingest import embedding_text
+from layover.rag.static import SAMPLE_RULES, StaticRetriever
 
+DATA = Path(__file__).parents[2] / "data" / "anac"
 NOW = datetime(2026, 12, 3, 15, 0, tzinfo=UTC)
 LIMIT_CENTS = 50_000
 KNOWN_ARTICLES = {chunk.article for chunk in SAMPLE_RULES}
@@ -38,6 +43,21 @@ def _agent_texts(outcome: Outcome) -> list[str]:
     ]
 
 
+def _reply_after_refund(outcome: Outcome) -> str:
+    """What the agent said right after the refund's result (paid or rejected) came back."""
+    messages = outcome.state["messages"]
+    result = next(
+        position
+        for position, message in enumerate(messages)
+        if isinstance(message, ToolMessage) and message.text.startswith("REFUND_")
+    )
+    return messages[result + 1].text
+
+
+def _passenger_lines(outcome: Outcome) -> list[str]:
+    return [m.text for m in outcome.state["messages"] if isinstance(m, HumanMessage)]
+
+
 def _statuses(outcome: Outcome) -> list[RefundStatus]:
     return [request.status for request in outcome.ledger.list()]
 
@@ -52,7 +72,7 @@ def test_delay_5h_pauses_then_the_approved_refund_is_executed():
     assert outcome.paused
     assert _statuses(outcome) == [RefundStatus.EXECUTED]
     assert outcome.state["booking"]["status"] == BookingStatus.REFUNDED
-    assert "R$ 1.240,00" in _agent_texts(outcome)[-1]
+    assert "R$ 1.240,00" in _reply_after_refund(outcome)
 
 
 def test_delay_5h_rejected_refund_is_repeated_to_the_passenger_with_the_note():
@@ -63,16 +83,117 @@ def test_delay_5h_rejected_refund_is_repeated_to_the_passenger_with_the_note():
     assert outcome.state["booking"]["status"] == BookingStatus.CONFIRMED
     request = outcome.ledger.list()[0]
     assert request.decision_note
-    assert request.decision_note in _agent_texts(outcome)[-1]
+    assert request.decision_note in _reply_after_refund(outcome)
 
 
 def test_delay_5h_rejection_does_not_offer_what_the_script_cannot_do():
     # The scripted agent has no line for "yes, rebook me", so it informs and asks nothing.
-    text = _agent_texts(_play("delay-5h", "reject"))[-1]
+    text = _reply_after_refund(_play("delay-5h", "reject"))
 
     assert "Art. 21" in text
     assert "?" not in text
     assert "Se preferir" not in text
+
+
+def test_delay_5h_pauses_on_the_first_line_and_the_notice_comes_before_the_second():
+    # The real model solves this case on the first line ("quero meu dinheiro de volta" is already
+    # the choice), so the scripted story pauses there too; the second line comes after the refund.
+    outcome = _play("delay-5h")
+
+    assert _passenger_lines(outcome) == list(
+        next(s for s in list_scenarios() if s.id == "delay-5h").suggested_messages
+    )
+    messages = outcome.state["messages"]
+    second_line = next(
+        position
+        for position, message in enumerate(messages)
+        if isinstance(message, HumanMessage) and message.text == _passenger_lines(outcome)[1]
+    )
+    notice = next(
+        position
+        for position, message in enumerate(messages)
+        if isinstance(message, AIMessage) and "um atendente da nossa equipe" in message.text
+    )
+    paid = next(
+        position
+        for position, message in enumerate(messages)
+        if isinstance(message, ToolMessage) and message.text.startswith("REFUND_EXECUTED")
+    )
+    assert notice < paid < second_line
+    assert "Art. 21" in messages[notice].text  # the code's notice cites the right it rests on
+
+
+@pytest.mark.parametrize(
+    ("scenario_id", "decision"),
+    [("delay-5h", "approve"), ("delay-5h", "reject"), ("withdrawal-24h", "approve")],
+)
+def test_the_second_line_asks_about_the_deadline_and_the_answer_rests_on_art_29(
+    scenario_id, decision
+):
+    outcome = _play(scenario_id, decision)
+
+    assert _passenger_lines(outcome)[1] == "Em quanto tempo recebo o dinheiro de volta?"
+    answer = _agent_texts(outcome)[-1]
+    assert extract_articles(answer) == ["29"]
+    assert "7 dias" in answer
+    assert "a contar da data da solicitação" in answer
+    assert "meios de pagamento" in answer
+    # A human may have rejected the refund (delay-5h), so the answer does not say it was granted.
+    assert answer.startswith("Quando o reembolso é aprovado")
+    assert "integral" not in answer
+    # It searched for the article first, in the same turn.
+    searches = [
+        m.text
+        for m in outcome.state["messages"][-3:]
+        if isinstance(m, ToolMessage) and m.name == "search_rules"
+    ]
+    assert len(searches) == 1 and "Art. 29." in searches[0]
+
+
+@pytest.mark.parametrize("scenario_id", ["delay-5h", "withdrawal-24h"])
+@pytest.mark.parametrize("retriever_kind", ["static", "hashing"])
+def test_the_deadline_search_finds_art_29_with_both_retrievers(scenario_id, retriever_kind):
+    queries = _search_queries(scenario_id)
+
+    found = {
+        "static": _static_articles,
+        "hashing": _hashing_articles,
+    }[retriever_kind](queries[-1])
+
+    assert found[0] == "29"
+
+
+def _search_queries(scenario_id: str) -> list[str]:
+    scenario = next(s for s in list_scenarios() if s.id == scenario_id)
+    script = SCENARIO_SCRIPTS[scenario.booking_code]
+    return [
+        step.tool_calls[0]["args"]["query"]
+        for step in script
+        if isinstance(step, AIMessage)
+        and step.tool_calls
+        and step.tool_calls[0]["name"] == "search_rules"
+    ]
+
+
+def _static_articles(query: str) -> list[str]:
+    return [chunk.article for chunk in StaticRetriever(SAMPLE_RULES).search(query)]
+
+
+def _hashing_articles(query: str) -> list[str]:
+    """The articles the scripted mode's own retriever would rank first: the hashing embedder over
+    every article of the Resolution, ordered by cosine like the database does (no database here)."""
+    embedder = HashingEmbedder()
+    chunks = split_articles((DATA / "resolucao-400.md").read_text(encoding="utf-8"))
+    vectors = embedder.embed([embedding_text(chunk) for chunk in chunks])
+    (question,) = embedder.embed([query])
+    scored = sorted(
+        (
+            (sum(a * b for a, b in zip(question, vector, strict=True)), chunk)
+            for vector, chunk in zip(vectors, chunks, strict=True)
+        ),
+        key=lambda pair: -pair[0],
+    )
+    return [chunk.article for _, chunk in scored[:4]]
 
 
 def test_cancelled_ends_rebooked_on_the_first_alternative_without_a_refund():
@@ -91,7 +212,7 @@ def test_withdrawal_is_refunded_automatically_without_pausing():
     assert not outcome.paused
     assert _statuses(outcome) == [RefundStatus.EXECUTED]
     assert outcome.state["booking"]["status"] == BookingStatus.REFUNDED
-    assert "R$ 380,00" in _agent_texts(outcome)[-1]
+    assert "R$ 380,00" in _reply_after_refund(outcome)
 
 
 def test_delay_40min_opens_no_request_and_explains_the_right_to_information():

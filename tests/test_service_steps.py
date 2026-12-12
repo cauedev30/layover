@@ -122,9 +122,8 @@ def _scripted_service(clock: Clock, tracing: Tracing | None = None):
 
 def _to_the_pause(service: ConversationService) -> ConversationView:
     conversation_id = service.start("delay-5h", None).id
+    # The first line already asks for the money back, so the refund pauses the conversation there.
     view = service.send(conversation_id, SCENARIO.suggested_messages[0])
-    assert view.status == "active"
-    view = service.send(conversation_id, SCENARIO.suggested_messages[1])
     assert view.status == "awaiting_approval"
     return view
 
@@ -159,7 +158,6 @@ def test_the_pause_shows_the_steps_so_far_and_no_approval():
         "tool",
         "model",
         "tool",
-        "model",
         "model",
         "policy",
     ]
@@ -262,7 +260,7 @@ def test_the_steps_survive_in_the_postgres_checkpoint_across_the_pause(service):
     assert approval.waited_seconds is not None and approval.waited_seconds >= 0
     # The same steps, through another service on the same database.
     assert service.get(paused.id).steps == view.steps
-    assert all(step.turn in (1, 2) for step in view.steps)
+    assert all(step.turn == 1 for step in view.steps)  # the pause and its resume are one turn
     # The view has the steps with the model's price, even when it is zero (scripted).
     model_steps = [step for step in view.steps if step.kind == "model"]
     assert model_steps and all(step.cost_usd == 0.0 for step in model_steps)

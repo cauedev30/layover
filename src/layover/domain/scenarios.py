@@ -10,7 +10,9 @@ class Scenario(BaseModel):
     """A demo case the web UI offers; texts are in Portuguese.
 
     `suggested_messages` is the passenger's side of the conversation, in order: the opening line,
-    then the reply that carries the case to its end.
+    then the line that follows. The real model solves the two refund cases on the opening line
+    ("quero meu dinheiro de volta" is already the choice), so there the second line is the question
+    that comes after the refund, and the scripts do the same.
     """
 
     model_config = ConfigDict(frozen=True)
@@ -49,7 +51,7 @@ _SPECS: tuple[_Spec, ...] = (
             destination="REC",
             suggested_messages=(
                 "Meu voo atrasou 5 horas, quero meu dinheiro de volta.",
-                "Prefiro o reembolso integral.",
+                "Em quanto tempo recebo o dinheiro de volta?",
             ),
         ),
         passenger_name="Helena Duarte",
@@ -91,7 +93,7 @@ _SPECS: tuple[_Spec, ...] = (
             destination="BSB",
             suggested_messages=(
                 "Comprei a passagem ontem e me arrependi, quero cancelar.",
-                "Sim, pode cancelar e reembolsar.",
+                "Em quanto tempo recebo o dinheiro de volta?",
             ),
         ),
         passenger_name="Beatriz Carvalho",
