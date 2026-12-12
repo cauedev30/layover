@@ -2,8 +2,10 @@ import os
 import secrets
 from collections.abc import Callable, Iterator
 
+import httpx2
 import psycopg
 import pytest
+from langchain_openai import ChatOpenAI
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
 from psycopg_pool import ConnectionPool
 
@@ -159,3 +161,56 @@ class Delay5hStory:
 @pytest.fixture
 def delay_5h_story() -> Delay5hStory:
     return Delay5hStory()
+
+
+def _openai_error(status: int, error: dict) -> Exception:
+    """The exception a real `ChatOpenAI` raises when OpenAI answers `status` with this error body.
+
+    Nothing leaves the machine: the model's HTTP client is a mock transport, so the exception goes
+    through the SDK and `langchain_openai` exactly as it does in production (same class, same
+    `code`, `type` and `status_code`).
+    """
+
+    def answer(request: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(status, json={"error": error}, request=request)
+
+    model = ChatOpenAI(
+        model="gpt-6-luna",
+        api_key="sk-test-not-a-real-key",
+        use_responses_api=True,
+        max_retries=0,
+        http_client=httpx2.Client(transport=httpx2.MockTransport(answer)),
+    )
+    try:
+        model.invoke("oi")
+    except Exception as error_raised:
+        return error_raised
+    raise AssertionError("the mock transport answered, but the model did not raise")
+
+
+@pytest.fixture
+def quota_error() -> Exception:
+    """OpenAI's 429 for an account with no credit left (`insufficient_quota`)."""
+    return _openai_error(
+        429,
+        {
+            "message": "You exceeded your current quota, please check your plan and billing.",
+            "type": "insufficient_quota",
+            "param": None,
+            "code": "insufficient_quota",
+        },
+    )
+
+
+@pytest.fixture
+def rate_limit_error() -> Exception:
+    """OpenAI's ordinary 429: too many requests for a moment. Nothing to do with the credit."""
+    return _openai_error(
+        429,
+        {
+            "message": "Rate limit reached for requests. Please try again in 20s.",
+            "type": "requests",
+            "param": None,
+            "code": "rate_limit_exceeded",
+        },
+    )

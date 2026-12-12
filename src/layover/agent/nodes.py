@@ -7,6 +7,7 @@ The model proposes (`agent`), the code verifies (`check_refund`), a human approv
 again from its first line, so any side effect before `interrupt()` would happen twice.
 """
 
+import logging
 import time
 from collections.abc import Callable
 from typing import Any
@@ -19,6 +20,7 @@ from langgraph.types import interrupt
 from pydantic import BaseModel, ValidationError
 
 from layover.agent.deps import Deps
+from layover.agent.models import is_quota_exhausted
 from layover.agent.prompts import build_system_prompt
 from layover.agent.state import AgentState
 from layover.agent.steps import (
@@ -51,6 +53,8 @@ from layover.domain.models import Booking, BookingStatus
 from layover.domain.policy import Denial, RefundBasis, apply_refund, assess_refund
 from layover.domain.refunds import RefundStatus
 
+logger = logging.getLogger(__name__)
+
 REQUEST_REFUND = "request_refund"
 SEARCH_RULES = "search_rules"
 
@@ -62,6 +66,16 @@ MAX_MODEL_CALLS_PER_TURN = 10
 TURN_LIMIT_TEXT = (
     "Peço desculpas, precisei interromper o atendimento antes de terminar a resposta. "
     "Pode me escrever de novo para eu conferir a situação da sua reserva?"
+)
+
+# What the passenger reads when OpenAI says the demo's credit is over. Like `TURN_LIMIT_TEXT` it is
+# written for the worst case: a refund may already have been paid in this turn (the call that found
+# the credit gone can be the one that would have said so), so the text does not say that the
+# request failed, and says that what was concluded stands.
+QUOTA_EXHAUSTED_TEXT = (
+    "O limite de uso de IA desta demonstração acabou, então não consigo continuar esta conversa. "
+    "O que já foi concluído nela continua valendo. Uma nova conversa seguirá um roteiro pronto, "
+    "sem IA."
 )
 
 # The key of the run's deadline in `config["configurable"]`: a datetime on the `Deps.clock` scale.
@@ -262,7 +276,25 @@ def make_nodes(deps: Deps) -> dict[str, Node]:
             return {"messages": [AIMessage(content=TURN_LIMIT_TEXT)], "steps": dump(limited)}
         system = SystemMessage(content=build_system_prompt(state["booking"]["code"]))
         started = time.perf_counter()
-        reply = model.invoke([system, *state["messages"]])
+        try:
+            reply = model.invoke([system, *state["messages"]])
+        except Exception as error:
+            if not is_quota_exhausted(error):
+                raise
+            # An exception that left the graph would cut the run: the conversation would keep steps
+            # left and every later `get` would finish it by calling the model again. So the turn
+            # ends here, like the call limit, with a final answer.
+            logger.warning("OpenAI answered 429 insufficient_quota; ending the turn")
+            deps.on_quota_exhausted()
+            ended = ModelStep(
+                turn=turn,
+                duration_ms=elapsed_ms(started),
+                input_tokens=0,
+                output_tokens=0,
+                tool_calls=[],
+                limited=True,
+            )
+            return {"messages": [AIMessage(content=QUOTA_EXHAUSTED_TEXT)], "steps": dump(ended)}
         model_ms = elapsed_ms(started)
         metadata = reply.usage_metadata or {}
         usage = {
