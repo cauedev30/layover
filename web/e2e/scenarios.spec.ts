@@ -61,7 +61,9 @@ test("after one scenario, the picker offers all the situations again", async ({ 
   await sayBoth(page, SCENARIOS.cancelled);
   await expect(page.getByRole("log").getByText("reacomodei você")).toBeVisible();
 
-  await page.getByRole("link", { name: "Escolher outra situação" }).click();
+  // The side column has the same link; this one is where the script ends.
+  const end = page.getByText("Fim do roteiro.").locator("..");
+  await end.getByRole("link", { name: "Escolher outra situação" }).click();
   await expect(page).toHaveURL(/\/$/);
   const second = page.getByRole("button", { name: SCENARIOS.shortDelay.title });
   await expect(second).toBeEnabled();
