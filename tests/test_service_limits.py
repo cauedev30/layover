@@ -18,8 +18,9 @@ from layover.agent.nodes import QUOTA_EXHAUSTED_TEXT
 from layover.agent.scripted import ScriptedChatModel
 from layover.agent.scripts import SCENARIO_SCRIPTS
 from layover.config import Mode, Settings
+from layover.domain.policy import RefundBasis, assess_refund
 from layover.domain.refunds import InMemoryRefundLedger
-from layover.domain.scenarios import alternative_flights
+from layover.domain.scenarios import alternative_flights, build_booking
 from layover.limits import DemoLimits, LimitGuard, TurnLimitReached
 from layover.observability.tracing import Tracing
 from layover.rag.static import SAMPLE_RULES, StaticRetriever
@@ -384,3 +385,21 @@ def test_with_tracing_off_a_run_flushes_nothing_and_does_not_fail():
 
     assert view.messages[-1].role == "agent"
     assert not rig.service._tracing.enabled
+
+
+# --- the list of refund requests ----------------------------------------------------------------
+
+
+def test_the_approvals_list_keeps_the_newest_requests_up_to_the_limit():
+    rig = Rig(Mode.SCRIPTED)
+    booking = build_booking("delay-5h", NOW)
+    assessment = assess_refund(booking, RefundBasis.DELAY, NOW + timedelta(hours=1), 50_000)
+    opened = [
+        rig.ledger.open(f"t{n}", "c", booking, assessment, "x", NOW + timedelta(minutes=n))
+        for n in range(5)
+    ]
+
+    newest = [view.id for view in rig.service.list_approvals(None, 2)]
+
+    assert newest == [opened[4].id, opened[3].id]
+    assert len(rig.service.list_approvals(None)) == 5  # the default (50) keeps all five

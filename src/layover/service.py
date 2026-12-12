@@ -105,6 +105,10 @@ def check_time_budget(settings: Settings) -> None:
         )
 
 
+# `GET /api/approvals?limit=`: how many requests the list keeps (the newest): default and maximum.
+APPROVALS_DEFAULT_LIMIT = 50
+APPROVALS_MAX_LIMIT = 200
+
 ConversationStatus = Literal["active", "awaiting_approval", "running"]
 
 
@@ -303,8 +307,11 @@ class ConversationService:
                 snapshot = graph.get_state(_config(conversation.id))
         return self._view_of(conversation, snapshot)
 
-    def list_approvals(self, status: RefundStatus | None) -> list[ApprovalView]:
-        return [_approval_view(request) for request in self._ledger.list(status)]
+    def list_approvals(
+        self, status: RefundStatus | None, limit: int = APPROVALS_DEFAULT_LIMIT
+    ) -> list[ApprovalView]:
+        """The newest `limit` requests (optionally of one status), newest first."""
+        return [_approval_view(request) for request in self._ledger.list(status, limit)]
 
     def decide(self, request_id: str, approved: bool, note: str | None) -> ApprovalView:
         """Record the human's decision in the ledger, then let the paused conversation go on.

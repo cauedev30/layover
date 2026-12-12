@@ -259,6 +259,28 @@ def test_list_filters_by_status_and_puts_the_newest_first(ledger: RefundLedger):
     assert ledger.list(RefundStatus.EXECUTED) == []
 
 
+def test_list_with_a_limit_keeps_the_newest_ones(ledger: RefundLedger):
+    opened = [
+        ledger.open(
+            f"t{n}",
+            "call-1",
+            _delay_booking(),
+            _eligible(SMALL_LIMIT),
+            RECOMMENDATION,
+            NOW + timedelta(minutes=n),
+        )
+        for n in range(4)
+    ]
+    newest_first = [r.id for r in reversed(opened)]
+
+    assert [r.id for r in ledger.list(limit=2)] == newest_first[:2]
+    assert [r.id for r in ledger.list(RefundStatus.PENDING, limit=3)] == newest_first[:3]
+    assert [r.id for r in ledger.list(limit=4)] == newest_first
+    assert [r.id for r in ledger.list(limit=99)] == newest_first
+    assert [r.id for r in ledger.list(limit=None)] == newest_first
+    assert ledger.list(RefundStatus.EXECUTED, limit=2) == []
+
+
 def test_requests_are_frozen(ledger: RefundLedger):
     request = _open(ledger, limit=SMALL_LIMIT)
 

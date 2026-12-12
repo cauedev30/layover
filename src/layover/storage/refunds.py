@@ -124,12 +124,15 @@ class PostgresRefundLedger:
         return conn.execute("SELECT * FROM refund_requests WHERE id = %s", (request_id,)).fetchone()
 
     # `list` stays last: after it, `list[...]` in this class body would mean the method.
-    def list(self, status: RefundStatus | None = None) -> list[RefundRequest]:
+    def list(
+        self, status: RefundStatus | None = None, limit: int | None = None
+    ) -> list[RefundRequest]:
+        """Newest first; `limit` is a SQL `LIMIT` (NULL, that is `None`, means no limit)."""
         with self._pool.connection() as conn:
             rows = conn.execute(
                 "SELECT * FROM refund_requests"
                 " WHERE (%(status)s::text IS NULL OR status = %(status)s)"
-                " ORDER BY created_at DESC, seq DESC",
-                {"status": None if status is None else status.value},
+                " ORDER BY created_at DESC, seq DESC LIMIT %(limit)s",
+                {"status": None if status is None else status.value, "limit": limit},
             ).fetchall()
         return [_to_request(row) for row in rows]

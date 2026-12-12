@@ -2,7 +2,7 @@
 
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Query, Request
 
 from layover.api.schemas import (
     CreateConversationRequest,
@@ -12,7 +12,13 @@ from layover.api.schemas import (
 )
 from layover.domain.refunds import RefundStatus
 from layover.domain.scenarios import Scenario, list_scenarios
-from layover.service import ApprovalView, ConversationService, ConversationView
+from layover.service import (
+    APPROVALS_DEFAULT_LIMIT,
+    APPROVALS_MAX_LIMIT,
+    ApprovalView,
+    ConversationService,
+    ConversationView,
+)
 
 router = APIRouter()
 
@@ -37,6 +43,22 @@ def get_service(request: Request) -> ConversationService:
 Service = Annotated[ConversationService, Depends(get_service)]
 
 
+def client_ip(request: Request) -> str | None:
+    """Who is asking, for the per-visitor limit.
+
+    The first value of the header named by `LAYOVER_CLIENT_IP_HEADER` when it is set and the request
+    has it (behind a proxy that writes it, such as Vercel's `x-vercel-forwarded-for`); otherwise the
+    address of the connection. No other header is ever read: `X-Forwarded-For` and the like are
+    written by the client, so believing them would let anyone pass for a new visitor on every call.
+    """
+    header = request.app.state.settings.client_ip_header.strip()
+    if header:
+        first = request.headers.get(header, "").split(",")[0].strip()
+        if first:
+            return first
+    return request.client.host if request.client else None
+
+
 @router.get("/health")
 def health() -> dict[str, str]:
     return {"status": "ok"}
@@ -56,8 +78,7 @@ def scenarios() -> list[Scenario]:
 def create_conversation(
     body: CreateConversationRequest, request: Request, service: Service
 ) -> ConversationView:
-    client_ip = request.client.host if request.client else None
-    return service.start(body.scenario_id, client_ip)
+    return service.start(body.scenario_id, client_ip(request))
 
 
 @router.get(
@@ -85,8 +106,13 @@ def send_message(
     response_model=list[ApprovalView],
     responses=_errors(422),
 )
-def list_approvals(service: Service, status: StatusName | None = None) -> list[ApprovalView]:
-    return service.list_approvals(RefundStatus(status.upper()) if status else None)
+def list_approvals(
+    service: Service,
+    status: StatusName | None = None,
+    limit: Annotated[int, Query(ge=1, le=APPROVALS_MAX_LIMIT)] = APPROVALS_DEFAULT_LIMIT,
+) -> list[ApprovalView]:
+    """The newest `limit` refund requests (50 by default, at most 200), newest first."""
+    return service.list_approvals(RefundStatus(status.upper()) if status else None, limit)
 
 
 @router.post(
