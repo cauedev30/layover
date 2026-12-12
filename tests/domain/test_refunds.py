@@ -230,7 +230,7 @@ def test_decide_and_execute_with_an_unknown_id_raise_key_error(ledger: RefundLed
         ledger.execute("nope", NOW)
 
 
-def test_list_filters_by_status_and_puts_the_newest_first(ledger: RefundLedger):
+def test_list_filters_by_status_and_puts_pending_first_then_the_newest(ledger: RefundLedger):
     oldest = ledger.open(
         "t1", "call-1", _delay_booking(), _eligible(SMALL_LIMIT), RECOMMENDATION, NOW
     )
@@ -252,7 +252,8 @@ def test_list_filters_by_status_and_puts_the_newest_first(ledger: RefundLedger):
     )
     middle = ledger.decide(middle.id, True, "ok", LATER)
 
-    assert [r.id for r in ledger.list()] == [newest.id, middle.id, oldest.id]
+    # Waiting requests first, then the rest; newest first inside each group.
+    assert [r.id for r in ledger.list()] == [oldest.id, newest.id, middle.id]
     assert [r.id for r in ledger.list(RefundStatus.PENDING)] == [oldest.id]
     assert [r.id for r in ledger.list(RefundStatus.APPROVED)] == [middle.id]
     assert [r.id for r in ledger.list(RefundStatus.AUTO_APPROVED)] == [newest.id]
@@ -279,6 +280,33 @@ def test_list_with_a_limit_keeps_the_newest_ones(ledger: RefundLedger):
     assert [r.id for r in ledger.list(limit=99)] == newest_first
     assert [r.id for r in ledger.list(limit=None)] == newest_first
     assert ledger.list(RefundStatus.EXECUTED, limit=2) == []
+
+
+def test_a_limit_never_drops_a_waiting_request_while_a_decided_one_is_listed(
+    ledger: RefundLedger,
+):
+    old_pending = ledger.open(
+        "t-old", "call-1", _delay_booking(), _eligible(SMALL_LIMIT), RECOMMENDATION, NOW
+    )
+    decided = [
+        ledger.open(
+            f"t{n}",
+            "call-1",
+            _delay_booking(),
+            _eligible(BIG_LIMIT),
+            RECOMMENDATION,
+            NOW + timedelta(minutes=n + 1),
+        )
+        for n in range(60)
+    ]
+    newest_first = [r.id for r in reversed(decided)]
+
+    listed = [r.id for r in ledger.list(limit=50)]
+
+    assert listed == [old_pending.id, *newest_first[:49]]
+    assert [r.id for r in ledger.list(RefundStatus.PENDING, limit=50)] == [old_pending.id]
+    assert [r.id for r in ledger.list(RefundStatus.AUTO_APPROVED, limit=3)] == newest_first[:3]
+    assert [r.id for r in ledger.list()] == [old_pending.id, *newest_first]
 
 
 def test_requests_are_frozen(ledger: RefundLedger):

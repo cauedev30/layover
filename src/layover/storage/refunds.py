@@ -127,12 +127,15 @@ class PostgresRefundLedger:
     def list(
         self, status: RefundStatus | None = None, limit: int | None = None
     ) -> list[RefundRequest]:
-        """Newest first; `limit` is a SQL `LIMIT` (NULL, that is `None`, means no limit)."""
+        """`PENDING` first, then the rest, newest first inside each group (as the in-memory ledger).
+
+        `limit` is a SQL `LIMIT` (NULL, that is `None`, means no limit).
+        """
         with self._pool.connection() as conn:
             rows = conn.execute(
                 "SELECT * FROM refund_requests"
                 " WHERE (%(status)s::text IS NULL OR status = %(status)s)"
-                " ORDER BY created_at DESC, seq DESC LIMIT %(limit)s",
+                " ORDER BY (status = 'PENDING') DESC, created_at DESC, seq DESC LIMIT %(limit)s",
                 {"status": None if status is None else status.value, "limit": limit},
             ).fetchall()
         return [_to_request(row) for row in rows]

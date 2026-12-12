@@ -13,7 +13,8 @@ export interface paths {
         };
         /**
          * List Approvals
-         * @description The newest `limit` refund requests (50 by default, at most 200), newest first.
+         * @description At most `limit` refund requests (50 by default, 1 to 200): the waiting ones first, then the
+         *     rest, newest first inside each group, so the limit never drops a waiting request.
          */
         get: operations["list_approvals_api_approvals_get"];
         put?: never;

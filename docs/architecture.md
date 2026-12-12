@@ -441,10 +441,10 @@ the connection pool are synchronous, and FastAPI runs them in its thread pool. T
 service's views, so `/openapi.json` describes them and
 the web app can generate its types from it.
 `GET /api/conversations/{id}` also returns the conversation's `steps` (see "Steps").
-`GET /api/approvals` takes `?limit=` (default 50, 1 to 200, otherwise 422): a SQL `LIMIT` over the list ordered
-newest first, so the limit keeps the newest requests. The order is by creation time only: an old request that is
-still `PENDING` is dropped once more than `limit` newer ones exist, so a client that needs every pending request
-asks with `?status=pending`.
+`GET /api/approvals` takes `?limit=` (default 50, 1 to 200, otherwise 422): a SQL `LIMIT` over a list that puts
+the `PENDING` requests first, then the rest, newest first inside each group. So the limit keeps every waiting
+request before it keeps a decided one (the approvals screen shows the waiting ones and the latest decided ones
+from this one list), and then the newest.
 
 ## The web app
 

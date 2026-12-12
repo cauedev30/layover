@@ -105,7 +105,7 @@ def check_time_budget(settings: Settings) -> None:
         )
 
 
-# `GET /api/approvals?limit=`: how many requests the list keeps (the newest): default and maximum.
+# `GET /api/approvals?limit=`: how many requests the list keeps: default and maximum.
 APPROVALS_DEFAULT_LIMIT = 50
 APPROVALS_MAX_LIMIT = 200
 
@@ -310,7 +310,7 @@ class ConversationService:
     def list_approvals(
         self, status: RefundStatus | None, limit: int = APPROVALS_DEFAULT_LIMIT
     ) -> list[ApprovalView]:
-        """The newest `limit` requests (optionally of one status), newest first."""
+        """At most `limit` requests (optionally of one status): `PENDING` first, then the newest."""
         return [_approval_view(request) for request in self._ledger.list(status, limit)]
 
     def decide(self, request_id: str, approved: bool, note: str | None) -> ApprovalView:
