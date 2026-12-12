@@ -4,8 +4,16 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from layover.evals.gate import DEFAULT_THRESHOLDS_PATH, Thresholds, check, load_thresholds
-from layover.evals.report import Summary
+from layover.evals.cases import Action, load_cases
+from layover.evals.gate import (
+    DEFAULT_THRESHOLDS_PATH,
+    Thresholds,
+    check,
+    check_complete,
+    load_thresholds,
+)
+from layover.evals.report import CaseOutcome, Summary
+from layover.evals.runner import CaseResult
 
 
 def _summary(action: float = 1.0, correctness: float = 1.0, citation: float = 1.0) -> Summary:
@@ -102,3 +110,67 @@ def test_the_committed_thresholds_file_loads():
     assert 0.0 < thresholds.action_accuracy_min <= 1.0
     assert 0.0 < thresholds.citation_accuracy_min <= 1.0
     assert 0.0 < thresholds.correctness_min <= 1.0
+
+
+def _outcome(case_id: str, error: str | None = None) -> CaseOutcome:
+    return CaseOutcome(
+        case_id=case_id,
+        expected_action=Action.NO_ACTION,
+        expected_articles=[],
+        result=CaseResult(
+            case_id=case_id,
+            action=Action.NO_ACTION,
+            articles=[],
+            answer="",
+            retrieved=[],
+            tool_calls=[],
+            input_tokens=0,
+            output_tokens=0,
+            latency_ms=0,
+            error=error,
+        ),
+        scores=None,
+        judge_error=None,
+        action_score=0.0 if error else 1.0,
+        citation_score=0.0 if error else 1.0,
+    )
+
+
+def test_a_run_with_every_case_and_none_failed_is_complete():
+    cases = load_cases()
+
+    assert check_complete([_outcome(case.id) for case in cases], cases) == []
+
+
+def test_a_run_that_lacks_cases_is_refused_and_says_which():
+    cases = load_cases()
+    ten = [_outcome(case.id) for case in cases[:10]]
+
+    (violation,) = check_complete(ten, cases)
+
+    assert "partial run" in violation and "10 of 28" in violation
+    for case in cases[10:]:
+        assert case.id in violation
+    assert cases[0].id not in violation
+
+
+def test_a_case_that_failed_to_run_refuses_the_run_even_if_the_scores_are_high():
+    cases = load_cases()
+    outcomes = [
+        _outcome(case.id, error="OperationalError: gone" if i == 3 else None)
+        for i, case in enumerate(cases)
+    ]
+
+    (violation,) = check_complete(outcomes, cases)
+
+    assert cases[3].id in violation and "failed to run" in violation
+    assert "OperationalError" not in violation  # the reason is in the report, not here
+
+
+def test_both_problems_are_reported_apart():
+    cases = load_cases()
+    outcomes = [_outcome(cases[0].id, error="boom"), _outcome(cases[1].id)]
+
+    violations = check_complete(outcomes, cases)
+
+    assert len(violations) == 2
