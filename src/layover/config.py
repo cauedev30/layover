@@ -89,6 +89,20 @@ class Settings(BaseSettings):
     database_url: SecretStr | None = Field(
         default=None, validation_alias=AliasChoices("DATABASE_URL", "database_url")
     )
+    # The demo's limits (`layover.limits`), for the public `live` mode. Past a cap a visitor is never
+    # refused: the new conversation is born `scripted`. The day turns at 00:00 UTC. A cap of 0 closes
+    # the `live` mode for everyone (or for every visitor) without a deploy.
+    daily_conversation_cap: int = Field(default=30, ge=0)
+    per_ip_conversation_cap: int = Field(default=15, ge=0)
+    # Passenger messages one conversation takes (`live` and `scripted` alike); the next one is a 409.
+    max_turns: int = Field(default=12, ge=1)
+    # The secret that turns a visitor's IP into the `ip_hash` stored with its conversations. Without
+    # it nothing identifies a visitor: the per-visitor cap is off and only the daily cap holds.
+    ip_hash_salt: SecretStr | None = None
+    # The request header that carries the visitor's real IP behind a proxy (Vercel:
+    # `x-vercel-forwarded-for`). Empty: the address of the connection. No other header is believed,
+    # since anyone can write `X-Forwarded-For` and so pass for a new visitor on every request.
+    client_ip_header: str = ""
     # Origins the browser may call the API from. `LAYOVER_CORS_ORIGINS` takes `a,b` or a JSON list.
     cors_origins: Annotated[list[str], NoDecode] = ["http://localhost:3000"]
 
