@@ -53,9 +53,10 @@ docker compose up -d --wait --build
 
 Open http://localhost:3000 and play both roles:
 
-1. In the first tab, choose **"Voo atrasou 5 horas"** and click the suggested line. It already asks for the
-   money back, so the agent asks for the refund at once. The refund is above the limit (R$ 500,00), so the agent
-   does not pay: the screen says the request is under review.
+1. In the first tab, choose **"Voo atrasou 5 horas"** and click the suggested line. A scripted conversation has no text
+   field (the fake model does not read what is written), so the next line of the script is the one action. This
+   line already asks for the money back, so the agent asks for the refund at once. The refund is above the limit
+   (R$ 500,00), so the agent does not pay: the screen says the request is under review.
 2. In a second tab, open **Aprovações**, find the waiting request and click **Aprovar reembolso** (or **Recusar**,
    with a note).
 3. Go back to the first tab: it updates by itself and the agent tells the passenger what was decided. Then click

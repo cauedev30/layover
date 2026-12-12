@@ -295,7 +295,7 @@ model step (zero in `scripted` mode, like the conversation's usage).
 
 | `kind` | Node | What it records |
 |---|---|---|
-| `model` | `agent` | tokens in and out, the names of the tools asked for, and `limited` (the turn's call limit or the deadline stopped it: no call, zero tokens) |
+| `model` | `agent` | tokens in and out, the names of the tools asked for, and `limited` (the turn's call limit, the deadline or an exhausted credit stopped it: no call, zero tokens; the panel says "Modelo parou: limite atingido (chamadas, tempo ou crédito)") |
 | `tool` | `tools` (or `agent`) | one per call: tool, arguments, `ok`, the result (cut at 600 characters) and, for `search_rules`, the passages (article, heading, text cut at 400). `ok` is false for a refused call: bad arguments, an unknown tool, `request_refund` next to another tool, a search past the deadline. A call whose JSON the provider could not parse is answered by `agent`, so its step says `node="agent"` |
 | `policy` | `check_refund` | the verdict: booking, basis, eligibility, denial, amount, article, the approval limit, and `outcome` (`denied`, `auto`, `needs_approval`, `already_paid`, `invalid`). The fields come from `RefundAssessment` and the request, never from the tool text |
 | `approval` | `human_approval` | `approved`, the human's `note` as given, and `waited_seconds` |
@@ -458,6 +458,24 @@ request before it keeps a decided one (the approvals screen shows the waiting on
 from this one list), and then the newest.
 
 ## The web app
+
+What the screen does with the demo's limits (see "The demo's limits"):
+
+- **A scripted conversation takes only its suggested line.** The fake model does not read what the passenger
+  writes, so free text would get an answer out of context. In `mode === "scripted"` `ChatScreen` renders
+  `ScriptedComposer` instead of `Composer`: no text field, one button with the next line under the label
+  "Próxima fala do roteiro", "Aguardando a decisão do atendente" while the conversation waits or runs, and
+  "Fim do roteiro." with a link back to the picker when no line is left. A `live` conversation keeps the
+  `Composer`, with the line as a shortcut. The banner under the header (`ModeBanner`) says the conversation follows a
+  script and asks for the suggested line; it does not say why the conversation is scripted, because the API does
+  not say.
+- **`409 turn_limit_reached`** is translated like the other codes ("Esta conversa chegou ao limite de mensagens da
+  demonstração. Escolha outra situação para começar uma nova."), and the text typed goes back to the input.
+- **No polling in a hidden tab.** `useConversation` and `useApprovals` poll through one helper,
+  `web/lib/pollWhileVisible.ts`: a chain of timeouts (the next poll starts after the last one ended, never two at
+  once) that schedules nothing while `document.visibilityState` is `"hidden"` and polls at once when the tab shows
+  again. The first load is made even in a tab opened hidden. A forgotten tab would otherwise keep the container and
+  the database awake. A message or a decision already in flight is not affected.
 
 `web/` is a Next.js app exported as a static site (`output: "export"`): there is no server code, so the browser
 only calls the public API and nothing secret can leak from the page. Its TypeScript types are generated from the
