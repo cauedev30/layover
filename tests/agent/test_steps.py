@@ -70,11 +70,13 @@ def test_delay_5h_records_the_search_the_policy_and_after_approving_the_approval
         (1, "tool", "get_booking"),
         (1, "model", ("search_rules",)),
         (1, "tool", "search_rules"),
+        (1, "model", ("request_refund",)),
+        (1, "policy", "needs_approval"),
+        (1, "approval", True),
+        (1, "refund", "executed"),
         (1, "model", ()),
-        (2, "model", ("request_refund",)),
-        (2, "policy", "needs_approval"),
-        (2, "approval", True),
-        (2, "refund", "executed"),
+        (2, "model", ("search_rules",)),
+        (2, "tool", "search_rules"),
         (2, "model", ()),
     ]
     search = steps[3]
@@ -82,7 +84,7 @@ def test_delay_5h_records_the_search_the_policy_and_after_approving_the_approval
     assert search.ok
     assert search.passages
     assert {passage.article for passage in search.passages} >= {"21"}
-    policy = steps[6]
+    policy = steps[5]
     assert isinstance(policy, PolicyStep)
     assert (policy.booking_code, policy.basis, policy.eligible) == ("LAY001", "DELAY", True)
     assert (policy.amount_cents, policy.article, policy.approval_limit_cents) == (
@@ -91,9 +93,14 @@ def test_delay_5h_records_the_search_the_policy_and_after_approving_the_approval
         LIMIT_CENTS,
     )
     assert policy.denial is None
-    refund = steps[8]
+    refund = steps[7]
     assert isinstance(refund, RefundStep)
     assert refund.amount_cents == 124_000
+    deadline_search = steps[10]  # the second line: how long until the money arrives
+    assert isinstance(deadline_search, ToolStep)
+    assert deadline_search.ok
+    assert deadline_search.passages
+    assert deadline_search.passages[0].article == "29"
 
 
 def test_delay_40min_records_a_denied_policy_with_the_reason_and_no_approval():
@@ -122,12 +129,20 @@ def test_delay_40min_records_a_denied_policy_with_the_reason_and_no_approval():
 def test_withdrawal_24h_records_an_automatic_policy_and_the_refund_with_no_approval():
     steps = _play("withdrawal-24h")
 
-    assert [(step.kind, getattr(step, "outcome", None)) for step in steps[-4:]] == [
+    assert [(step.kind, getattr(step, "outcome", None)) for step in steps] == [
+        ("model", None),
+        ("tool", None),
+        ("model", None),
+        ("tool", None),
         ("model", None),
         ("policy", "auto"),
         ("refund", "executed"),
         ("model", None),
+        ("model", None),
+        ("tool", None),
+        ("model", None),
     ]
+    assert [step.turn for step in steps] == [1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2]
     assert not any(isinstance(step, ApprovalStep) for step in steps)
 
 

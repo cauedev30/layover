@@ -283,12 +283,13 @@ def test_the_turn_limit_also_holds_in_scripted_mode():
 
 
 def test_a_conversation_waiting_for_a_human_gets_the_approval_error_not_the_turn_limit():
-    # delay-5h pauses for approval on its second message; with two turns allowed the third would be
-    # past the limit, but the pause is the reason that matters to the passenger, and it comes first.
-    rig = Rig(Mode.SCRIPTED, max_turns=2)
+    # delay-5h pauses for approval on its first line. With one turn allowed the second would be past
+    # the limit, but the pause is the reason that matters to the passenger, and it comes first.
+    rig = Rig(Mode.SCRIPTED, max_turns=1)
     conversation_id = rig.service.start("delay-5h", None).id
-    rig.service.send(conversation_id, "Meu voo atrasou 5 horas.")
-    paused = rig.service.send(conversation_id, "Quero o reembolso.")
+    paused = rig.service.send(
+        conversation_id, "Meu voo atrasou 5 horas, quero o dinheiro de volta."
+    )
     assert paused.status == "awaiting_approval"
 
     with pytest.raises(ConversationAwaitingApproval):
@@ -353,15 +354,17 @@ def test_the_traces_are_flushed_once_per_graph_run():
     conversation_id = rig.service.start("delay-5h", None).id
     assert flushes.count == 0  # starting runs no graph
 
-    rig.service.send(conversation_id, "Meu voo atrasou 5 horas.")
+    paused = rig.service.send(
+        conversation_id, "Meu voo atrasou 5 horas, quero o dinheiro de volta."
+    )
     assert flushes.count == 1
-    paused = rig.service.send(conversation_id, "Quero o reembolso.")
-    assert flushes.count == 2
     assert paused.pending_refund is not None
     rig.service.get(conversation_id)  # nothing to mend, so no run, so no flush
-    assert flushes.count == 2
+    assert flushes.count == 1
 
     rig.service.decide(paused.pending_refund.request_id, True, None)  # the resume is a run
+    assert flushes.count == 2
+    rig.service.send(conversation_id, "Em quanto tempo recebo o dinheiro de volta?")
     assert flushes.count == 3
 
 

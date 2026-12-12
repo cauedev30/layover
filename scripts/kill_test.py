@@ -126,12 +126,13 @@ def run(base_url: str, kill: bool) -> None:
     status, created = call(base_url, "POST", "/api/conversations", {"scenario_id": "delay-5h"})
     expect("create a conversation: HTTP status", 201, status)
     conversation_id = created["id"]
-    view = created
-    for line in created["suggested_messages"]:
-        status, view = call(
-            base_url, "POST", f"/api/conversations/{conversation_id}/messages", {"text": line}
-        )
-        expect("send a suggested line: HTTP status", 200, status)
+    # The first suggested line already asks for the money back, so it pauses the conversation: a
+    # second line would be refused with a 409 while the refund waits for a human.
+    first_line = created["suggested_messages"][0]
+    status, view = call(
+        base_url, "POST", f"/api/conversations/{conversation_id}/messages", {"text": first_line}
+    )
+    expect("send the first suggested line: HTTP status", 200, status)
     expect("status before the kill", "awaiting_approval", view["status"])
     request_id = view["pending_refund"]["request_id"]
     print(f"2. conversation {conversation_id} is waiting for a human to decide {request_id}")

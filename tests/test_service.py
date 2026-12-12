@@ -83,11 +83,9 @@ def test_a_conversation_goes_from_the_first_line_to_a_paid_refund(
     service: ConversationService, ledger: PostgresRefundLedger
 ):
     conversation_id = service.start("delay-5h", None).id
-    first = service.send(conversation_id, SCENARIO.suggested_messages[0])
-    assert first.status == "active"
-    assert first.pending_refund is None
 
-    paused = service.send(conversation_id, SCENARIO.suggested_messages[1])
+    # The first line already asks for the money back, so the refund pauses the conversation there.
+    paused = service.send(conversation_id, SCENARIO.suggested_messages[0])
 
     assert paused.status == "awaiting_approval"
     assert paused.pending_refund is not None
@@ -105,6 +103,14 @@ def test_a_conversation_goes_from_the_first_line_to_a_paid_refund(
     assert "reembolso" in done.messages[-1].text
     assert done.messages[-1].role == "agent"
     assert "21" in done.messages[-1].articles
+
+    # The second line asks how long the money takes; the answer rests on Art. 29.
+    asked = service.send(conversation_id, SCENARIO.suggested_messages[1])
+
+    assert asked.status == "active"
+    assert asked.messages[-1].articles == ["29"]
+    assert "7 dias" in asked.messages[-1].text
+    assert [r.status for r in ledger.list()] == [RefundStatus.EXECUTED]  # still one refund
 
 
 def test_a_new_process_continues_a_conversation_the_old_one_left_paused(

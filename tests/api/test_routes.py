@@ -754,6 +754,8 @@ def _pause(client: TestClient) -> tuple[str, str]:
         )
         assert response.status_code == 200
         view = response.json()
+        if view["status"] == "awaiting_approval":
+            break  # the first line already asks for the refund: a second one would be a 409
     assert view["status"] == "awaiting_approval"
     return conversation_id, view["pending_refund"]["request_id"]
 
