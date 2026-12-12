@@ -179,13 +179,17 @@ _APPROVAL_WAIT = (
     "automática, um atendente da nossa equipe precisa aprová-lo. Você recebe a resposta aqui "
     "assim que ele decidir."
 )
+# The hours and days in these sentences repeat the policy's constants
+# (`DELAY_RIGHT_THRESHOLD_MINUTES`, `WITHDRAWAL_WINDOW`, `WITHDRAWAL_MIN_ADVANCE_DAYS`); a test
+# ties them, and another one checks that every `RefundBasis` has a sentence.
 _RIGHT_BY_BASIS = {
     RefundBasis.DELAY: "Pelo {art} da Resolução 400, com atraso de mais de 4 horas você pode "
     "escolher entre reacomodação, reembolso e outra modalidade de transporte.",
     RefundBasis.CANCELLATION: "Pelo {art} da Resolução 400, com o voo cancelado você pode escolher "
     "entre reacomodação, reembolso e outra modalidade de transporte.",
     RefundBasis.WITHDRAWAL: "Pelo {art} da Resolução 400, você pode desistir sem custo em até 24 "
-    "horas da compra, quando ela foi feita com 7 dias ou mais de antecedência do voo.",
+    "horas do recebimento do comprovante da compra, quando ela foi feita com 7 dias ou mais de "
+    "antecedência do voo.",
 }
 
 
@@ -509,7 +513,7 @@ def make_nodes(deps: Deps) -> dict[str, Node]:
             "steps": dump(step),
         }
         if requires_approval:
-            notice = approval_notice(args.basis, assessment.article, request.amount_cents)
+            notice = approval_notice(assessment.basis, assessment.article, request.amount_cents)
             update["messages"] = [_with_notice(state["messages"][-1], notice)]
         return update
 
