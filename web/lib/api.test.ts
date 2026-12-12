@@ -190,6 +190,10 @@ describe("describeError", () => {
       "mode_unavailable",
       "Esta conversa foi feita com o modelo real, que não está ligado agora. Escolha uma situação para começar de novo.",
     ],
+    [
+      "turn_limit_reached",
+      "Esta conversa chegou ao limite de mensagens da demonstração. Escolha outra situação para começar uma nova.",
+    ],
     ["internal_error", "Algo deu errado do nosso lado. Tente de novo."],
     ["http_error", "Algo deu errado do nosso lado. Tente de novo."],
   ] as const)("%s", (code, text) => {

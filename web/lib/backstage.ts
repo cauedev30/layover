@@ -145,7 +145,7 @@ export function denialReason(denial: Denial | null): string {
 export function stepLabel(step: Step): string {
   switch (step.kind) {
     case "model": {
-      if (step.limited) return "Modelo parou: limite do turno (chamadas ou tempo)";
+      if (step.limited) return "Modelo parou: limite atingido (chamadas, tempo ou crédito)";
       if (step.tool_calls.length === 0) return "Modelo respondeu ao passageiro";
       const more = step.tool_calls.length > 1 ? ` +${step.tool_calls.length - 1}` : "";
       return `Modelo pediu a ferramenta “${toolName(step.tool_calls[0])}”${more}`;
