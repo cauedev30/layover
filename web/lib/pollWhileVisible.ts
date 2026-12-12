@@ -1,5 +1,5 @@
 // The polling loop both screens share: a chain of timeouts that sleeps while the tab is hidden.
-// A forgotten tab would otherwise keep the container and the database awake (measured 2026-12-12).
+// A forgotten tab would otherwise keep the container and the database awake for nothing.
 
 /**
  * Calls `run`, waits `delayMs` after it ended, calls it again, and so on: never two at once.
