@@ -12,6 +12,9 @@ from layover.config import Mode
 
 # The key of the lock that `ConversationStore.exclusive` takes: any number, the same everywhere.
 _CREATE_LOCK = 20_261_214
+# How long a create waits for that lock. The waiting ones hold connections of a small pool, so if
+# the holder stalls they must give up (the API answers 503) before they starve every other request.
+CREATE_LOCK_TIMEOUT = "5s"
 
 
 class _Connections(Protocol):
@@ -58,6 +61,7 @@ class ConversationStore:
         could wait for a pool whose connections are all waiting for this lock.
         """
         with self._pool.connection() as conn, conn.transaction():
+            conn.execute("SELECT set_config('lock_timeout', %s, true)", (CREATE_LOCK_TIMEOUT,))
             conn.execute("SELECT pg_advisory_xact_lock(%s)", (_CREATE_LOCK,))
             yield ConversationStore(_HeldConnection(conn))
 

@@ -94,6 +94,7 @@ def test_the_error_that_arrives_is_the_sdks_rate_limit_error_with_the_code(quota
         "insufficient_quota",
         "credit_balance_exhausted",
         "project_spend_limit_exceeded",
+        "api_key_spend_limit_exceeded",
         "organization_spend_limit_exceeded",
         "organization_usage_limit_exceeded",
     ],

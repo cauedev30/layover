@@ -13,7 +13,7 @@ export interface paths {
         };
         /**
          * List Approvals
-         * @description Refund requests: the waiting ones first, then the rest, newest first inside each group. Each
+         * @description Refund requests: the waiting ones first, then the rest, latest first inside each group. Each
          *     group has at most `limit` (50 by default, 1 to 200), so neither can push the other out.
          */
         get: operations["list_approvals_api_approvals_get"];

@@ -456,7 +456,7 @@ service's views, so `/openapi.json` describes them and
 the web app can generate its types from it.
 `GET /api/conversations/{id}` also returns the conversation's `steps` (see "Steps").
 `GET /api/approvals` takes `?limit=` (default 50, 1 to 200, otherwise 422). The list puts the `PENDING` requests
-first, then the rest, newest first inside each group, and the limit holds for each group apart: the approvals screen
+first (newest first), then the rest (latest decided first), and the limit holds for each group apart: the approvals screen
 shows both from this one list, and in a public demo many visitors leave a request waiting for good.
 The `note` of a decision has at most 500 characters (otherwise 422): a rejection's note enters the conversation, so
 the paid model reads it again on every later turn.

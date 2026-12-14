@@ -111,7 +111,7 @@ def list_approvals(
     status: StatusName | None = None,
     limit: Annotated[int, Query(ge=1, le=APPROVALS_MAX_LIMIT)] = APPROVALS_DEFAULT_LIMIT,
 ) -> list[ApprovalView]:
-    """Refund requests: the waiting ones first, then the rest, newest first inside each group. Each
+    """Refund requests: the waiting ones first, then the rest, latest first inside each group. Each
     group has at most `limit` (50 by default, 1 to 200), so neither can push the other out."""
     return service.list_approvals(RefundStatus(status.upper()) if status else None, limit)
 

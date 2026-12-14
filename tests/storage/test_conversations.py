@@ -2,6 +2,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from psycopg.errors import LockNotAvailable
 from psycopg_pool import ConnectionPool
 
 from layover.config import Mode
@@ -169,3 +170,18 @@ def test_an_exclusive_block_that_fails_creates_nothing_and_frees_the_lock(pool: 
     with store.exclusive() as held:
         held.create(_conversation("c2"))
     assert store.get("c2") is not None
+
+
+def test_a_stalled_lock_holder_does_not_hold_the_others_for_long(
+    pool: ConnectionPool, monkeypatch: pytest.MonkeyPatch
+):
+    """Waiting creates hold pool connections, so they give up instead of starving every request."""
+    monkeypatch.setattr("layover.storage.conversations.CREATE_LOCK_TIMEOUT", "200ms")
+    store = ConversationStore(pool)
+
+    with store.exclusive(), pytest.raises(LockNotAvailable), store.exclusive():
+        pass
+
+    with store.exclusive() as held:
+        held.create(_conversation("c1"))
+    assert store.get("c1") is not None

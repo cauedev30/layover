@@ -82,7 +82,7 @@ export function ApprovalCard({
           id={noteId}
           type="text"
           value={note}
-          maxLength={500} // a UI cap for the note; the API itself sets no limit
+          maxLength={500} // the API refuses a longer one
           autoComplete="off"
           disabled={deciding}
           placeholder="Motivo para o passageiro (opcional)" // a refusal shows it in the chat

@@ -61,6 +61,7 @@ SPENT_BUDGET_CODES = frozenset(
         INSUFFICIENT_QUOTA,
         "credit_balance_exhausted",
         "project_spend_limit_exceeded",
+        "api_key_spend_limit_exceeded",
         "organization_spend_limit_exceeded",
         "organization_usage_limit_exceeded",
     }

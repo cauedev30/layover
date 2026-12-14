@@ -288,7 +288,7 @@ def make_nodes(deps: Deps) -> dict[str, Node]:
             # An exception that left the graph would cut the run: the conversation would keep steps
             # left and every later `get` would finish it by calling the model again. So the turn
             # ends here, like the call limit, with a final answer.
-            logger.warning("OpenAI answered 429 insufficient_quota; ending the turn")
+            logger.warning("OpenAI says the budget is spent (429); ending the turn")
             deps.on_quota_exhausted()
             ended = ModelStep(
                 turn=turn,

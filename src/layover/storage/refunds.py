@@ -127,7 +127,7 @@ class PostgresRefundLedger:
     def list(
         self, status: RefundStatus | None = None, limit: int | None = None
     ) -> list[RefundRequest]:
-        """`PENDING` first, then the rest, newest first inside each group (as the in-memory ledger).
+        """`PENDING` first, then the rest, latest first in each group (as the in-memory ledger).
 
         `limit` is a SQL `LIMIT` on each group (NULL, that is `None`, means no limit).
         """
@@ -139,8 +139,10 @@ class PostgresRefundLedger:
                 " UNION ALL"
                 " (SELECT * FROM refund_requests WHERE status <> 'PENDING'"
                 " AND (%(status)s::text IS NULL OR status = %(status)s)"
-                " ORDER BY created_at DESC, seq DESC LIMIT %(limit)s)) AS listed"
-                " ORDER BY (status = 'PENDING') DESC, created_at DESC, seq DESC",
+                " ORDER BY COALESCE(decided_at, executed_at, created_at) DESC, seq DESC"
+                " LIMIT %(limit)s)) AS listed"
+                " ORDER BY (status = 'PENDING') DESC,"
+                " COALESCE(decided_at, executed_at, created_at) DESC, seq DESC",
                 {"status": None if status is None else status.value, "limit": limit},
             ).fetchall()
         return [_to_request(row) for row in rows]
