@@ -119,7 +119,7 @@ def check_time_budget(settings: Settings) -> None:
         )
 
 
-# `GET /api/approvals?limit=`: how many requests the list keeps: default and maximum.
+# `GET /api/approvals?limit=`: how many waiting and how many other requests: default and maximum.
 APPROVALS_DEFAULT_LIMIT = 50
 APPROVALS_MAX_LIMIT = 200
 
@@ -257,20 +257,27 @@ class ConversationService:
         """
         if scenario_id not in self._scenarios:
             raise ScenarioNotFound(scenario_id)
-        mode = self._settings.mode
         ip_hash = None
-        if mode is Mode.LIVE:
-            if client_ip and self._ip_salt:
-                ip_hash = hash_ip(client_ip, self._ip_salt)
-            mode = self._guard.mode_for_new_conversation(ip_hash)
-        conversation = Conversation(
-            id=uuid4().hex,
-            scenario_id=scenario_id,
-            mode=mode,
-            ip_hash=ip_hash,
-            created_at=self._clock(),
-        )
-        self._conversations.create(conversation)
+        if self._settings.mode is Mode.LIVE and client_ip and self._ip_salt:
+            ip_hash = hash_ip(client_ip, self._ip_salt)
+
+        def create(store: ConversationStore, mode: Mode) -> Conversation:
+            conversation = Conversation(
+                id=uuid4().hex,
+                scenario_id=scenario_id,
+                mode=mode,
+                ip_hash=ip_hash,
+                created_at=self._clock(),
+            )
+            store.create(conversation)
+            return conversation
+
+        if self._settings.mode is Mode.LIVE:
+            # Count and create as one step: in a burst, each one sees the ones before it.
+            with self._conversations.exclusive() as store:
+                conversation = create(store, self._guard.mode_for_new_conversation(ip_hash, store))
+        else:
+            conversation = create(self._conversations, Mode.SCRIPTED)
         return self._view(conversation, {}, "active")
 
     def send(self, conversation_id: str, text: str) -> ConversationView:
@@ -324,7 +331,7 @@ class ConversationService:
     def list_approvals(
         self, status: RefundStatus | None, limit: int = APPROVALS_DEFAULT_LIMIT
     ) -> list[ApprovalView]:
-        """At most `limit` requests (optionally of one status): `PENDING` first, then the newest."""
+        """The waiting requests and then the others, at most `limit` of each, newest first."""
         return [_approval_view(request) for request in self._ledger.list(status, limit)]
 
     def decide(self, request_id: str, approved: bool, note: str | None) -> ApprovalView:

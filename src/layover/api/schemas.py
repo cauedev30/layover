@@ -15,7 +15,9 @@ class SendMessageRequest(BaseModel):
 
 class DecisionRequest(BaseModel):
     decision: Literal["approve", "reject"]
-    note: str | None = None
+    # A rejection's note enters the conversation, and the paid model reads it again on every later
+    # turn. The page stops at 500 characters too, but anyone can call the API without the page.
+    note: str | None = Field(default=None, max_length=500)
 
 
 # Every code the API can send, so the web app gets a union type from `/openapi.json`. A new code

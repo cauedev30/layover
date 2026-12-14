@@ -30,4 +30,6 @@ EXPOSE 8000
 
 # The bootstrap is idempotent, so it runs on every start; `exec` lets uvicorn receive the stop signal.
 # A host that chooses the port (Vercel) says which one in PORT; everywhere else it is 8000.
-CMD ["sh", "-c", "python -m layover.bootstrap && exec uvicorn --factory layover.api.app:app_from_env --host 0.0.0.0 --port ${PORT:-8000}"]
+# No access log and no proxy headers: the visitor's IP must not reach the logs, and the only header
+# believed about it is the one in LAYOVER_CLIENT_IP_HEADER.
+CMD ["sh", "-c", "python -m layover.bootstrap && exec uvicorn --factory layover.api.app:app_from_env --host 0.0.0.0 --port ${PORT:-8000} --no-access-log --no-proxy-headers"]

@@ -50,9 +50,22 @@ def _build_model(settings: Settings, reasoning_effort: str) -> BaseChatModel:
     )
 
 
-# The `code` OpenAI puts on a 429 when the account has no credit left (or has reached its monthly
-# limit), as opposed to `rate_limit_exceeded`, which passes in seconds.
+# The broad `type` (and older `code`) OpenAI puts on a 429 when there is no money left to spend, as
+# opposed to `rate_limit_exceeded`, which passes in seconds.
 INSUFFICIENT_QUOTA = "insufficient_quota"
+# The `code` of each limit, from OpenAI's spend-limits guide and help article (read 2026-12-14).
+# They do not promise which `type` comes along, so the code is enough on its own. The project's
+# monthly cap, the one this demo counts on, is `project_spend_limit_exceeded`.
+SPENT_BUDGET_CODES = frozenset(
+    {
+        INSUFFICIENT_QUOTA,
+        "credit_balance_exhausted",
+        "project_spend_limit_exceeded",
+        "api_key_spend_limit_exceeded",
+        "organization_spend_limit_exceeded",
+        "organization_usage_limit_exceeded",
+    }
+)
 
 
 def is_quota_exhausted(error: BaseException) -> bool:
@@ -60,13 +73,16 @@ def is_quota_exhausted(error: BaseException) -> bool:
 
     What arrives from `ChatOpenAI.invoke` is `langchain_openai`'s `OpenAIRateLimitError`, a subclass
     of `openai.RateLimitError`: an `APIStatusError` with `status_code` 429 and the error body's
-    `code` and `type` (both are `insufficient_quota` in this case; an ordinary rate limit has
-    `rate_limit_exceeded`). The attributes are read instead of the class so that the scripted
-    demo and the evals, which never need the SDK, do not import it through this module.
+    `code` and `type` (one of `SPENT_BUDGET_CODES`, or the type `insufficient_quota`; an ordinary
+    rate limit has `rate_limit_exceeded`). The attributes are read instead of the class so that the
+    scripted demo and the evals, which never need the SDK, do not import it through this module.
     """
     if getattr(error, "status_code", None) != 429:
         return False
-    return INSUFFICIENT_QUOTA in (getattr(error, "code", None), getattr(error, "type", None))
+    return (
+        getattr(error, "code", None) in SPENT_BUDGET_CODES
+        or getattr(error, "type", None) == INSUFFICIENT_QUOTA
+    )
 
 
 def cost_usd(input_tokens: int, output_tokens: int, settings: Settings) -> float:

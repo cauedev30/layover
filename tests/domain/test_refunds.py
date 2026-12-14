@@ -230,7 +230,9 @@ def test_decide_and_execute_with_an_unknown_id_raise_key_error(ledger: RefundLed
         ledger.execute("nope", NOW)
 
 
-def test_list_filters_by_status_and_puts_pending_first_then_the_newest(ledger: RefundLedger):
+def test_list_filters_by_status_and_puts_pending_first_then_the_latest_decided(
+    ledger: RefundLedger,
+):
     oldest = ledger.open(
         "t1", "call-1", _delay_booking(), _eligible(SMALL_LIMIT), RECOMMENDATION, NOW
     )
@@ -252,8 +254,8 @@ def test_list_filters_by_status_and_puts_pending_first_then_the_newest(ledger: R
     )
     middle = ledger.decide(middle.id, True, "ok", LATER)
 
-    # Waiting requests first, then the rest; newest first inside each group.
-    assert [r.id for r in ledger.list()] == [oldest.id, newest.id, middle.id]
+    # Waiting requests first, then the rest: `middle` is older, but it was decided last.
+    assert [r.id for r in ledger.list()] == [oldest.id, middle.id, newest.id]
     assert [r.id for r in ledger.list(RefundStatus.PENDING)] == [oldest.id]
     assert [r.id for r in ledger.list(RefundStatus.APPROVED)] == [middle.id]
     assert [r.id for r in ledger.list(RefundStatus.AUTO_APPROVED)] == [newest.id]
@@ -282,7 +284,7 @@ def test_list_with_a_limit_keeps_the_newest_ones(ledger: RefundLedger):
     assert ledger.list(RefundStatus.EXECUTED, limit=2) == []
 
 
-def test_a_limit_never_drops_a_waiting_request_while_a_decided_one_is_listed(
+def test_the_limit_holds_for_the_waiting_and_for_the_decided_apart(
     ledger: RefundLedger,
 ):
     old_pending = ledger.open(
@@ -303,10 +305,46 @@ def test_a_limit_never_drops_a_waiting_request_while_a_decided_one_is_listed(
 
     listed = [r.id for r in ledger.list(limit=50)]
 
-    assert listed == [old_pending.id, *newest_first[:49]]
+    assert listed == [old_pending.id, *newest_first[:50]]
     assert [r.id for r in ledger.list(RefundStatus.PENDING, limit=50)] == [old_pending.id]
     assert [r.id for r in ledger.list(RefundStatus.AUTO_APPROVED, limit=3)] == newest_first[:3]
     assert [r.id for r in ledger.list()] == [old_pending.id, *newest_first]
+
+
+def test_many_abandoned_requests_do_not_push_the_decided_ones_out(ledger: RefundLedger):
+    """In the public demo most visitors leave without deciding; their requests stay waiting."""
+    decided = _open(ledger, thread_id="t-decided", limit=SMALL_LIMIT)
+    ledger.decide(decided.id, True, "", NOW)
+    for n in range(60):
+        ledger.open(
+            f"t{n}",
+            "call-1",
+            _delay_booking(),
+            _eligible(SMALL_LIMIT),
+            RECOMMENDATION,
+            NOW + timedelta(minutes=n + 1),
+        )
+
+    listed = ledger.list(limit=50)
+
+    assert [r.status for r in listed] == [RefundStatus.PENDING] * 50 + [RefundStatus.APPROVED]
+    assert listed[-1].id == decided.id
+
+
+def test_an_old_request_decided_now_comes_before_newer_automatic_ones(ledger: RefundLedger):
+    old = _open(ledger, thread_id="t-old", limit=SMALL_LIMIT)
+    for n in range(60):
+        ledger.open(
+            f"t{n}",
+            "call-1",
+            _delay_booking(),
+            _eligible(BIG_LIMIT),
+            RECOMMENDATION,
+            NOW + timedelta(minutes=n + 1),
+        )
+    ledger.decide(old.id, False, "", NOW + timedelta(hours=3))
+
+    assert ledger.list(limit=50)[0].id == old.id
 
 
 def test_requests_are_frozen(ledger: RefundLedger):

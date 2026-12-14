@@ -237,7 +237,7 @@ that fails is recorded as `judge_error`; neither stops the run. Progress goes to
 A run that ends with 3 or 4 may be partial; the gate refuses a partial file (see "The gate").
 
 **When the credit runs out.** The demo and the CI share one OpenAI key and its monthly cap (below, in "CI"), so a run
-can meet `insufficient_quota`. The agent then answers the passenger with the "the demo's limit is over" text instead
+can meet a spent budget (`models.is_quota_exhausted`). The agent then answers the passenger with the "the demo's limit is over" text instead
 of raising (`QUOTA_EXHAUSTED_TEXT`), and left alone that text would be scored as an agent that answers badly, a drop
 in quality that never happened. So the run watches for it: the case that found the credit gone is **dropped** (it
 has no valid answer, and the judge is not asked), the cases after it are **not started**, the cases that finished are

@@ -3,6 +3,8 @@ that runs out, and the traces sent at the end of every run. No database and no k
 
 import logging
 import os
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 
 import openai
@@ -54,8 +56,19 @@ class MemoryConversations:
     def __init__(self) -> None:
         self.rows: dict[str, Conversation] = {}
         self.queries = 0
+        self.held = False
+        self.created_while_held: list[bool] = []
+
+    @contextmanager
+    def exclusive(self) -> Iterator["MemoryConversations"]:
+        self.held = True
+        try:
+            yield self
+        finally:
+            self.held = False
 
     def create(self, conversation: Conversation) -> None:
+        self.created_while_held.append(self.held)
         self.rows[conversation.id] = conversation
 
     def get(self, conversation_id: str) -> Conversation | None:
@@ -475,3 +488,12 @@ def test_the_approvals_list_keeps_the_newest_requests_up_to_the_limit():
 
     assert newest == [opened[4].id, opened[3].id]
     assert len(rig.service.list_approvals(None)) == 5  # the default (50) keeps all five
+
+
+def test_a_live_start_counts_and_creates_under_one_lock():
+    """Otherwise a burst of creates would all read the count from before any of them."""
+    rig = Rig()
+
+    rig.service.start("delay-5h", IP)
+
+    assert rig.store.created_while_held == [True]

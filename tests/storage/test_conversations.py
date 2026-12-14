@@ -1,6 +1,8 @@
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from psycopg.errors import LockNotAvailable
 from psycopg_pool import ConnectionPool
 
 from layover.config import Mode
@@ -137,3 +139,49 @@ def test_the_lease_is_not_part_of_the_conversation(pool: ConnectionPool):
     store.acquire_run("c1", "first", LEASE)
 
     assert store.get("c1") == conversation
+
+
+def test_a_burst_of_creates_stops_exactly_at_the_cap(pool: ConnectionPool):
+    """Twenty creates at once, a cap of five: the lock makes each one see the ones before it."""
+    store = ConversationStore(pool)
+
+    def start(n: int) -> Mode:
+        with store.exclusive() as held:
+            mode = Mode.LIVE if held.count_since(NOW, Mode.LIVE) < 5 else Mode.SCRIPTED
+            held.create(_conversation(f"c{n}", mode=mode))
+        return mode
+
+    with ThreadPoolExecutor(max_workers=20) as threads:
+        modes = list(threads.map(start, range(20)))
+
+    assert modes.count(Mode.LIVE) == 5
+    assert store.count_since(NOW, Mode.LIVE) == 5
+    assert store.count_since(NOW) == 20
+
+
+def test_an_exclusive_block_that_fails_creates_nothing_and_frees_the_lock(pool: ConnectionPool):
+    store = ConversationStore(pool)
+
+    with pytest.raises(RuntimeError), store.exclusive() as held:
+        held.create(_conversation("c1"))
+        raise RuntimeError("boom")
+
+    assert store.get("c1") is None
+    with store.exclusive() as held:
+        held.create(_conversation("c2"))
+    assert store.get("c2") is not None
+
+
+def test_a_stalled_lock_holder_does_not_hold_the_others_for_long(
+    pool: ConnectionPool, monkeypatch: pytest.MonkeyPatch
+):
+    """Waiting creates hold pool connections, so they give up instead of starving every request."""
+    monkeypatch.setattr("layover.storage.conversations.CREATE_LOCK_TIMEOUT", "200ms")
+    store = ConversationStore(pool)
+
+    with store.exclusive(), pytest.raises(LockNotAvailable), store.exclusive():
+        pass
+
+    with store.exclusive() as held:
+        held.create(_conversation("c1"))
+    assert store.get("c1") is not None
