@@ -143,8 +143,8 @@ never turned away: past a limit the **new** conversation is simply born `scripte
   is made) hashes the visitor's address and asks `mode_for_new_conversation`. The counts are queries on
   `conversations` (`count_since` for the `live` ones, `count_by_ip_since` for the visitor), since 00:00 UTC, so
   every process sees the same numbers. A conversation born `live` stays `live` when a cap is reached later: its
-  mode is a column. Two requests at the same moment can both read a count just under the cap and overshoot it
-  by one; that is accepted, because the cap is a brake and the spending limit at OpenAI is what stops the bill.
+  mode is a column. The counts and the insert happen in one transaction under an advisory lock
+  (`ConversationStore.exclusive`), so a burst of simultaneous creates stops exactly at the cap.
 - **The visitor is a keyed hash.** `hash_ip` is HMAC-SHA256 of the address with `LAYOVER_IP_HASH_SALT`; the plain
   address is never stored or logged. Without a salt there is no hash: the per-visitor cap is off, the daily cap
   still holds, and the live service logs one warning when it is built. The address is the connection's, or the
@@ -153,10 +153,11 @@ never turned away: past a limit the **new** conversation is simply born `scripte
   let anyone pass for a new visitor on every request.
 - **The turn limit** is checked by `send` after the "awaiting approval" check and before the graph runs, in both
   modes, over the passenger messages already in the conversation's state.
-- **An exhausted credit ends the turn, it does not break it.** OpenAI answers `429` with the code
-  `insufficient_quota` (an ordinary rate limit has `rate_limit_exceeded` and keeps its old behaviour: the
-  exception leaves the graph). What `ChatOpenAI` raises is `langchain_openai`'s `OpenAIRateLimitError`, a
-  subclass of `openai.RateLimitError`; `models.is_quota_exhausted` reads its `status_code` and `code`. The
+- **An exhausted credit ends the turn, it does not break it.** OpenAI answers `429` with a
+  code for the limit that was reached (`project_spend_limit_exceeded` for the project's monthly cap; the others are
+  in `models.SPENT_BUDGET_CODES`) or the broad type `insufficient_quota`. An ordinary rate limit has
+  `rate_limit_exceeded` and keeps its old behaviour: the exception leaves the graph. What `ChatOpenAI` raises is `langchain_openai`'s `OpenAIRateLimitError`, a
+  subclass of `openai.RateLimitError`; `models.is_quota_exhausted` reads its `status_code`, `code` and `type`. The
   `agent` node catches it and ends the turn like the call limit does: one final assistant message in
   Portuguese (the demo's AI usage limit is over, a new conversation follows a script, what was concluded
   stands: it never says the request failed, because a refund may have been paid in this very turn), then END, and
@@ -454,10 +455,11 @@ the connection pool are synchronous, and FastAPI runs them in its thread pool. T
 service's views, so `/openapi.json` describes them and
 the web app can generate its types from it.
 `GET /api/conversations/{id}` also returns the conversation's `steps` (see "Steps").
-`GET /api/approvals` takes `?limit=` (default 50, 1 to 200, otherwise 422): a SQL `LIMIT` over a list that puts
-the `PENDING` requests first, then the rest, newest first inside each group. So the limit keeps every waiting
-request before it keeps a decided one (the approvals screen shows the waiting ones and the latest decided ones
-from this one list), and then the newest.
+`GET /api/approvals` takes `?limit=` (default 50, 1 to 200, otherwise 422). The list puts the `PENDING` requests
+first, then the rest, newest first inside each group, and the limit holds for each group apart: the approvals screen
+shows both from this one list, and in a public demo many visitors leave a request waiting for good.
+The `note` of a decision has at most 500 characters (otherwise 422): a rejection's note enters the conversation, so
+the paid model reads it again on every later turn.
 
 ## The web app
 

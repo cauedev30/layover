@@ -189,6 +189,12 @@ def _openai_error(status: int, error: dict) -> Exception:
 
 
 @pytest.fixture
+def openai_error() -> Callable[[int, dict], Exception]:
+    """Builds the exception for any status and error body (see `_openai_error`)."""
+    return _openai_error
+
+
+@pytest.fixture
 def quota_error() -> Exception:
     """OpenAI's 429 for an account with no credit left (`insufficient_quota`)."""
     return _openai_error(

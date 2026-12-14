@@ -1,5 +1,6 @@
 """Which graphs a service has for each mode, and what a conversation of another mode does."""
 
+from contextlib import AbstractContextManager, nullcontext
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -32,6 +33,9 @@ class MemoryConversations:
 
     def __init__(self) -> None:
         self.rows: dict[str, Conversation] = {}
+
+    def exclusive(self) -> AbstractContextManager["MemoryConversations"]:
+        return nullcontext(self)
 
     def create(self, conversation: Conversation) -> None:
         self.rows[conversation.id] = conversation

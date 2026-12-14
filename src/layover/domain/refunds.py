@@ -98,11 +98,11 @@ class RefundLedger(Protocol):
     def list(
         self, status: RefundStatus | None = None, limit: int | None = None
     ) -> list[RefundRequest]:
-        """Requests, optionally only those with `status`, and at most `limit`.
+        """Requests, optionally only those with `status`.
 
         The order is: `PENDING` first (a human is waiting for them), then the rest; newest first
-        inside each group. So a `limit` keeps every waiting request before it keeps a decided one,
-        and then the newest. `None` is all of them.
+        inside each group. `limit` holds for each group apart, so a pile of abandoned requests does
+        not push the decided ones out, nor the other way round. `None` is all of them.
         """
         ...
 
@@ -192,10 +192,11 @@ class InMemoryRefundLedger:
         self, status: RefundStatus | None = None, limit: int | None = None
     ) -> list[RefundRequest]:
         # Reversed first, so requests created at the same instant also come newest first. The sort
-        # is stable: newest first, then the waiting ones moved in front of the rest.
+        # is stable.
         newest_first = sorted(
             reversed(self._by_id.values()), key=lambda r: r.created_at, reverse=True
         )
-        newest_first.sort(key=lambda r: r.status != RefundStatus.PENDING)
         listed = [r for r in newest_first if status is None or r.status == status]
-        return listed if limit is None else listed[:limit]
+        waiting = [r for r in listed if r.status == RefundStatus.PENDING]
+        others = [r for r in listed if r.status != RefundStatus.PENDING]
+        return waiting[:limit] + others[:limit]

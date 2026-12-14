@@ -88,6 +88,32 @@ def test_the_error_that_arrives_is_the_sdks_rate_limit_error_with_the_code(quota
     assert is_quota_exhausted(quota_error)
 
 
+@pytest.mark.parametrize(
+    "code",
+    [
+        "insufficient_quota",
+        "credit_balance_exhausted",
+        "project_spend_limit_exceeded",
+        "organization_spend_limit_exceeded",
+        "organization_usage_limit_exceeded",
+    ],
+)
+def test_every_code_of_a_spent_budget_is_enough_on_its_own(code: str, openai_error):
+    """OpenAI documents the `code` of each limit but not its `type`, so the code must suffice."""
+    error = openai_error(429, {"message": "limit", "type": "billing", "param": None, "code": code})
+
+    assert error.type != "insufficient_quota"
+    assert is_quota_exhausted(error)
+
+
+def test_the_broad_type_is_enough_when_the_code_is_one_we_do_not_know(openai_error):
+    assert is_quota_exhausted(
+        openai_error(
+            429, {"message": "limit", "type": "insufficient_quota", "param": None, "code": "new"}
+        )
+    )
+
+
 def test_an_ordinary_rate_limit_is_not_an_exhausted_credit(rate_limit_error):
     assert isinstance(rate_limit_error, openai.RateLimitError)
     assert rate_limit_error.status_code == 429

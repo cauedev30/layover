@@ -467,6 +467,17 @@ def test_decision_note_is_optional(client: TestClient, stub: ConversationService
     stub.decide.assert_called_once_with("r1", True, None)
 
 
+def test_decide_takes_a_note_of_500_characters_and_no_more(
+    client: TestClient, stub: ConversationService
+):
+    """A rejection's note goes to the paid model on every later turn, so the API bounds it too."""
+    stub.decide.return_value = _approval()
+    url = "/api/approvals/r1/decision"
+
+    assert client.post(url, json={"decision": "reject", "note": "x" * 500}).status_code == 200
+    _error(client.post(url, json={"decision": "reject", "note": "x" * 501}), 422, "invalid_request")
+
+
 @pytest.mark.parametrize("body", [{}, {"decision": "maybe"}, {"decision": "APPROVE"}])
 def test_decision_other_than_approve_or_reject_is_422(
     client: TestClient, stub: ConversationService, body: dict

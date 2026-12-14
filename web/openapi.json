@@ -343,6 +343,7 @@
           "note": {
             "anyOf": [
               {
+                "maxLength": 500,
                 "type": "string"
               },
               {
@@ -970,7 +971,7 @@
   "paths": {
     "/api/approvals": {
       "get": {
-        "description": "At most `limit` refund requests (50 by default, 1 to 200): the waiting ones first, then the\nrest, newest first inside each group, so the limit never drops a waiting request.",
+        "description": "Refund requests: the waiting ones first, then the rest, newest first inside each group. Each\ngroup has at most `limit` (50 by default, 1 to 200), so neither can push the other out.",
         "operationId": "list_approvals_api_approvals_get",
         "parameters": [
           {

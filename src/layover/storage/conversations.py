@@ -1,11 +1,33 @@
 """The conversations started through the API, in PostgreSQL."""
 
+from collections.abc import Iterator
+from contextlib import AbstractContextManager, contextmanager, nullcontext
 from datetime import datetime, timedelta
+from typing import Any, Protocol
 
 from psycopg_pool import ConnectionPool
 from pydantic import AwareDatetime, BaseModel, ConfigDict
 
 from layover.config import Mode
+
+# The key of the lock that `ConversationStore.exclusive` takes: any number, the same everywhere.
+_CREATE_LOCK = 20_261_214
+
+
+class _Connections(Protocol):
+    """The one thing the store asks of a pool."""
+
+    def connection(self) -> AbstractContextManager[Any]: ...
+
+
+class _HeldConnection:
+    """Looks like a pool, but always hands out the same open connection and never closes it."""
+
+    def __init__(self, conn: Any) -> None:
+        self._conn = conn
+
+    def connection(self) -> AbstractContextManager[Any]:
+        return nullcontext(self._conn)
 
 
 class Conversation(BaseModel):
@@ -23,8 +45,21 @@ class Conversation(BaseModel):
 class ConversationStore:
     """Saves conversations and counts them, for the daily and per-visitor limits."""
 
-    def __init__(self, pool: ConnectionPool) -> None:
+    def __init__(self, pool: ConnectionPool | _Connections) -> None:
         self._pool = pool
+
+    @contextmanager
+    def exclusive(self) -> Iterator["ConversationStore"]:
+        """A store for one transaction that no other `exclusive` block, in any process, overlaps.
+
+        For "count, then create". The lock belongs to the transaction (`pg_advisory_xact_lock`), so
+        the end of the block frees it, and so does a process that dies inside. Use only the yielded
+        store inside the block: it runs on the connection that holds the lock, while a second one
+        could wait for a pool whose connections are all waiting for this lock.
+        """
+        with self._pool.connection() as conn, conn.transaction():
+            conn.execute("SELECT pg_advisory_xact_lock(%s)", (_CREATE_LOCK,))
+            yield ConversationStore(_HeldConnection(conn))
 
     def create(self, conversation: Conversation) -> None:
         with self._pool.connection() as conn:

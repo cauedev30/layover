@@ -73,26 +73,29 @@ class LimitGuard:
         # it would be one more thing to keep right.
         self._exhausted_on: date | None = None
 
-    def mode_for_new_conversation(self, ip_hash: str | None) -> Mode:
+    def mode_for_new_conversation(
+        self, ip_hash: str | None, conversations: _Counts | None = None
+    ) -> Mode:
         """`LIVE` while under both caps and the credit is not exhausted; otherwise `SCRIPTED`.
 
         The daily cap counts today's `LIVE` conversations; the per-visitor cap counts all the
         conversations of this hash today, whatever their mode. Without a hash (`ip_hash` is None)
         there is no per-visitor cap.
 
-        Two requests at the same moment can both read the count just under the cap and both be born
-        `live`, so a cap can be overshot by one (or by a few, on a burst). Accepted: the cap is a
-        brake on the cost and not the bill, and the spending limit set at OpenAI is what stops it.
+        Counting and then creating are two steps, so requests at the same moment could all read the
+        count from before any of them. Who creates passes the store of an
+        `ConversationStore.exclusive()` block as `conversations`, and creates inside that block.
         """
+        conversations = conversations or self._conversations
         now = self._clock().astimezone(UTC)
         if self._exhausted_on == now.date():
             return Mode.SCRIPTED
         day_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
-        if self._conversations.count_since(day_start, Mode.LIVE) >= self._limits.daily_cap:
+        if conversations.count_since(day_start, Mode.LIVE) >= self._limits.daily_cap:
             return Mode.SCRIPTED
         if (
             ip_hash is not None
-            and self._conversations.count_by_ip_since(ip_hash, day_start) >= self._limits.per_ip_cap
+            and conversations.count_by_ip_since(ip_hash, day_start) >= self._limits.per_ip_cap
         ):
             return Mode.SCRIPTED
         return Mode.LIVE
