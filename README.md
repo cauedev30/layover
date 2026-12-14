@@ -53,12 +53,15 @@ docker compose up -d --wait --build
 
 Open http://localhost:3000 and play both roles:
 
-1. In the first tab, choose **"Voo atrasou 5 horas"** and click the suggested line, then the next one
-   that appears. The refund is above the limit (R$ 500,00), so the agent does not pay: the screen says the
-   request is under review.
+1. In the first tab, choose **"Voo atrasou 5 horas"** and click the suggested line. A scripted conversation has no text
+   field (the fake model does not read what is written), so the next line of the script is the one action. This
+   line already asks for the money back, so the agent asks for the refund at once. The refund is above the limit
+   (R$ 500,00), so the agent does not pay: the screen says the request is under review.
 2. In a second tab, open **Aprovações**, find the waiting request and click **Aprovar reembolso** (or **Recusar**,
    with a note).
-3. Go back to the first tab: it updates by itself and the agent tells the passenger what was decided.
+3. Go back to the first tab: it updates by itself and the agent tells the passenger what was decided. Then click
+   the next suggested line ("Em quanto tempo recebo o dinheiro de volta?"): the agent answers with the refund
+   deadline of Art. 29.
 
 ![The four situations the visitor can play](docs/images/picker.png)
 
@@ -128,6 +131,11 @@ re-indexes on its own, because that calls the embedding API and costs money.
 | `LAYOVER_OPENAI_TIMEOUT_SECONDS` / `LAYOVER_OPENAI_MAX_RETRIES` | `15` / `1` | Bounds for the chat and embedding calls |
 | `LAYOVER_RUN_DEADLINE_SECONDS` | `50` | After this long a request (all the runs under one lease) starts no new model call or rule search and ends with an apology; the service refuses to start if this plus one call (timeout x (retries + 1)) reaches the 2-minute lease |
 | `LAYOVER_PRICE_INPUT_USD_PER_MTOK` / `..._CACHED_INPUT_...` / `..._OUTPUT_...` | `0.10` / `0.01` / `0.50` | Prices that turn tokens into the cost shown |
+| `LAYOVER_DAILY_CONVERSATION_CAP` | `30` | In `live` mode, how many `live` conversations a day (UTC); past it a new conversation is born `scripted`, nobody is turned away. `0` closes the `live` mode |
+| `LAYOVER_PER_IP_CONVERSATION_CAP` | `15` | The same for the conversations of one visitor a day, of any mode (needs `LAYOVER_IP_HASH_SALT`) |
+| `LAYOVER_MAX_TURNS` | `12` | Passenger messages one conversation takes; the next one is `409 turn_limit_reached`. Both modes |
+| `LAYOVER_IP_HASH_SALT` | empty | Secret that hashes each visitor's IP (HMAC-SHA256; the plain IP is never stored or logged). Empty: the per-visitor cap is off and the live service warns once |
+| `LAYOVER_CLIENT_IP_HEADER` | empty | Header with the visitor's real IP behind a proxy (Vercel: `x-vercel-forwarded-for`); its first value is used. Empty: the connection's address. No other header is read |
 | `LANGFUSE_PUBLIC_KEY` / `LANGFUSE_SECRET_KEY` | empty | With both set, every conversation is traced in Langfuse as one session ([docs/observability.md](docs/observability.md)); empty means no tracing |
 | `LANGFUSE_BASE_URL` | `https://cloud.langfuse.com` | The Langfuse address (this is the EU cloud) |
 
@@ -175,14 +183,15 @@ The refund story (`delay-5h`) over HTTP, in a second terminal:
 curl -s localhost:8000/api/scenarios
 # start a conversation; the answer has its "id" and the two "suggested_messages"
 curl -s -X POST localhost:8000/api/conversations -H 'Content-Type: application/json'   -d '{"scenario_id": "delay-5h"}'
-# send both lines (replace $ID); after the second one the status is "awaiting_approval"
+# send the first line (replace $ID); it asks for the refund, so the status is already "awaiting_approval"
 curl -s -X POST localhost:8000/api/conversations/$ID/messages -H 'Content-Type: application/json'   -d '{"text": "Meu voo atrasou 5 horas, quero meu dinheiro de volta."}'
-curl -s -X POST localhost:8000/api/conversations/$ID/messages -H 'Content-Type: application/json'   -d '{"text": "Prefiro o reembolso integral."}'
 # the human's inbox: the pending request has an "id" ($REQUEST_ID)
 curl -s 'localhost:8000/api/approvals?status=pending'
 curl -s -X POST localhost:8000/api/approvals/$REQUEST_ID/decision -H 'Content-Type: application/json'   -d '{"decision": "approve", "note": "ok"}'
 # the conversation is "active" again, with the refund confirmation
 curl -s localhost:8000/api/conversations/$ID
+# only now the second line: a message while the refund waits would be a 409 awaiting_approval
+curl -s -X POST localhost:8000/api/conversations/$ID/messages -H 'Content-Type: application/json'   -d '{"text": "Em quanto tempo recebo o dinheiro de volta?"}'
 ```
 
 | Route | Does |
@@ -191,11 +200,11 @@ curl -s localhost:8000/api/conversations/$ID
 | `GET /api/scenarios` | the four demo scenarios, each with its `origin` and `destination` airport codes |
 | `POST /api/conversations` | starts a conversation (`201`) |
 | `GET /api/conversations/{id}` | the conversation as it is now; `status` is `active`, `awaiting_approval` or `running` (keep polling while it is one of the last two) |
-| `POST /api/conversations/{id}/messages` | the passenger's next line (1 to 1,000 characters); `409 awaiting_approval` while a refund waits for a human, `409 conversation_busy` while another request is running the conversation (send again in a moment) |
-| `GET /api/approvals?status=pending` | the refund requests; `status` is `pending`, `approved`, `auto_approved`, `rejected` or `executed`, and absent means all. The query is lowercase, but the `status` in each answer is uppercase (`"EXECUTED"`) |
+| `POST /api/conversations/{id}/messages` | the passenger's next line (1 to 1,000 characters); `409 awaiting_approval` while a refund waits for a human, `409 conversation_busy` while another request is running the conversation (send again in a moment), `409 turn_limit_reached` when the conversation already has `LAYOVER_MAX_TURNS` messages |
+| `GET /api/approvals?status=pending&limit=50` | the refund requests, waiting ones first, then newest first; `status` is `pending`, `approved`, `auto_approved`, `rejected` or `executed`, and absent means all. The query is lowercase, but the `status` in each answer is uppercase (`"EXECUTED"`). `limit` (default 50, 1 to 200, otherwise 422) keeps the waiting ones first, then the newest |
 | `POST /api/approvals/{request_id}/decision` | `{"decision": "approve" or "reject", "note": ...}`; deciding twice changes nothing |
 
-Every error has the shape `{"error": {"code": "...", "message": "..."}}`. The codes are `scenario_not_found`, `conversation_not_found` and `approval_not_found` (404), `awaiting_approval` and `conversation_busy` (409), `invalid_request` (422), `mode_unavailable` (503, the conversation was made in a mode this server does not run, such as a `live` one read by a `scripted` server), `service_unavailable` (503, the database did not answer) and `internal_error` (500, anything else; both carry the CORS headers). A wrong path answers `not_found` (404), a wrong method `method_not_allowed` (405), and any other HTTP error `http_error`.
+Every error has the shape `{"error": {"code": "...", "message": "..."}}`. The codes are `scenario_not_found`, `conversation_not_found` and `approval_not_found` (404), `awaiting_approval`, `conversation_busy` and `turn_limit_reached` (409), `invalid_request` (422), `mode_unavailable` (503, the conversation was made in a mode this server does not run, such as a `live` one read by a `scripted` server), `service_unavailable` (503, the database did not answer) and `internal_error` (500, anything else; both carry the CORS headers). A wrong path answers `not_found` (404), a wrong method `method_not_allowed` (405), and any other HTTP error `http_error`.
 
 ## Try the agent in the terminal
 
@@ -211,9 +220,9 @@ uv run python -m layover.agent.demo --scenario delay-40min
 
 | Scenario | What happens |
 |---|---|
-| `delay-5h` | A 5-hour delay. The refund is above the limit, so the graph **pauses**; `--decision approve` (default) or `reject` is the human's answer, and the graph resumes |
+| `delay-5h` | A 5-hour delay. The first line already asks for the money back; the refund is above the limit, so the graph **pauses**; `--decision approve` (default) or `reject` is the human's answer, and the graph resumes. The second line asks how long the money takes (Art. 29) |
 | `cancelled` | A cancelled flight. The agent lists free alternatives and rebooks on the first one |
-| `withdrawal-24h` | A purchase made 20 hours ago. The refund is below the limit and is paid without a human |
+| `withdrawal-24h` | A purchase made 20 hours ago. The first line is the request; the refund is below the limit and is paid without a human. The second line asks how long the money takes (Art. 29) |
 | `delay-40min` | A 40-minute delay. The system denies the refund and the agent explains the right to information |
 
 The output shows the passenger's lines, each tool the agent calls and what the system answered, and, in

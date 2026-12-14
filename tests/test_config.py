@@ -202,3 +202,61 @@ def test_langfuse_settings_read_the_sdks_own_variable_names(
     assert settings.langfuse_secret_key.get_secret_value() == "sk-lf-test"
     assert settings.langfuse_base_url == "https://example.test"
     assert "sk-lf-test" not in repr(settings)
+
+
+def test_the_demo_limits_default_to_the_agreed_numbers() -> None:
+    settings = Settings()
+
+    assert settings.daily_conversation_cap == 30
+    assert settings.per_ip_conversation_cap == 15
+    assert settings.max_turns == 12
+    assert settings.ip_hash_salt is None
+    assert settings.client_ip_header == ""
+
+
+def test_the_demo_limits_read_their_variables(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("LAYOVER_DAILY_CONVERSATION_CAP", "5")
+    monkeypatch.setenv("LAYOVER_PER_IP_CONVERSATION_CAP", "2")
+    monkeypatch.setenv("LAYOVER_MAX_TURNS", "3")
+    monkeypatch.setenv("LAYOVER_IP_HASH_SALT", "pepper")
+    monkeypatch.setenv("LAYOVER_CLIENT_IP_HEADER", "x-vercel-forwarded-for")
+
+    settings = Settings()
+
+    assert settings.daily_conversation_cap == 5
+    assert settings.per_ip_conversation_cap == 2
+    assert settings.max_turns == 3
+    assert settings.ip_hash_salt is not None
+    assert settings.ip_hash_salt.get_secret_value() == "pepper"
+    assert settings.client_ip_header == "x-vercel-forwarded-for"
+    assert "pepper" not in repr(settings)
+
+
+@pytest.mark.parametrize("value", ["0", "7"])
+def test_a_cap_of_zero_is_allowed(monkeypatch: pytest.MonkeyPatch, value: str) -> None:
+    # Zero turns a limit into "always scripted": useful to close the live mode without a deploy.
+    monkeypatch.setenv("LAYOVER_DAILY_CONVERSATION_CAP", value)
+    monkeypatch.setenv("LAYOVER_PER_IP_CONVERSATION_CAP", value)
+
+    settings = Settings()
+
+    assert settings.daily_conversation_cap == int(value)
+    assert settings.per_ip_conversation_cap == int(value)
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("LAYOVER_DAILY_CONVERSATION_CAP", "-1"),
+        ("LAYOVER_PER_IP_CONVERSATION_CAP", "-1"),
+        ("LAYOVER_MAX_TURNS", "0"),
+        ("LAYOVER_MAX_TURNS", "-3"),
+    ],
+)
+def test_the_demo_limits_refuse_values_out_of_range(
+    monkeypatch: pytest.MonkeyPatch, name: str, value: str
+) -> None:
+    monkeypatch.setenv(name, value)
+
+    with pytest.raises(ValidationError):
+        Settings()

@@ -127,6 +127,50 @@ a `ToolMessage` with an error (and one to any valid call in the same reply, whic
 model that never gets it right is still stopped. The model is bound with `parallel_tool_calls=False`: one tool
 call at a time.
 
+### The demo's limits
+
+The public demo calls a paid model with the project's key, so `layover/limits.py` bounds it. A visitor is
+never turned away: past a limit the **new** conversation is simply born `scripted`, which costs nothing.
+
+| Limit | Setting | Default | What happens past it |
+|---|---|---|---|
+| `live` conversations a day | `LAYOVER_DAILY_CONVERSATION_CAP` | 30 | the new conversation is born `scripted` |
+| conversations of one visitor a day | `LAYOVER_PER_IP_CONVERSATION_CAP` | 15 | the new conversation is born `scripted` |
+| passenger messages in one conversation | `LAYOVER_MAX_TURNS` | 12 | `409 turn_limit_reached`; the graph does not run |
+| OpenAI's credit | (OpenAI's own spending limit) | US$ 2 a month | the turn ends with an answer; new conversations are born `scripted` until 00:00 UTC |
+
+- **`LimitGuard` decides, `ConversationService` asks.** `start` (in `live` mode only: in `scripted` mode no count
+  is made) hashes the visitor's address and asks `mode_for_new_conversation`. The counts are queries on
+  `conversations` (`count_since` for the `live` ones, `count_by_ip_since` for the visitor), since 00:00 UTC, so
+  every process sees the same numbers. A conversation born `live` stays `live` when a cap is reached later: its
+  mode is a column. Two requests at the same moment can both read a count just under the cap and overshoot it
+  by one; that is accepted, because the cap is a brake and the spending limit at OpenAI is what stops the bill.
+- **The visitor is a keyed hash.** `hash_ip` is HMAC-SHA256 of the address with `LAYOVER_IP_HASH_SALT`; the plain
+  address is never stored or logged. Without a salt there is no hash: the per-visitor cap is off, the daily cap
+  still holds, and the live service logs one warning when it is built. The address is the connection's, or the
+  first value of the header named by `LAYOVER_CLIENT_IP_HEADER` (Vercel: `x-vercel-forwarded-for`) when it is
+  set and present. No other header is read: `X-Forwarded-For` is written by the client, so believing it would
+  let anyone pass for a new visitor on every request.
+- **The turn limit** is checked by `send` after the "awaiting approval" check and before the graph runs, in both
+  modes, over the passenger messages already in the conversation's state.
+- **An exhausted credit ends the turn, it does not break it.** OpenAI answers `429` with the code
+  `insufficient_quota` (an ordinary rate limit has `rate_limit_exceeded` and keeps its old behaviour: the
+  exception leaves the graph). What `ChatOpenAI` raises is `langchain_openai`'s `OpenAIRateLimitError`, a
+  subclass of `openai.RateLimitError`; `models.is_quota_exhausted` reads its `status_code` and `code`. The
+  `agent` node catches it and ends the turn like the call limit does: one final assistant message in
+  Portuguese (the demo's AI usage limit is over, a new conversation follows a script, what was concluded
+  stands: it never says the request failed, because a refund may have been paid in this very turn), then END, and
+  a `limited` model step with no tokens. If the exception left the graph instead, the run would be "cut", and
+  every later `get` would finish it by calling the model again. The node also calls `Deps.on_quota_exhausted`,
+  which is `LimitGuard.live_exhausted`: until 00:00 UTC new conversations are `scripted`, without counting.
+- **That is the one thing the service keeps in Python between calls**, on purpose: a restarted process (the
+  container sleeps and wakes) finds out again with one failed call, and a table for it would be one more thing to
+  keep right.
+- **The scripted graph of a `live` service makes no OpenAI call.** It searches the rules by keyword in memory
+  (`StaticRetriever(SAMPLE_RULES)`, verbatim passages of the Resolution; `test_scripts.py` checks that the four
+  scripts find every article they cite). A search that embeds the question would fail exactly when the credit is
+  gone and the script is all that is left. In `scripted` mode the graph keeps the database retriever, as before.
+
 ## Model
 
 The only chat model is `openai:gpt-6-luna` (`LAYOVER_CHAT_MODEL`, written `provider:model`; `openai` is the
@@ -186,12 +230,15 @@ for tests and `scripted` mode.
 
 ## Tracing
 
-`ConversationService._run` is the one place the graph starts, so it is also where tracing is attached: it adds a
+`ConversationService._run` is the one place the graph starts, so it is also where tracing is attached. It adds a
 fresh Langfuse handler to the run's `config["callbacks"]` and the conversation's id, a trace name (`turn` or
 `resume`), the tags and, on a resume, `approval_wait_seconds` to `config["metadata"]`. The handler is new for
 every run on purpose: Langfuse's handler would otherwise link a resumed run to the paused trace, and here each
 run is a trace of its own inside the conversation's session. Without both keys `build_tracing` returns a
-disabled `Tracing` (no import of Langfuse, empty callbacks and metadata). `docs/observability.md` has the rest.
+disabled `Tracing` (no import of Langfuse, empty callbacks and metadata). The traces are **sent once per request**,
+by `_run_lease` after it gives the conversation's lease back, when the request ran the graph at least once (also if
+a run raised); a poll that runs nothing sends nothing. The container can stop between two visits, and what is
+still queued then is lost. `docs/observability.md` has the rest.
 
 ## The scripted model and the terminal demo
 
@@ -200,6 +247,16 @@ script per booking code: the agent's side of each scenario. The passenger's side
 `suggested_messages`, in order. After a refund request the script reads the word that opens the result
 (`REFUND_EXECUTED`, `REFUND_REJECTED`, `REFUND_DENIED`) and answers for each, as a real model would.
 Amounts and flight times in the answers are copied from what the system returned, never calculated.
+
+The scripts tell the story the real model tells. With the real model the two refund cases are solved on
+the passenger's first line ("quero meu dinheiro de volta" already is the choice), so `delay-5h` and
+`withdrawal-24h` ask for the refund at once: `delay-5h` pauses for a human on line 1 (the code writes the notice,
+with the right and its article) and `withdrawal-24h` is paid on the spot. Their second suggested line, "Em quanto
+tempo recebo o dinheiro de volta?", comes after the refund and is answered from Art. 29 alone, conditionally
+("Quando o reembolso é aprovado, ..."), because in `delay-5h` a human may have rejected it. A message sent while
+the refund waits is a `409 awaiting_approval`, so a client (or `scripts/kill_test.py`) sends only the first line
+to reach the pause. The search for Art. 29 finds it first with both retrievers (the keyword one and the hashing
+one; `tests/agent/test_scripts.py`).
 
 `agent/demo.py` plays one scenario against the real graph with an in-memory checkpointer and ledger.
 When the graph pauses, it records the human's decision in the ledger and resumes, as the service will.
@@ -238,7 +295,7 @@ model step (zero in `scripted` mode, like the conversation's usage).
 
 | `kind` | Node | What it records |
 |---|---|---|
-| `model` | `agent` | tokens in and out, the names of the tools asked for, and `limited` (the turn's call limit or the deadline stopped it: no call, zero tokens) |
+| `model` | `agent` | tokens in and out, the names of the tools asked for, and `limited` (the turn's call limit, the deadline or an exhausted credit stopped it: no call, zero tokens; the panel says "Modelo parou: limite atingido (chamadas, tempo ou crédito)") |
 | `tool` | `tools` (or `agent`) | one per call: tool, arguments, `ok`, the result (cut at 600 characters) and, for `search_rules`, the passages (article, heading, text cut at 400). `ok` is false for a refused call: bad arguments, an unknown tool, `request_refund` next to another tool, a search past the deadline. A call whose JSON the provider could not parse is answered by `agent`, so its step says `node="agent"` |
 | `policy` | `check_refund` | the verdict: booking, basis, eligibility, denial, amount, article, the approval limit, and `outcome` (`denied`, `auto`, `needs_approval`, `already_paid`, `invalid`). The fields come from `RefundAssessment` and the request, never from the tool text |
 | `approval` | `human_approval` | `approved`, the human's `note` as given, and `waited_seconds` |
@@ -274,9 +331,11 @@ change was checked with `demo --live` on `delay-5h`, three runs in a row.
   same message, as a text block before the call (`_with_notice`); a new message between a call and its result
   would break the order the provider requires. The prompt tells the model not to repeat it. The notice states
   the passenger's right and its article first ("Pelo Art. 21, I da Resolução 400, com atraso de mais de 4
-  horas você pode escolher entre reacomodação, reembolso e outra modalidade de transporte."), then the amount and the wait for a human. The article comes from the
-  policy's assessment (`assess_refund`), so the domain still decides it; the sentence for each basis lives in
-  `nodes.py`. Why: the first evals (8.5) scored the approval cases 0 on citation and correctness, because the
+  horas você pode escolher entre reacomodação, reembolso e outra modalidade de transporte."), then the amount
+  and the wait for a human. The article and the basis come from the policy's assessment (`assess_refund`), so
+  the domain still decides them; the sentence for each basis lives in `nodes.py`, and a test ties its hours and
+  days to the policy's constants. For a withdrawal the sentence counts the 24 hours "do recebimento do
+  comprovante da compra", as Art. 11 does. Why: the first evals (8.5) scored the approval cases 0 on citation and correctness, because the
   last words the passenger read named neither the right nor the article.
 - **The paid answer says amount, article and deadline.** "Diga apenas o que o sistema respondeu" made it one
   bare line with no article. It now names the amount the system confirmed, the article and, if found, the
@@ -333,7 +392,7 @@ the conversation from the database. Three tables of the project and the checkpoi
 |---|---|
 | `rule_chunks` | one row per article of Resolution 400, with its embedding and the embedder's name |
 | `refund_requests` | the refund ledger: every request, its status and who decided it |
-| `conversations` | one row per conversation: scenario, mode, creation time (the id is the graph's `thread_id`), and the run lease |
+| `conversations` | one row per conversation: scenario, mode, `ip_hash` (a keyed hash of the visitor, never the address), creation time (the id is the graph's `thread_id`), and the run lease |
 | `checkpoints`, `checkpoint_blobs`, `checkpoint_writes`, `checkpoint_migrations` (the checkpointer's own) | the graph's state after each step, per `thread_id` |
 
 The first three come from `storage/schema.sql`, the checkpointer's from `PostgresSaver.setup()`; the
@@ -342,7 +401,7 @@ and running it again changes nothing).
 
 A conversation is its row, its checkpoints and its requests in the ledger, so any process that knows the
 id can continue it. `ConversationService` is the only code that touches the graph; it keeps no state
-between calls. If a process dies after the human's decision reached the ledger but before the graph
+between calls (but for the guard's "credit is over" day, see "The demo's limits"). If a process dies after the human's decision reached the ledger but before the graph
 resumed, `get` and `send` finish the resume. If a process dies in the middle of a run (before paying, say),
 `send`, a repeated `decide` and `get` finish that run, so the refund is paid and the confirmation appears
 without the passenger typing again.
@@ -385,7 +444,7 @@ polling while the status is `awaiting_approval` or `running`.
 `api/routes.py` parses the request, calls one `ConversationService` method and returns what it gives; it
 holds no rule. The service's exceptions become answers in `api/app.py`, with one error shape,
 `{"error": {"code", "message"}}`: `scenario_not_found`, `conversation_not_found` and `approval_not_found`
-(404), `awaiting_approval` and `conversation_busy` (409), `invalid_request` (422; the message names the
+(404), `awaiting_approval`, `conversation_busy` and `turn_limit_reached` (409), `invalid_request` (422; the message names the
 fields, never the values), `mode_unavailable` (503: the conversation's mode has no graph in this server) and
 `service_unavailable` (503: the database did not answer) and `internal_error`
 (500: anything else). The 503 and the 500 carry the CORS headers too: a small middleware inside
@@ -395,8 +454,30 @@ the connection pool are synchronous, and FastAPI runs them in its thread pool. T
 service's views, so `/openapi.json` describes them and
 the web app can generate its types from it.
 `GET /api/conversations/{id}` also returns the conversation's `steps` (see "Steps").
+`GET /api/approvals` takes `?limit=` (default 50, 1 to 200, otherwise 422): a SQL `LIMIT` over a list that puts
+the `PENDING` requests first, then the rest, newest first inside each group. So the limit keeps every waiting
+request before it keeps a decided one (the approvals screen shows the waiting ones and the latest decided ones
+from this one list), and then the newest.
 
 ## The web app
+
+What the screen does with the demo's limits (see "The demo's limits"):
+
+- **A scripted conversation takes only its suggested line.** The fake model does not read what the passenger
+  writes, so free text would get an answer out of context. In `mode === "scripted"` `ChatScreen` renders
+  `ScriptedComposer` instead of `Composer`: no text field, one button with the next line under the label
+  "Próxima fala do roteiro", "Aguardando a decisão do atendente" while the conversation waits or runs, and
+  "Fim do roteiro." with a link back to the picker when no line is left. A `live` conversation keeps the
+  `Composer`, with the line as a shortcut. The banner under the header (`ModeBanner`) says the conversation follows a
+  script and asks for the suggested line; it does not say why the conversation is scripted, because the API does
+  not say.
+- **`409 turn_limit_reached`** is translated like the other codes ("Esta conversa chegou ao limite de mensagens da
+  demonstração. Escolha outra situação para começar uma nova."), and the text typed goes back to the input.
+- **No polling in a hidden tab.** `useConversation` and `useApprovals` poll through one helper,
+  `web/lib/pollWhileVisible.ts`: a chain of timeouts (the next poll starts after the last one ended, never two at
+  once) that schedules nothing while `document.visibilityState` is `"hidden"` and polls at once when the tab shows
+  again. The first load is made even in a tab opened hidden. A forgotten tab would otherwise keep the container and
+  the database awake. A message or a decision already in flight is not affected.
 
 `web/` is a Next.js app exported as a static site (`output: "export"`): there is no server code, so the browser
 only calls the public API and nothing secret can leak from the page. Its TypeScript types are generated from the

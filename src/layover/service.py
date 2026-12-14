@@ -1,7 +1,9 @@
 """The conversation service: runs the graph for one conversation at a time, with all its state in
 PostgreSQL.
 
-Nothing is kept in Python between calls. A conversation is its row in `conversations` plus the
+Nothing is kept in Python between calls, with one exception on purpose: the `LimitGuard` remembers
+that OpenAI said the credit is over (`layover.limits`; a restarted process finds out again with one
+call). A conversation is its row in `conversations` plus the
 checkpoints the graph saved under the same id (its `thread_id`) plus the requests in the ledger,
 so any process that knows the id can continue it, also after another one died mid-run.
 
@@ -15,8 +17,11 @@ before the graph was resumed. The request is then no longer pending, so no inbox
 press. `get` and `send` close that window themselves (`_resume_if_decided`).
 """
 
+import logging
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from contextvars import ContextVar
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any, Literal
 from uuid import uuid4
@@ -42,13 +47,30 @@ from layover.domain.models import Booking
 from layover.domain.policy import RefundBasis
 from layover.domain.refunds import RefundLedger, RefundRequest, RefundStatus
 from layover.domain.scenarios import alternative_flights, build_booking, list_scenarios
+from layover.limits import DemoLimits, LimitGuard, hash_ip
 from layover.observability.tracing import Tracing, build_tracing
 from layover.rag.embeddings import build_embedder
 from layover.rag.retriever import VectorRetriever
+from layover.rag.static import SAMPLE_RULES, StaticRetriever
 from layover.rag.store import RuleStore, require_rules_of
+from layover.rag.types import Retriever
 from layover.storage.conversations import Conversation, ConversationStore
 from layover.storage.db import create_pool
 from layover.storage.refunds import PostgresRefundLedger
+
+logger = logging.getLogger(__name__)
+
+
+@dataclass
+class _Request:
+    """What happened in one request, for `_run_lease`: did it run the graph?"""
+
+    ran_graph: bool = False
+
+
+# The request being served by this thread (set by `_run_lease`, read by `_run`). A context variable
+# and not an attribute of the service: the service is shared by the threads of the API.
+_current_request: ContextVar[_Request | None] = ContextVar("current_request", default=None)
 
 
 class ConversationNotFound(Exception):
@@ -96,6 +118,10 @@ def check_time_budget(settings: Settings) -> None:
             f"lease of {RUN_LEASE.total_seconds():g} seconds"
         )
 
+
+# `GET /api/approvals?limit=`: how many requests the list keeps: default and maximum.
+APPROVALS_DEFAULT_LIMIT = 50
+APPROVALS_MAX_LIMIT = 200
 
 ConversationStatus = Literal["active", "awaiting_approval", "running"]
 
@@ -200,6 +226,7 @@ class ConversationService:
         settings: Settings,
         on_close: Callable[[], None] | None = None,
         tracing: Tracing | None = None,
+        guard: LimitGuard | None = None,
     ) -> None:
         self._graphs = graphs
         self._conversations = conversations
@@ -208,20 +235,39 @@ class ConversationService:
         self._settings = settings
         self._on_close = on_close
         self._tracing = tracing or Tracing()
+        # Without a guard of its own the service makes one from the settings, so no service can
+        # run `live` without limits. `build_service` passes the one its live graph tells about the
+        # credit.
+        self._guard = guard or LimitGuard(conversations, DemoLimits.from_settings(settings), clock)
+        self._ip_salt = _filled(settings.ip_hash_salt)
+        if settings.mode is Mode.LIVE and self._ip_salt is None:
+            logger.warning(
+                "LAYOVER_IP_HASH_SALT is not set: visitors cannot be told apart, so the "
+                "per-visitor conversation cap is off and only the daily cap holds"
+            )
         self._scenarios = {scenario.id: scenario for scenario in list_scenarios()}
 
     def start(self, scenario_id: str, client_ip: str | None) -> ConversationView:
         """A new conversation. Nothing is written to the graph: its first run carries the booking.
 
-        `client_ip` is not used yet; the per-visitor limit will hash it into `ip_hash`.
+        In `live` mode the limits choose the mode of the conversation (`LimitGuard`): past the daily
+        cap, the visitor's cap or an exhausted credit it is born `scripted`, and nobody is refused.
+        The visitor's address is stored only as a keyed hash (`ip_hash`), and not at all without a
+        salt. In `scripted` mode everything is scripted and no count is made.
         """
         if scenario_id not in self._scenarios:
             raise ScenarioNotFound(scenario_id)
+        mode = self._settings.mode
+        ip_hash = None
+        if mode is Mode.LIVE:
+            if client_ip and self._ip_salt:
+                ip_hash = hash_ip(client_ip, self._ip_salt)
+            mode = self._guard.mode_for_new_conversation(ip_hash)
         conversation = Conversation(
             id=uuid4().hex,
             scenario_id=scenario_id,
-            mode=self._settings.mode,
-            ip_hash=None,
+            mode=mode,
+            ip_hash=ip_hash,
             created_at=self._clock(),
         )
         self._conversations.create(conversation)
@@ -230,7 +276,8 @@ class ConversationService:
     def send(self, conversation_id: str, text: str) -> ConversationView:
         """The passenger's next line; runs the graph until it answers or pauses for a human.
 
-        Raises `ConversationBusy` when another request is running this conversation.
+        Raises `ConversationBusy` when another request is running this conversation, and
+        `TurnLimitReached` when it already has the most passenger messages the demo takes.
         """
         conversation = self._load(conversation_id)
         graph = self._graph_for(conversation)
@@ -242,6 +289,10 @@ class ConversationService:
             if snapshot.interrupts:
                 # A new message would drop the pause, and the approved refund would never be paid.
                 raise ConversationAwaitingApproval(conversation.id)
+            # In both modes: the scripted one costs nothing, but a conversation must end somewhere.
+            self._guard.check_turn(
+                sum(isinstance(m, HumanMessage) for m in snapshot.values.get("messages", []))
+            )
             graph_input: dict[str, Any] = {"messages": [HumanMessage(content=text)]}
             if not snapshot.values.get("messages"):
                 # The booking's dates are relative to when the conversation started, not to now.
@@ -270,8 +321,11 @@ class ConversationService:
                 snapshot = graph.get_state(_config(conversation.id))
         return self._view_of(conversation, snapshot)
 
-    def list_approvals(self, status: RefundStatus | None) -> list[ApprovalView]:
-        return [_approval_view(request) for request in self._ledger.list(status)]
+    def list_approvals(
+        self, status: RefundStatus | None, limit: int = APPROVALS_DEFAULT_LIMIT
+    ) -> list[ApprovalView]:
+        """At most `limit` requests (optionally of one status): `PENDING` first, then the newest."""
+        return [_approval_view(request) for request in self._ledger.list(status, limit)]
 
     def decide(self, request_id: str, approved: bool, note: str | None) -> ApprovalView:
         """Record the human's decision in the ledger, then let the paused conversation go on.
@@ -362,6 +416,10 @@ class ConversationService:
         config["metadata"] = self._tracing.metadata(
             conversation, trace_name=trace_name, approval_wait_seconds=approval_wait_seconds
         )
+        request = _current_request.get()
+        if request is not None:
+            # Marked before the run, so a run that raises still gets its traces sent.
+            request.ran_graph = True
         run_graph(graph, graph_input, config)
 
     @staticmethod
@@ -406,16 +464,30 @@ class ConversationService:
         that starts after it ends at once with the apology.
 
         A fresh owner per request, and only the owner gives the lease back, so a request whose
-        lease ran out cannot free the one that took over.
+        lease ran out cannot free the one that took over. When the request has run the graph (at
+        least once, even if a run raised), the traces are sent once, after the lease is given back.
         """
         owner = uuid4().hex
         held = self._conversations.acquire_run(conversation_id, owner, RUN_LEASE)
         deadline = self._clock() + timedelta(seconds=self._settings.run_deadline_seconds)
+        request = _Request()
+        token = _current_request.set(request)
         try:
             yield deadline if held else None
         finally:
-            if held:
-                self._conversations.release_run(conversation_id, owner)
+            _current_request.reset(token)
+            try:
+                if held:
+                    self._conversations.release_run(conversation_id, owner)
+            finally:
+                if request.ran_graph:
+                    # Once per request, after the lease is back (a conversation must not stay
+                    # locked while Langfuse is slow), and also when a run raised: that trace is the
+                    # one to read. The container can stop between two visits, and what is still
+                    # queued then is lost. A failure to send is logged and swallowed
+                    # (`Tracing.flush`); with tracing off it is a no-op. `docs/observability.md`
+                    # says how long it can block.
+                    self._tracing.flush()
 
     def _settle(self, conversation: Conversation, deadline: datetime) -> Any:
         """The snapshot after mending what a dead process left. Call it holding the lease."""
@@ -497,14 +569,21 @@ class ConversationService:
         return ModelStepView(**step.model_dump(), cost_usd=cost)
 
 
+def _filled(secret: Any) -> str | None:
+    value = secret.get_secret_value().strip() if secret is not None else ""
+    return value or None
+
+
 def build_service(settings: Settings) -> ConversationService:
     """The service on the PostgreSQL in `settings`. It makes no tables: run the bootstrap first.
 
-    In `scripted` mode it has one graph, with the scripted model. In `live` mode it has two: the
-    real model for new conversations, and the scripted one, so conversations made earlier in
-    `scripted` mode keep working. Both share one retriever, and so need a database bootstrapped
-    with the embedder of `settings`: in `live` mode the service refuses to start otherwise (in
-    `scripted` mode the rule search reports it on the first question, as before).
+    In `scripted` mode it has one graph, with the scripted model and the database's own embedder
+    (the rule search reports a mismatch on the first question). In `live` mode it has two: the real
+    model, which searches the rules with the live embedder (so the service refuses to start unless
+    the database was bootstrapped with it), and the scripted one, for the conversations the limits
+    send to the script and those made earlier in `scripted` mode. That one searches the rules by
+    keyword in memory, so it makes no OpenAI call. The `LimitGuard` is shared by the service and
+    the live graph, which tells it when the credit is over.
     """
     if settings.database_url is None:
         raise ValueError("DATABASE_URL is not set; the service keeps everything in PostgreSQL")
@@ -525,10 +604,14 @@ def build_service(settings: Settings) -> ConversationService:
         embedder = build_embedder(settings)
         if live:
             require_rules_of(store, embedder.name)
-        retriever = VectorRetriever(store, embedder)
+        vector_retriever = VectorRetriever(store, embedder)
         checkpointer = PostgresSaver(pool)
+        conversations = ConversationStore(pool)
+        guard = LimitGuard(conversations, DemoLimits.from_settings(settings), clock)
 
-        def graph_with(model: BaseChatModel) -> CompiledStateGraph:
+        def graph_with(
+            model: BaseChatModel, retriever: Retriever, **extra: Callable[[], None]
+        ) -> CompiledStateGraph:
             deps = Deps(
                 model=model,
                 retriever=retriever,
@@ -536,23 +619,38 @@ def build_service(settings: Settings) -> ConversationService:
                 clock=clock,
                 approval_limit_cents=settings.refund_approval_limit_cents,
                 flights=alternative_flights,
+                **extra,
             )
             return build_graph(deps, checkpointer)
 
-        graphs = {Mode.SCRIPTED: graph_with(ScriptedChatModel(scripts=SCENARIO_SCRIPTS))}
+        # In `live` mode the scripted graph searches the rules by keyword, in memory
+        # (`StaticRetriever`): the scripts make no OpenAI call, and a search that embeds the
+        # question would fail exactly when the credit is gone and the script is all that is left.
+        # In `scripted` mode the database's own embedder (the hashing one) searches, as before.
+        scripted_retriever = StaticRetriever(SAMPLE_RULES) if live else vector_retriever
+        graphs = {
+            Mode.SCRIPTED: graph_with(
+                ScriptedChatModel(scripts=SCENARIO_SCRIPTS), scripted_retriever
+            )
+        }
         if live:
-            graphs[Mode.LIVE] = graph_with(build_chat_model(settings))
+            graphs[Mode.LIVE] = graph_with(
+                build_chat_model(settings),
+                vector_retriever,
+                on_quota_exhausted=guard.live_exhausted,
+            )
         # After every check that can refuse the start: a refused start must not leave a Langfuse
         # client behind with traces to flush.
         tracing = build_tracing(settings)
         return ConversationService(
             graphs=graphs,
-            conversations=ConversationStore(pool),
+            conversations=conversations,
             ledger=ledger,
             clock=clock,
             settings=settings,
             on_close=pool.close,
             tracing=tracing,
+            guard=guard,
         )
     except Exception:
         pool.close()

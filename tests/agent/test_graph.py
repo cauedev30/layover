@@ -9,6 +9,7 @@ from langgraph.types import Command
 from layover.agent.deps import Deps
 from layover.agent.graph import build_graph, run_graph
 from layover.agent.nodes import (
+    _RIGHT_BY_BASIS,
     MAX_MODEL_CALLS_PER_TURN,
     TURN_LIMIT_TEXT,
     _with_notice,
@@ -24,7 +25,12 @@ from layover.agent.tools import (
 )
 from layover.citations import extract_articles
 from layover.domain.models import BookingStatus
-from layover.domain.policy import RefundBasis
+from layover.domain.policy import (
+    DELAY_RIGHT_THRESHOLD_MINUTES,
+    WITHDRAWAL_MIN_ADVANCE_DAYS,
+    WITHDRAWAL_WINDOW,
+    RefundBasis,
+)
 from layover.domain.refunds import InMemoryRefundLedger, RefundStatus
 from layover.domain.scenarios import alternative_flights, build_booking, make_booking
 from layover.rag.static import SAMPLE_RULES, StaticRetriever
@@ -254,8 +260,9 @@ _WAIT = (
         (
             RefundBasis.WITHDRAWAL,
             "Art. 11",
-            "Pelo Art. 11 da Resolução 400, você pode desistir sem custo em até 24 horas da "
-            "compra, quando ela foi feita com 7 dias ou mais de antecedência do voo.",
+            "Pelo Art. 11 da Resolução 400, você pode desistir sem custo em até 24 horas do "
+            "recebimento do comprovante da compra, quando ela foi feita com 7 dias ou mais de "
+            "antecedência do voo.",
             ["11"],
         ),
     ],
@@ -267,6 +274,22 @@ def test_the_approval_notice_states_the_right_and_the_article_of_each_basis(
 
     assert notice == f"{right} {_WAIT}"
     assert extract_articles(notice) == articles
+
+
+def test_every_refund_basis_has_a_sentence_for_the_notice():
+    assert set(_RIGHT_BY_BASIS) == set(RefundBasis)
+
+
+def test_the_hours_and_days_in_the_notice_are_the_policys_own():
+    """The sentences repeat the policy's numbers in prose; if a constant moves, this fails."""
+    delay = approval_notice(RefundBasis.DELAY, "Art. 21, I", 124_000)
+    withdrawal = approval_notice(RefundBasis.WITHDRAWAL, "Art. 11", 124_000)
+
+    assert f"mais de {DELAY_RIGHT_THRESHOLD_MINUTES // 60} horas" in delay
+    assert DELAY_RIGHT_THRESHOLD_MINUTES % 60 == 0
+    window_hours = WITHDRAWAL_WINDOW.total_seconds() / 3600
+    assert f"em até {window_hours:.0f} horas do recebimento" in withdrawal
+    assert f"{WITHDRAWAL_MIN_ADVANCE_DAYS} dias ou mais de antecedência" in withdrawal
 
 
 def test_a_cancellation_above_the_limit_pauses_with_its_article_in_the_notice():

@@ -15,6 +15,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from layover.api.routes import router
 from layover.api.schemas import ErrorBody, ErrorCode, ErrorDetail
 from layover.config import Settings, get_settings
+from layover.limits import TurnLimitReached
 from layover.service import (
     ApprovalNotFound,
     ConversationAwaitingApproval,
@@ -40,6 +41,11 @@ _SERVICE_ERRORS: dict[type[Exception], tuple[int, ErrorCode, str]] = {
         409,
         "conversation_busy",
         "Another request is running this conversation; try again in a moment.",
+    ),
+    TurnLimitReached: (
+        409,
+        "turn_limit_reached",
+        "This conversation has reached the limit of messages the demo takes; start a new one.",
     ),
     ModeUnavailable: (
         503,
@@ -140,6 +146,7 @@ def create_app(settings: Settings, service: ConversationService | None = None) -
             app.state.service.close()
 
     app = FastAPI(title="layover", lifespan=lifespan)
+    app.state.settings = settings
     if service is not None:
         app.state.service = service
     # The last middleware added is the outermost: CORS must wrap the internal-error one.

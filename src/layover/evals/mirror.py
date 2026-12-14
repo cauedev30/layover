@@ -47,9 +47,18 @@ class Mirror:
                 name=DATASET_NAME,
                 description="The layover agent's eval cases (evals/cases.yaml).",
             )
-        except Exception:
-            # Not all servers upsert; if the dataset is already there, go on.
-            self._client.get_dataset(DATASET_NAME)
+        except Exception as first:
+            # Not all servers upsert; if the dataset is already there, go on. When it cannot be
+            # read either, the first error is the real one (a wrong key looks the same twice), so
+            # it leads the message and is the cause.
+            try:
+                self._client.get_dataset(DATASET_NAME)
+            except Exception as second:
+                raise RuntimeError(
+                    f"Langfuse would not create the dataset {DATASET_NAME!r} "
+                    f"({type(first).__name__}: {first}) and could not read it either "
+                    f"({type(second).__name__}: {second})"
+                ) from first
         for case in cases:
             self._client.create_dataset_item(
                 dataset_name=DATASET_NAME,
@@ -81,14 +90,18 @@ class Mirror:
             raise RuntimeError(f"Langfuse's dataset {DATASET_NAME!r} has no item for: {missing}")
         by_id = {case.id: case for case in cases}
         outcomes: dict[str, CaseOutcome] = {}
+        latest: list[CaseOutcome] = []
 
-        def task(*, item: Any, **_: Any) -> dict[str, Any]:
+        def task(*, item: Any, **_: Any) -> str:
             outcome = evaluate(by_id[item.id], self._callbacks())
             outcomes[item.id] = outcome
+            latest[:] = [outcome]
             return _trace_output(outcome)
 
-        def scores(*, output: dict[str, Any], **_: Any) -> list[dict[str, Any]]:
-            return _evaluations(outcomes[output["case_id"]])
+        def scores(**_: Any) -> list[dict[str, Any]]:
+            # The task's output is now the agent's text, which says nothing about which case it
+            # was. One item at a time (`max_concurrency=1`), so the task that just ran is it.
+            return _evaluations(latest[0])
 
         self._client.run_experiment(
             name=EXPERIMENT_NAME,
@@ -106,18 +119,15 @@ class Mirror:
         return [outcomes[case.id] for case in cases]
 
 
-def _trace_output(outcome: CaseOutcome) -> dict[str, Any]:
-    """What the trace shows as the case's output: what the agent did and said."""
+def _trace_output(outcome: CaseOutcome) -> str:
+    """What the trace shows as the case's output (`experiment-item-task`): what the agent said, as
+    the passenger read it. What it did is in the scores' comments and in the trace's own spans."""
     result = outcome.result
-    return {
-        "case_id": outcome.case_id,
-        "action": result.action.value,
-        "articles": result.articles,
-        "answer": result.answer,
-        "tool_calls": result.tool_calls,
-        "error": result.error,
-        "judge_error": outcome.judge_error,
-    }
+    if result.answer:
+        return result.answer
+    if result.error is not None:
+        return f"(the case failed to run) {result.error}"
+    return "(the agent said nothing)"
 
 
 def _evaluations(outcome: CaseOutcome) -> list[dict[str, Any]]:

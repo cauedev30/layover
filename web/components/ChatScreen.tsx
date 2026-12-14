@@ -12,6 +12,7 @@ import { ChatThread } from "./ChatThread";
 import { Composer } from "./Composer";
 import { ModeBanner } from "./ModeBanner";
 import { ScenarioPicker } from "./ScenarioPicker";
+import { ScriptedComposer } from "./ScriptedComposer";
 import { UsageFooter } from "./UsageFooter";
 import { WakingNotice } from "./WakingNotice";
 
@@ -98,13 +99,24 @@ export function ChatScreen() {
             </div>
           )}
           <div className={conversation.messages.length > 0 ? "mt-7" : undefined}>
-            <Composer
-              suggestion={nextSuggestion(conversation)}
-              waiting={waiting}
-              sending={sending}
-              error={error}
-              onSend={send}
-            />
+            {/* The fake model does not read what the passenger writes: a scripted conversation takes only the line. */}
+            {conversation.mode === "scripted" ? (
+              <ScriptedComposer
+                suggestion={nextSuggestion(conversation)}
+                waiting={waiting}
+                sending={sending}
+                error={error}
+                onSend={send}
+              />
+            ) : (
+              <Composer
+                suggestion={nextSuggestion(conversation)}
+                waiting={waiting}
+                sending={sending}
+                error={error}
+                onSend={send}
+              />
+            )}
           </div>
           <UsageFooter conversation={conversation} />
         </div>

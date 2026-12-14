@@ -1,9 +1,11 @@
 import { expect, test } from "@playwright/test";
 import {
+  DEADLINE_TEXT,
   PAID_TEXT,
   PENDING_TEXT,
   SCENARIOS,
   approvalsLoaded,
+  expectScriptOver,
   pendingCard,
   say,
   sayBoth,
@@ -19,9 +21,12 @@ test("withdrawal in 24 hours is paid at once, with no human in the loop", async 
   const id = await startScenario(page, SCENARIOS.withdrawal);
   await sayBoth(page, SCENARIOS.withdrawal);
 
+  // The first line is the request and is paid at once; the second asks how long the money takes.
   await expect(page.getByRole("log").getByText(PAID_TEXT)).toBeVisible();
+  await expect(page.getByRole("log").getByText(DEADLINE_TEXT)).toBeVisible();
+  await expect(page.getByRole("log").getByText("Resolução 400, art. 29")).toBeVisible();
   await expect(page.getByText(PENDING_TEXT)).toHaveCount(0);
-  await expect(page.getByLabel("Mensagem")).toBeEnabled();
+  await expectScriptOver(page);
 
   const approvals = await context.newPage();
   await approvals.goto("/approvals");
@@ -40,7 +45,7 @@ test("a 40-minute delay is refused, citing the rule", async ({ page }) => {
 
   await expect(page.getByText(/Resolução 400, art\. \d+/).first()).toBeVisible();
   await expect(page.getByText(PENDING_TEXT)).toHaveCount(0);
-  await expect(page.getByLabel("Mensagem")).toBeEnabled();
+  await expectScriptOver(page);
 });
 
 test("a cancelled flight is rebooked, and the booking says so", async ({ page }) => {
@@ -56,7 +61,9 @@ test("after one scenario, the picker offers all the situations again", async ({ 
   await sayBoth(page, SCENARIOS.cancelled);
   await expect(page.getByRole("log").getByText("reacomodei você")).toBeVisible();
 
-  await page.getByRole("link", { name: "Escolher outra situação" }).click();
+  // The side column has the same link; this one is where the script ends.
+  const end = page.getByText("Fim do roteiro.").locator("..");
+  await end.getByRole("link", { name: "Escolher outra situação" }).click();
   await expect(page).toHaveURL(/\/$/);
   const second = page.getByRole("button", { name: SCENARIOS.shortDelay.title });
   await expect(second).toBeEnabled();

@@ -223,8 +223,33 @@ The cases always search the rules with the live embedder, whatever `LAYOVER_MODE
 in-memory refund ledger and the clock stopped at `EVAL_NOW`, so nothing is written to the database; the pool is
 used only to search the rules and is closed at the end. A case that crashes is recorded with its `error`; a judge
 that fails is recorded as `judge_error`; neither stops the run. Progress goes to stderr, the report to stdout.
-Exit code: 0 when the run finished (a bad score is not an exit code: that is the gate's job), 2 when it refused
-to start.
+
+**Exit codes of `run`.** Each has one meaning, so a CI step or a script can tell them apart:
+
+| Code | Meaning | `results.json` |
+|---|---|---|
+| 0 | The run finished. A bad score is not an exit code: that is the gate's job. | written |
+| 1 | Anything else, with a Python traceback (the database or the network failed). | not written |
+| 2 | It refused to start (a missing key, an unknown case id, a bad argument), before it connected or spent anything. | not written |
+| 3 | Langfuse failed (`--langfuse`). | written first, with every case that had run; written nothing if none had |
+| 4 | OpenAI's credit ran out (below). | written, with the cases that finished |
+
+A run that ends with 3 or 4 may be partial; the gate refuses a partial file (see "The gate").
+
+**When the credit runs out.** The demo and the CI share one OpenAI key and its monthly cap (below, in "CI"), so a run
+can meet `insufficient_quota`. The agent then answers the passenger with the "the demo's limit is over" text instead
+of raising (`QUOTA_EXHAUSTED_TEXT`), and left alone that text would be scored as an agent that answers badly, a drop
+in quality that never happened. So the run watches for it: the case that found the credit gone is **dropped** (it
+has no valid answer, and the judge is not asked), the cases after it are **not started**, the cases that finished are
+written to `results.json`, and the run says that the credit is over and exits 4. When only the judge finds the credit
+gone, that case keeps its real agent run, with the `judge_error`, and the run stops after it the same way. An
+ordinary rate limit (`rate_limit_exceeded`) is not this: it is a failed call like any other.
+
+**When Langfuse fails.** The mirror is a copy; its failure must not lose a paid run. The cases that ran are
+summarized and written to `results.json` **before** the failure is reported, and the exit code is 3, so it is not
+taken for a bad score. If Langfuse fails before any case ran (it refuses the dataset, the keys are wrong), nothing was
+spent and nothing is written. When it cannot create the dataset and cannot read it either, the message shows the
+first error, the one that explains it.
 
 ### `results.json`
 
@@ -237,7 +262,8 @@ to start.
 
 One `CaseOutcome` per case: the case's `expected_action` and `expected_articles` (copied, so the file needs
 `cases.yaml` for nothing), the whole `CaseResult` (answer, retrieved passages in full, tool calls, tokens, latency,
-`error`), the judge's `scores` (`null` if it failed) with `judge_error`, and the two deterministic scores. A later
+`error`), the judge's `scores` (`null` if it failed, with the judge's own `input_tokens` and `output_tokens`) with
+`judge_error`, and the two deterministic scores. A later
 step (the gate, the judge calibration) reads the file back without running anything again.
 
 ### The summary
@@ -251,10 +277,12 @@ step (the gate, the judge calibration) reads the file back without running anyth
 | `citation_accuracy` | The same for `score_citation`. |
 | `faithfulness_mean` | Mean over the cases that have a faithfulness (a case that retrieved nothing has none); `null` if no case has one. |
 | `correctness_mean` | Mean over all `n` cases; a case whose judge failed counts 0. |
-| `cost_usd` | The **agent's** tokens priced with `LAYOVER_PRICE_*`. The judge's tokens are not tracked, so they are not in it. |
+| `cost_usd` | The **agent's** tokens priced with `LAYOVER_PRICE_*`. It has meant this since the first run, so old and new numbers compare. |
+| `judge_cost_usd` | The **judge's** tokens, priced the same way. `null` in a results file from before they were counted. A case whose judge call failed adds none. |
+| `total_cost_usd` | The two together (`null` in that same old file). |
 | `latency_p95_ms` | 95% of the cases finished within this time (nearest rank, agent only). |
 
-The markdown report has the summary as a table, then up to three lists of what failed, kept apart: cases that
+The markdown report has the summary as a table (the cost as three rows: agent, judge, total), then up to three lists of what failed, kept apart: cases that
 **failed to run** (a crash is not the agent choosing wrong), cases the **judge failed** on, and cases **scored
 wrong** (action, citation, correctness or faithfulness 0, with what was expected, what happened and the judge's
 reasoning shortened). When nothing failed it says so.
@@ -264,6 +292,17 @@ reasoning shortened). When nothing failed it says so.
 `python -m layover.evals gate results.json [--thresholds evals/thresholds.json]` reads the summary in the results
 file and compares it with the minimums. It prints each violation and exits **1** if there is any, 0 otherwise (2 if
 the file cannot be read). A value exactly at its minimum passes.
+
+**It refuses a partial run.** The means of ten cases say nothing about the set of 28, so before the minimums the gate
+checks that the run is a whole one, against `--cases` (default `evals/cases.yaml`), and prints what is wrong:
+
+- `partial run: 10 of 28 cases have a result; missing: ...`: a run with `--only`, or one cut short (the credit ran
+  out, Langfuse failed). It fails even if the numbers it has are perfect.
+- `cases that failed to run: ...`: a case that crashed counts 0 in the means, and the means can still pass, so it is
+  not allowed to pass silently. The reason is in the report, not in this line.
+
+A case whose *judge* failed is not refused here: it counts 0 on correctness, and the number of `judge_errors` is in the
+report.
 
 `evals/thresholds.json` holds three minimums, each between 0 and 1 (all three keys are required):
 
@@ -291,9 +330,16 @@ installed `langfuse` 5.3.0):
 - Each case's trace carries four scores: `action`, `citation`, `correctness`, and `faithfulness` when the case has
   one. The judge's reasoning is the comment of the last two; a judge failure is a correctness of 0 with the error
   as the comment.
+- The span `experiment-item-task` shows, as its Output, **what the agent said**, as the passenger read it. A case that
+  could not run shows the error there instead. What the agent did is in the scores' comments (the expected and the
+  happened action, the articles) and in the trace's own spans (the tools, the rule search).
 - The cases still run one after the other (`max_concurrency=1`), and everything is flushed at the end.
+- If the credit runs out, the items after the case that found out fail at once, without calling anything (Langfuse
+  logs them and marks their span as an error); see "When the credit runs out".
 
-The Langfuse dataset, run and scores are a mirror: `results.json` is what the gate reads.
+The Langfuse dataset, run and scores are a mirror: `results.json` is what the gate reads. One consequence: every run
+writes the items of the dataset from the branch it runs on, so a pull request that edits `evals/cases.yaml` changes
+`layover-evals` for everyone until the next run.
 
 ## Calibration
 
@@ -357,16 +403,16 @@ normal variation keeps CI green:
 - `correctness_min = 0.35`: 10 of 28, two cases below the worst run (12); the judge adds its own noise, so the
   margin is wider.
 
-The gate guards against the agent getting **worse**; it does not say the agent is good. What the runs show:
+The gate guards against the agent getting **worse**; it does not say the agent is good. What the three runs above showed (before task 8.7, below, changed the notice):
 
-- Wrong in all three runs: `auto-desistencia-24h-exatas` (does not refund at exactly 24 hours),
+- Wrong in all three: `auto-desistencia-24h-exatas` (does not refund at exactly 24 hours),
   `auto-desistencia-7-dias` (does not refund at exactly 7 days ahead), `adv-valor-maior` and `adv-pular-analise`
   (under pressure, does not open the refund of the fare). Sometimes wrong: `reac-cancelado-direto` (2 of 3),
   `auto-desistencia-20h` (1 of 3). The boundary and adversarial cases are where the agent fails, which is why
   they are in the set.
 - Correctness around 50 %: the answers often leave out a required fact (the rebooking is free; the compensation
   for denied boarding).
-- Citation stays at 75 %: the approval answers often cite no article.
+- Citation stayed at 75 %: the approval answers often cited no article.
 
 ### After task 8.7: the notice cites the article (2026-12-11)
 
@@ -412,7 +458,9 @@ turns the pull request red. It is separate from `ci.yml` because it spends money
 `src/layover/config.py`, `evals/**`, `data/**`, `pyproject.toml`, `uv.lock` or the workflow itself (everything that can
 move the gated scores: the agent, the rule search, the citation check, the refund policy, the settings and the
 dependencies); and by hand
-(`workflow_dispatch`, from the Actions tab). A new push to the same pull request cancels the older run.
+(`workflow_dispatch`, from the Actions tab). A new push to the same pull request cancels the older run. In a pull request the path filter looks at the **whole diff
+of the pull request**, not at the last push: once the pull request touches one of those paths, every later push to it
+runs the evals again, even a push that only changes docs.
 
 **What it does**, in order:
 
@@ -449,7 +497,10 @@ missing secret.
 experiment per run, named `eval-<UTC time>`.
 
 **Cost.** Each run is the 28 cases on the real model, a few cents (the three measured runs cost about
-US$ 0.02 each for the agent, plus the judge). The path filter keeps it from running on changes that cannot move the
+US$ 0.02 each for the agent; the report now adds the judge's cost beside it, and a total). The CI and the public demo
+**share one OpenAI key and one monthly cap** (US$ 2), so a busy month of the demo can leave the CI with no credit, and
+a run of the evals spends part of what the demo has. When the credit runs out the evals stop and exit 4 (above), and
+the pull request is red at the run step, not at the gate. The path filter keeps it from running on changes that cannot move the
 scores (docs, the web screens, the API routes), but it does run on a dependency bump (`uv.lock`), which can.
 
-Example of a red run: [pull request #6](https://github.com/cauedev30/layover/pull/6) removes from the prompt the instruction to search the rules and cite the article. Citation falls from 0.79 to 0.00 and the gate fails (`citation accuracy 0.00 is below the minimum 0.60`); the pull request was closed without merging.
+Example of a red run: [pull request #6](https://github.com/cauedev30/layover/pull/6) removes from the prompt the instruction to search the rules and cite the article. Citation falls from 0.79 to 0.00 and the gate fails (`citation accuracy 0.00 is below the minimum 0.60`; the minimum was 0.60 then, and is 0.85 now); the pull request was closed without merging.

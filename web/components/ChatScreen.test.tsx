@@ -81,7 +81,8 @@ describe("ChatScreen", () => {
 
     // The URL gained the id: the conversation takes the place of the picker.
     await act(async () => rerender(<ChatScreen />));
-    expect(await screen.findByText("Escolher outra situação")).toBeTruthy();
+    // The script of this fixture has no line left, so the link shows twice (the composer and the side column).
+    expect((await screen.findAllByText("Escolher outra situação")).length).toBeGreaterThan(0);
 
     // "Escolher outra situação": same component, no id.
     search = "";
@@ -90,5 +91,54 @@ describe("ChatScreen", () => {
     const again = await screen.findByRole("button", { name: /Voo atrasou 5 horas/ });
     expect((again as HTMLButtonElement).disabled).toBe(false);
     expect(screen.queryByText("Abrindo o atendimento…")).toBeNull();
+  });
+
+  describe("the composer follows the mode", () => {
+    const LINE = "Meu voo atrasou 5 horas, quero meu dinheiro de volta.";
+
+    async function open(overrides: Partial<ConversationView>) {
+      vi.mocked(getConversation).mockResolvedValue({ ...conversation, ...overrides });
+      search = "c=c1";
+      render(<ChatScreen />);
+      await screen.findAllByText("Escolher outra situação");
+    }
+
+    it("offers only the suggested line, and the banner, in a scripted conversation", async () => {
+      await open({ mode: "scripted", suggested_messages: [LINE, "Outra fala."] });
+
+      expect(screen.getByRole("button", { name: LINE })).toBeTruthy();
+      expect(screen.getByText("Próxima fala do roteiro")).toBeTruthy();
+      expect(screen.queryByRole("textbox")).toBeNull();
+      expect(screen.getByText(/esta conversa segue um roteiro, sem IA/)).toBeTruthy();
+    });
+
+    it("says the script is over when no line is left", async () => {
+      await open({ mode: "scripted", suggested_messages: [] });
+
+      expect(screen.getByText("Fim do roteiro.")).toBeTruthy();
+      expect(screen.getAllByRole("link", { name: "Escolher outra situação" })).toHaveLength(2);
+    });
+
+    it("says it waits for the attendant while the refund is pending, with no field and no line", async () => {
+      await open({
+        mode: "scripted",
+        status: "awaiting_approval",
+        pending_refund: { request_id: "r1", amount_cents: 124000 },
+        suggested_messages: [LINE],
+      });
+
+      expect(screen.getAllByText("Aguardando a decisão do atendente").length).toBeGreaterThan(0);
+      expect(screen.queryByRole("textbox")).toBeNull();
+      expect(screen.queryByRole("button", { name: LINE })).toBeNull();
+    });
+
+    it("keeps the free-text field, with the line as a shortcut, in a live conversation", async () => {
+      await open({ mode: "live", suggested_messages: [LINE] });
+
+      expect(screen.getByLabelText("Mensagem")).toBeTruthy();
+      expect(screen.getByRole("button", { name: LINE })).toBeTruthy();
+      expect(screen.queryByText("Próxima fala do roteiro")).toBeNull();
+      expect(screen.queryByText(/segue um roteiro/)).toBeNull();
+    });
   });
 });

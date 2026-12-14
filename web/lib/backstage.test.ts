@@ -299,7 +299,7 @@ describe("stepLabel", () => {
       "Modelo pediu a ferramenta “Consultar a reserva” +1",
     );
     expect(stepLabel(model({ limited: true }))).toBe(
-      "Modelo parou: limite do turno (chamadas ou tempo)",
+      "Modelo parou: limite atingido (chamadas, tempo ou crédito)",
     );
   });
 

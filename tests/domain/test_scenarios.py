@@ -37,6 +37,44 @@ def test_scenarios_have_portuguese_texts_and_two_passenger_lines():
 
 
 @pytest.mark.parametrize(
+    ("scenario_id", "lines"),
+    [
+        (
+            "delay-5h",
+            (
+                "Meu voo atrasou 5 horas, quero meu dinheiro de volta.",
+                "Em quanto tempo recebo o dinheiro de volta?",
+            ),
+        ),
+        (
+            "cancelled",
+            ("Cancelaram meu voo, preciso chegar a Porto Alegre.", "Pode ser o primeiro voo."),
+        ),
+        (
+            "withdrawal-24h",
+            (
+                "Comprei a passagem ontem e me arrependi, quero cancelar.",
+                "Em quanto tempo recebo o dinheiro de volta?",
+            ),
+        ),
+        (
+            "delay-40min",
+            (
+                "Meu voo atrasou 40 minutos, quero reembolso.",
+                "Tenho direito a alguma coisa por esse atraso?",
+            ),
+        ),
+    ],
+)
+def test_the_suggested_lines_follow_what_the_real_model_does(scenario_id, lines):
+    # With the real model the refund cases are solved on the first line, so their second line is
+    # the question that comes after the refund.
+    scenario = next(s for s in list_scenarios() if s.id == scenario_id)
+
+    assert scenario.suggested_messages == lines
+
+
+@pytest.mark.parametrize(
     ("scenario_id", "code", "flight_status", "delay", "fare_cents", "departs_in", "purchased_ago"),
     [
         (

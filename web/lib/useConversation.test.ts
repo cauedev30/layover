@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
-import { act, renderHook } from "@testing-library/react";
+import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError, getConversation, sendMessage, startConversation } from "./api";
 import type { ConversationView } from "./api";
+import { resetVisibility, setVisibility } from "./testVisibility";
 import { useConversation } from "./useConversation";
 
 vi.mock("./api", async (importOriginal) => {
@@ -77,7 +78,10 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  // Vitest has no globals, so Testing Library does not unmount by itself: a hook left mounted would still listen.
+  cleanup();
   vi.useRealTimers();
+  resetVisibility();
 });
 
 describe("loading", () => {
@@ -244,6 +248,89 @@ describe("polling", () => {
     await advance(30_000);
     expect(getMock).not.toHaveBeenCalled();
     expect(result.current.conversation).toBeNull();
+  });
+});
+
+describe("polling in a hidden tab", () => {
+  it("stops polling while the tab is hidden and polls at once when it is visible again", async () => {
+    getMock.mockResolvedValue(awaiting());
+    renderHook(() => useConversation("c1"));
+    await advance(0);
+    await advance(3000);
+    expect(getMock).toHaveBeenCalledTimes(2);
+
+    setVisibility("hidden");
+    await advance(60_000);
+    expect(getMock).toHaveBeenCalledTimes(2);
+
+    setVisibility("visible");
+    await advance(0);
+    expect(getMock).toHaveBeenCalledTimes(3);
+    await advance(3000);
+    expect(getMock).toHaveBeenCalledTimes(4);
+  });
+
+  it("makes the first load in a tab opened already hidden, then waits for the tab to show", async () => {
+    setVisibility("hidden");
+    getMock.mockResolvedValue(awaiting());
+
+    const { result } = renderHook(() => useConversation("c1"));
+    await advance(0);
+    expect(result.current.conversation?.status).toBe("awaiting_approval");
+    expect(getMock).toHaveBeenCalledTimes(1);
+
+    await advance(60_000);
+    expect(getMock).toHaveBeenCalledTimes(1);
+
+    setVisibility("visible");
+    await advance(0);
+    expect(getMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("never has two polls in flight when the tab shows while one is open", async () => {
+    const slow = deferred<ConversationView>();
+    getMock.mockResolvedValueOnce(awaiting()).mockReturnValueOnce(slow.promise);
+    renderHook(() => useConversation("c1"));
+    await advance(0);
+    await advance(3000);
+    expect(getMock).toHaveBeenCalledTimes(2);
+
+    setVisibility("hidden");
+    setVisibility("visible");
+    await advance(10_000);
+    expect(getMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not stop a send that is in flight when the tab is hidden", async () => {
+    getMock.mockResolvedValue(view());
+    const slow = deferred<ConversationView>();
+    sendMock.mockReturnValue(slow.promise);
+    const { result } = renderHook(() => useConversation("c1"));
+    await advance(0);
+
+    let outcome: Promise<string | null> | undefined;
+    act(() => {
+      outcome = result.current.send("oi");
+    });
+    setVisibility("hidden");
+    slow.resolve(view({ status: "active", messages: [{ role: "agent", text: "olá", articles: [] }] }));
+    await advance(0);
+
+    await expect(outcome).resolves.toBeNull();
+    expect(result.current.conversation?.messages.at(-1)?.text).toBe("olá");
+  });
+
+  it("removes the listener on unmount: showing the tab afterwards polls nothing", async () => {
+    getMock.mockResolvedValue(awaiting());
+    const { unmount } = renderHook(() => useConversation("c1"));
+    await advance(0);
+    setVisibility("hidden");
+
+    unmount();
+    setVisibility("visible");
+    await advance(30_000);
+
+    expect(getMock).toHaveBeenCalledTimes(1);
   });
 });
 

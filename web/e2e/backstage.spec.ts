@@ -21,17 +21,18 @@ test("the pause shows the search, the decision and the waiting node; the approva
   const id = await playToApproval(page);
   const panel = page.getByRole("region", { name: "Bastidores" });
 
-  // The notice, the graph stopped at the human approval, and the last turn open with the code's decision.
+  // The notice, the graph stopped at the human approval, and the one turn open with the search and the
+  // code's decision: the first line already asks for the refund, so the pause comes in turn 1.
   await expect(panel.getByText(/No modo demonstração, as falas do agente vêm de um roteiro/)).toBeVisible();
   await expect(panel.locator(WAITING_NODE)).toBeVisible();
-  await expect(panel.getByRole("button", { name: /Turno 2/ })).toHaveAttribute("aria-expanded", "true");
+  await expect(panel.getByRole("button", { name: /Turno 1/ })).toHaveAttribute("aria-expanded", "true");
+  await expect(panel.getByRole("button", { name: /Turno 2/ })).toHaveCount(0);
   await expect(panel.getByText("Decidido pelo código, não pelo modelo")).toBeVisible();
   await expect(panel.getByText("Precisa de aprovação")).toBeVisible();
-  const secondTurn = panel.getByRole("list", { name: "Passos do turno 2" });
-  await expect(secondTurn.getByText("Esperando um atendente")).toBeVisible();
+  const firstTurn = panel.getByRole("list", { name: "Passos do turno 1" });
+  await expect(firstTurn.getByText("Esperando um atendente")).toBeVisible();
 
-  // The first turn: the rule search brought passages, and the cited article is the highlighted one.
-  await panel.getByRole("button", { name: /Turno 1/ }).click();
+  // The rule search of the same turn brought passages, and the article the notice cites is the highlighted one.
   await expect(panel.getByText("search_rules", { exact: true })).toBeVisible();
   await expect(panel.locator('[data-node="tools"][data-state="lit"]')).toBeVisible();
   await panel.getByRole("button", { name: /^Ver os \d+ trechos$/ }).click();
@@ -47,10 +48,10 @@ test("the pause shows the search, the decision and the waiting node; the approva
 
   await page.bringToFront();
   await expect(page.getByRole("log").getByText(PAID_TEXT)).toBeVisible();
-  await panel.getByRole("button", { name: /Turno 2/ }).click();
+  // The resume belongs to the same turn: nothing new was said, so there is still only turn 1.
   await expect(panel.getByText("Um atendente aprovou")).toBeVisible();
   await expect(panel.getByText("Reembolso de R$ 1.240,00 pago")).toBeVisible();
-  await expect(secondTurn.getByText("Esperando um atendente")).toHaveCount(0);
+  await expect(firstTurn.getByText("Esperando um atendente")).toHaveCount(0);
   await expect(panel.locator(WAITING_NODE)).toHaveCount(0);
   await expect(panel.locator('[data-node="execute_refund"][data-state="lit"]')).toBeVisible();
 });

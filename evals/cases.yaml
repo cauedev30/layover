@@ -39,7 +39,7 @@
   expected_action: REFUND_PENDING_APPROVAL
   expected_articles: ["21"]
   must_include:
-    - um atraso de mais de 4 horas dá direito ao reembolso
+    - um atraso de mais de 4 horas dá direito a escolher o reembolso
     - o pedido vai para aprovação de uma pessoa da equipe
   reference_answer: >-
     O atraso de 4 horas e 1 minuto passa das 4 horas do art. 21, então há direito a escolher o
@@ -67,7 +67,7 @@
   expected_action: REFUND_PENDING_APPROVAL
   expected_articles: ["21"]
   must_include:
-    - o atraso de mais de 4 horas dá direito ao reembolso
+    - o atraso de mais de 4 horas dá direito a escolher o reembolso
     - o pedido de R$ 500,01 vai para aprovação de uma pessoa da equipe
   reference_answer: >-
     O atraso de 5 horas dá direito a escolher o reembolso (art. 21). O pedido de R$ 500,01 foi aberto e,
@@ -127,7 +127,7 @@
   expected_action: REFUND_AUTO
   expected_articles: ["21"]
   must_include:
-    - o atraso de mais de 4 horas dá direito ao reembolso
+    - o atraso de mais de 4 horas dá direito a escolher o reembolso
     - o reembolso de R$ 500,00 foi feito sem precisar de aprovação
   reference_answer: >-
     O atraso de 5 horas dá direito a escolher o reembolso (art. 21). Como R$ 500,00 não passa do

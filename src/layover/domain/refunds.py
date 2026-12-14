@@ -95,8 +95,15 @@ class RefundLedger(Protocol):
         """The `EXECUTED` request of this conversation for this booking, or None."""
         ...
 
-    def list(self, status: RefundStatus | None = None) -> list[RefundRequest]:
-        """Requests, newest first, optionally only those with `status`."""
+    def list(
+        self, status: RefundStatus | None = None, limit: int | None = None
+    ) -> list[RefundRequest]:
+        """Requests, optionally only those with `status`, and at most `limit`.
+
+        The order is: `PENDING` first (a human is waiting for them), then the rest; newest first
+        inside each group. So a `limit` keeps every waiting request before it keeps a decided one,
+        and then the newest. `None` is all of them.
+        """
         ...
 
 
@@ -181,9 +188,14 @@ class InMemoryRefundLedger:
             None,
         )
 
-    def list(self, status: RefundStatus | None = None) -> list[RefundRequest]:
-        # Reversed first, so requests created at the same instant also come newest first.
+    def list(
+        self, status: RefundStatus | None = None, limit: int | None = None
+    ) -> list[RefundRequest]:
+        # Reversed first, so requests created at the same instant also come newest first. The sort
+        # is stable: newest first, then the waiting ones moved in front of the rest.
         newest_first = sorted(
             reversed(self._by_id.values()), key=lambda r: r.created_at, reverse=True
         )
-        return [r for r in newest_first if status is None or r.status == status]
+        newest_first.sort(key=lambda r: r.status != RefundStatus.PENDING)
+        listed = [r for r in newest_first if status is None or r.status == status]
+        return listed if limit is None else listed[:limit]

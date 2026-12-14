@@ -3,10 +3,17 @@
     python -m layover.evals run [--out results.json] [--cases evals/cases.yaml] [--only ID ...]
         [--langfuse]
     python -m layover.evals gate results.json [--thresholds evals/thresholds.json]
+        [--cases evals/cases.yaml]
 
 `run` plays the cases with the real agent and the real judge (it spends money: see
 `docs/evals.md`), prints the report and writes `results.json`. `gate` reads that file and exits 1
-when a minimum is not reached. Exit code 2 is a refusal to start (missing keys, a bad argument).
+when a minimum is not reached or the run is not a whole one.
+
+Exit codes. `run`: 0 it finished (a bad score is not an exit code: that is the gate's job);
+2 it refused to start (missing keys, a bad argument); 3 Langfuse failed (the results were written
+first when any case had run); 4 OpenAI's credit ran out (the cases that finished were written);
+1 anything else, with a traceback (the database, the network). `gate`: 0 passed, 1 failed, 2 the
+file or the arguments could not be read.
 """
 
 import argparse
@@ -17,7 +24,7 @@ from pathlib import Path
 
 from layover.config import Settings, get_settings
 from layover.evals.cases import DEFAULT_CASES_PATH, EvalCase, load_cases
-from layover.evals.gate import DEFAULT_THRESHOLDS_PATH, check, load_thresholds
+from layover.evals.gate import DEFAULT_THRESHOLDS_PATH, check, check_complete, load_thresholds
 from layover.evals.live import live_run, require_live_settings
 from layover.evals.mirror import Mirror, build_mirror
 from layover.evals.report import (
@@ -27,7 +34,11 @@ from layover.evals.report import (
     to_markdown,
     write_results,
 )
-from layover.evals.run import run_cases
+from layover.evals.run import CreditExhausted, MirrorFailed, run_cases
+
+EXIT_REFUSED = 2
+EXIT_MIRROR_FAILED = 3
+EXIT_CREDIT_EXHAUSTED = 4
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -47,6 +58,9 @@ def _parser() -> argparse.ArgumentParser:
     gate = commands.add_parser("gate", help="fail when results.json is below the minimums")
     gate.add_argument("results", type=Path)
     gate.add_argument("--thresholds", type=Path, default=DEFAULT_THRESHOLDS_PATH)
+    gate.add_argument(
+        "--cases", type=Path, default=DEFAULT_CASES_PATH, help="the set a whole run must cover"
+    )
     return parser
 
 
@@ -84,27 +98,61 @@ def _run(args: argparse.Namespace, settings: Settings) -> int:
         "chat_reasoning_effort": settings.chat_reasoning_effort,
         "judge_reasoning_effort": settings.judge_reasoning_effort,
     }
+    stopped: CreditExhausted | MirrorFailed | None = None
     with live_run(settings) as live:
-        outcomes = run_cases(
-            cases,
-            live.make_deps,
-            live.judge_model,
-            mirror=mirror,
-            run_name=run_name,
-            dataset_cases=all_cases,
-            metadata=metadata,
-            progress=_progress,
+        try:
+            outcomes = run_cases(
+                cases,
+                live.make_deps,
+                live.judge_model,
+                mirror=mirror,
+                run_name=run_name,
+                dataset_cases=all_cases,
+                metadata=metadata,
+                progress=_progress,
+            )
+        except (CreditExhausted, MirrorFailed) as stop:
+            outcomes, stopped = stop.outcomes, stop
+    # The file first: it is what the gate reads and what a paid run leaves behind, whatever
+    # happened to Langfuse or to the credit after the cases that finished.
+    if outcomes:
+        summary = summarize(outcomes, settings)
+        write_results(args.out, summary, outcomes)
+        print(to_markdown(summary, outcomes))
+        print(f"Results written to {args.out}", file=sys.stderr)
+    if isinstance(stopped, CreditExhausted):
+        print(
+            f"error: OpenAI's credit ran out after {len(outcomes)} of {len(cases)} cases; "
+            + (
+                "the cases that finished are in the results, but the run is partial and the gate "
+                "will refuse it."
+                if outcomes
+                else "nothing was written."
+            )
+            + " Add credit (or wait for the monthly cap to reset) and run again.",
+            file=sys.stderr,
         )
-    summary = summarize(outcomes, settings)
-    write_results(args.out, summary, outcomes)
-    print(to_markdown(summary, outcomes))
-    print(f"Results written to {args.out}", file=sys.stderr)
+        return EXIT_CREDIT_EXHAUSTED
+    if isinstance(stopped, MirrorFailed):
+        cause = stopped.__cause__
+        print(
+            f"error: the Langfuse mirror failed ({type(cause).__name__}: {cause}); "
+            + (
+                f"the {len(outcomes)} of {len(cases)} cases that had run are in the results."
+                if outcomes
+                else "no case had run, so nothing was written."
+            ),
+            file=sys.stderr,
+        )
+        return EXIT_MIRROR_FAILED
     return 0
 
 
 def _gate(args: argparse.Namespace) -> int:
-    summary = read_results(args.results).summary
-    violations = check(summary, load_thresholds(args.thresholds))
+    results = read_results(args.results)
+    summary = results.summary
+    violations = check_complete(results.outcomes, load_cases(args.cases))
+    violations += check(summary, load_thresholds(args.thresholds))
     if violations:
         print("Gate failed:")
         for violation in violations:
@@ -126,7 +174,7 @@ def main(argv: Sequence[str] | None = None, settings: Settings | None = None) ->
         return _run(args, get_settings() if settings is None else settings)
     except (ValueError, OSError) as exc:
         print(f"error: {exc}", file=sys.stderr)
-        return 2
+        return EXIT_REFUSED
 
 
 if __name__ == "__main__":

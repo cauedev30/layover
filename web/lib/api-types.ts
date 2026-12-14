@@ -11,7 +11,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List Approvals */
+        /**
+         * List Approvals
+         * @description At most `limit` refund requests (50 by default, 1 to 200): the waiting ones first, then the
+         *     rest, newest first inside each group, so the limit never drops a waiting request.
+         */
         get: operations["list_approvals_api_approvals_get"];
         put?: never;
         post?: never;
@@ -276,7 +280,7 @@ export interface components {
              * Code
              * @enum {string}
              */
-            code: "scenario_not_found" | "conversation_not_found" | "approval_not_found" | "awaiting_approval" | "conversation_busy" | "mode_unavailable" | "invalid_request" | "not_found" | "method_not_allowed" | "http_error" | "service_unavailable" | "internal_error";
+            code: "scenario_not_found" | "conversation_not_found" | "approval_not_found" | "awaiting_approval" | "conversation_busy" | "turn_limit_reached" | "mode_unavailable" | "invalid_request" | "not_found" | "method_not_allowed" | "http_error" | "service_unavailable" | "internal_error";
             /** Message */
             message: string;
         };
@@ -458,7 +462,9 @@ export interface components {
          * @description A demo case the web UI offers; texts are in Portuguese.
          *
          *     `suggested_messages` is the passenger's side of the conversation, in order: the opening line,
-         *     then the reply that carries the case to its end.
+         *     then the line that follows. The real model solves the two refund cases on the opening line
+         *     ("quero meu dinheiro de volta" is already the choice), so there the second line is the question
+         *     that comes after the refund, and the scripts do the same.
          */
         Scenario: {
             /** Booking Code */
@@ -540,6 +546,7 @@ export interface operations {
         parameters: {
             query?: {
                 status?: ("pending" | "approved" | "auto_approved" | "rejected" | "executed") | null;
+                limit?: number;
             };
             header?: never;
             path?: never;

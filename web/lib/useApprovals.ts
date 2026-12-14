@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { decide as decideRequest, describeError, listApprovals } from "./api";
 import type { ApprovalView } from "./api";
 import { decidedByHuman, oldestFirst } from "./approvals";
+import { pollWhileVisible } from "./pollWhileVisible";
 import { useWaking } from "./useWaking";
 
 /** Pause between the end of one poll and the start of the next. */
@@ -77,20 +78,20 @@ export function useApprovals() {
     return run;
   }, [load]);
 
-  // A timeout chain instead of an interval: the next poll starts 5 s after the previous one ended.
-  useEffect(() => {
-    let cancelled = false;
-    let timer: ReturnType<typeof setTimeout>;
-    const tick = async () => {
-      await refresh();
-      if (!cancelled) timer = setTimeout(tick, APPROVALS_POLL_MS);
-    };
-    void tick();
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [refresh]);
+  // A timeout chain instead of an interval: the next poll starts 5 s after the previous one ended. A hidden tab
+  // does not poll; the first load is made anyway, and the next poll comes when the tab shows again.
+  useEffect(
+    () =>
+      pollWhileVisible(
+        async () => {
+          await refresh();
+          return true;
+        },
+        APPROVALS_POLL_MS,
+        { immediate: true },
+      ),
+    [refresh],
+  );
 
   const decide = useCallback(
     async (requestId: string, decision: "approve" | "reject", note: string): Promise<void> => {

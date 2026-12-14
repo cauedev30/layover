@@ -5,8 +5,8 @@ from typing import Any
 
 import pytest
 from langchain_core.language_models import BaseChatModel
-from langchain_core.messages import BaseMessage
-from langchain_core.outputs import ChatResult
+from langchain_core.messages import AIMessage, BaseMessage
+from langchain_core.outputs import ChatGeneration, ChatResult
 from langchain_core.runnables import RunnableLambda
 from pydantic import ValidationError
 
@@ -252,3 +252,53 @@ def test_a_failure_of_the_model_is_not_swallowed():
 
     with pytest.raises(RuntimeError, match="the call failed"):
         judge(_case(), _result(), model)
+
+
+class UsageModel(BaseChatModel):
+    """A real chat model (so the callbacks run) that reports tokens and answers a canned verdict."""
+
+    def __init__(self, input_tokens: int, output_tokens: int) -> None:
+        super().__init__()
+        self._usage = {
+            "input_tokens": input_tokens,
+            "output_tokens": output_tokens,
+            "total_tokens": input_tokens + output_tokens,
+        }
+
+    @property
+    def _llm_type(self) -> str:
+        return "usage-model"
+
+    def _generate(self, messages, stop=None, run_manager=None, **kwargs) -> ChatResult:
+        message = AIMessage(content="ok", usage_metadata=self._usage)
+        return ChatResult(generations=[ChatGeneration(message=message)])
+
+    def with_structured_output(self, schema, **kwargs):
+        verdict = {
+            "faithfulness_reasoning": "ok",
+            "faithfulness": 1,
+            "correctness_reasoning": "ok",
+            "correctness": 1,
+        }
+        parse = RunnableLambda(
+            lambda _: schema(**{k: v for k, v in verdict.items() if k in schema.model_fields})
+        )
+        return self | parse
+
+
+def test_the_judges_tokens_are_read_from_the_model_call():
+    scores = judge(_case(), _result(), UsageModel(1200, 340))
+
+    assert (scores.input_tokens, scores.output_tokens) == (1200, 340)
+
+
+def test_a_case_that_failed_to_run_spends_no_judge_tokens():
+    scores = judge(_case(), _result(error="boom"), UsageModel(1200, 340))
+
+    assert (scores.input_tokens, scores.output_tokens) == (0, 0)
+
+
+def test_a_model_that_reports_no_usage_counts_zero():
+    scores = judge(_case(), _result(), _model())
+
+    assert (scores.input_tokens, scores.output_tokens) == (0, 0)

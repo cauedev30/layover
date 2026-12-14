@@ -1,14 +1,17 @@
 """The gate: the minimums a run must reach, and what failed when it does not.
 
-`evals/thresholds.json` holds the minimums. `check` returns the violations, and the `gate` command
-(`python -m layover.evals gate`) exits 1 when there is any, which is what fails the CI job.
+`evals/thresholds.json` holds the minimums. `check` returns the violations of the numbers and
+`check_complete` those of the run itself (a case missing, a case that failed to run); the `gate`
+command (`python -m layover.evals gate`) exits 1 when there is any, which is what fails the CI job.
 """
 
+from collections.abc import Sequence
 from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from layover.evals.report import Summary
+from layover.evals.cases import EvalCase
+from layover.evals.report import CaseOutcome, Summary
 
 DEFAULT_THRESHOLDS_PATH = Path(__file__).resolve().parents[3] / "evals" / "thresholds.json"
 
@@ -49,4 +52,25 @@ def check(summary: Summary, thresholds: Thresholds) -> list[str]:
             f"correctness {summary.correctness_mean:.2f} is below the minimum "
             f"{thresholds.correctness_min:.2f}"
         )
+    return violations
+
+
+def check_complete(outcomes: Sequence[CaseOutcome], cases: Sequence[EvalCase]) -> list[str]:
+    """What makes the run not a whole one: a case with no result (a run of `--only`, or one cut
+    short) or a case that failed to run (it counts 0 in the means, which could still pass).
+
+    The means of a partial run say nothing about the set, so the gate refuses it instead of
+    comparing them with the minimums.
+    """
+    ran = {outcome.case_id for outcome in outcomes}
+    missing = [case.id for case in cases if case.id not in ran]
+    crashed = [outcome.case_id for outcome in outcomes if outcome.result.error is not None]
+    violations = []
+    if missing:
+        violations.append(
+            f"partial run: {len(cases) - len(missing)} of {len(cases)} cases have a result; "
+            f"missing: {', '.join(missing)}"
+        )
+    if crashed:
+        violations.append(f"cases that failed to run: {', '.join(crashed)}")
     return violations

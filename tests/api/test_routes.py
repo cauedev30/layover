@@ -22,6 +22,7 @@ from layover.api.schemas import ErrorDetail
 from layover.config import Mode, Settings
 from layover.domain.refunds import RefundStatus
 from layover.domain.scenarios import build_booking, list_scenarios
+from layover.limits import TurnLimitReached
 from layover.service import (
     ApprovalNotFound,
     ApprovalView,
@@ -307,6 +308,85 @@ def test_a_conversation_of_a_mode_the_server_does_not_run_is_503_mode_unavailabl
     _error(response, 503, "mode_unavailable")
 
 
+def test_send_message_past_the_turn_limit_is_409_turn_limit_reached(
+    client: TestClient, stub: ConversationService
+) -> None:
+    stub.send.side_effect = TurnLimitReached(12)
+
+    error = _error(
+        client.post("/api/conversations/abc/messages", json={"text": "oi"}),
+        409,
+        "turn_limit_reached",
+    )
+
+    assert "12" not in error["message"]  # the message never repeats what the client sent
+
+
+# --- who the visitor is -----------------------------------------------------------------------
+
+
+def _client_ip_seen(stub: ConversationService, headers: dict, **settings: object) -> str | None:
+    """The `client_ip` the route gave `start` for a request with these headers."""
+    stub.start.return_value = _view()
+    app = create_app(_settings(**settings), stub)
+
+    TestClient(app).post("/api/conversations", json={"scenario_id": "delay-5h"}, headers=headers)
+
+    return stub.start.call_args.args[1]
+
+
+def test_the_client_ip_is_the_connections_when_no_header_is_configured(
+    stub: ConversationService,
+) -> None:
+    # Anyone can write these headers, so without a configuration none of them is believed.
+    headers = {
+        "x-forwarded-for": "1.1.1.1",
+        "x-vercel-forwarded-for": "2.2.2.2",
+        "x-real-ip": "3.3.3",
+    }
+
+    assert _client_ip_seen(stub, headers) == "testclient"
+
+
+def test_the_client_ip_is_the_first_value_of_the_configured_header(
+    stub: ConversationService,
+) -> None:
+    headers = {"X-Vercel-Forwarded-For": " 203.0.113.7 , 10.0.0.1", "X-Forwarded-For": "1.1.1.1"}
+
+    seen = _client_ip_seen(stub, headers, client_ip_header="x-vercel-forwarded-for")
+
+    assert seen == "203.0.113.7"
+
+
+def test_the_configured_header_may_be_written_in_any_case(stub: ConversationService) -> None:
+    seen = _client_ip_seen(
+        stub, {"x-vercel-forwarded-for": "203.0.113.7"}, client_ip_header="X-Vercel-Forwarded-For"
+    )
+
+    assert seen == "203.0.113.7"
+
+
+@pytest.mark.parametrize("value", [None, "", "   ", " , 10.0.0.1"])
+def test_a_missing_or_empty_configured_header_falls_back_to_the_connection(
+    stub: ConversationService, value: str | None
+) -> None:
+    headers = {} if value is None else {"x-vercel-forwarded-for": value}
+
+    seen = _client_ip_seen(stub, headers, client_ip_header="x-vercel-forwarded-for")
+
+    assert seen == "testclient"
+
+
+def test_only_the_configured_header_is_read(stub: ConversationService) -> None:
+    seen = _client_ip_seen(
+        stub,
+        {"x-forwarded-for": "1.1.1.1"},
+        client_ip_header="x-vercel-forwarded-for",
+    )
+
+    assert seen == "testclient"
+
+
 # --- approvals --------------------------------------------------------------------------------
 
 
@@ -319,7 +399,7 @@ def test_approvals_without_a_status_lists_all(
 
     assert response.status_code == 200
     assert [a["id"] for a in response.json()] == ["r1"]
-    stub.list_approvals.assert_called_once_with(None)
+    stub.list_approvals.assert_called_once_with(None, 50)
 
 
 @pytest.mark.parametrize("status", list(RefundStatus))
@@ -331,7 +411,7 @@ def test_approvals_status_is_the_lowercase_name(
     response = client.get("/api/approvals", params={"status": status.name.lower()})
 
     assert response.status_code == 200
-    stub.list_approvals.assert_called_once_with(status)
+    stub.list_approvals.assert_called_once_with(status, 50)
 
 
 @pytest.mark.parametrize("status", ["bogus", "PENDING", ""])
@@ -341,6 +421,28 @@ def test_approvals_with_an_unknown_status_is_422(
     error = _error(client.get("/api/approvals", params={"status": status}), 422, "invalid_request")
 
     assert "status" in error["message"]
+    stub.list_approvals.assert_not_called()
+
+
+@pytest.mark.parametrize("limit", [1, 50, 200])
+def test_approvals_limit_is_passed_to_the_service(
+    client: TestClient, stub: ConversationService, limit: int
+) -> None:
+    stub.list_approvals.return_value = []
+
+    response = client.get("/api/approvals", params={"limit": limit, "status": "pending"})
+
+    assert response.status_code == 200
+    stub.list_approvals.assert_called_once_with(RefundStatus.PENDING, limit)
+
+
+@pytest.mark.parametrize("limit", ["0", "-1", "201", "many", ""])
+def test_approvals_limit_outside_1_to_200_is_422(
+    client: TestClient, stub: ConversationService, limit: str
+) -> None:
+    error = _error(client.get("/api/approvals", params={"limit": limit}), 422, "invalid_request")
+
+    assert "limit" in error["message"]
     stub.list_approvals.assert_not_called()
 
 
@@ -652,6 +754,8 @@ def _pause(client: TestClient) -> tuple[str, str]:
         )
         assert response.status_code == 200
         view = response.json()
+        if view["status"] == "awaiting_approval":
+            break  # the first line already asks for the refund: a second one would be a 409
     assert view["status"] == "awaiting_approval"
     return conversation_id, view["pending_refund"]["request_id"]
 

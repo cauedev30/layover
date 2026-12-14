@@ -45,6 +45,12 @@ class MemoryConversations:
     def release_run(self, conversation_id: str, owner: str) -> None:
         pass
 
+    def count_since(self, since: datetime, mode: Mode | None = None) -> int:
+        return 0  # the demo's limits are tested in `test_service_limits.py`
+
+    def count_by_ip_since(self, ip_hash: str, since: datetime) -> int:
+        return 0
+
 
 class Tokens(BaseChatModel):
     """Answers once with fixed token counts, so the view has something to price."""
@@ -215,5 +221,39 @@ def test_in_live_mode_the_service_has_both_graphs_and_starts_live_conversations(
         started = service.start("delay-5h", None)
         assert started.mode is Mode.LIVE
         assert service.get(started.id).mode is Mode.LIVE
+    finally:
+        service.close()
+
+
+@pytest.mark.integration
+def test_in_live_mode_a_scripted_conversation_searches_the_rules_without_openai(
+    settings: Settings, pool: ConnectionPool
+):
+    # A daily cap of 0 sends every new conversation to the script. Its rule search must not embed
+    # the question (the key below is not real, so an OpenAI call would fail and the step would not
+    # be `ok`): it reads the sample rules in memory.
+    live = Settings(
+        _env_file=None,
+        mode=Mode.LIVE,
+        database_url=settings.database_url,
+        openai_api_key="sk-test-not-a-real-key",
+        daily_conversation_cap=0,
+    )
+    with pool.connection() as conn:
+        conn.execute("UPDATE rule_chunks SET embedder_name = 'openai:text-embedding-3-small'")
+    service = build_service(live)
+    try:
+        started = service.start("delay-5h", None)
+        assert started.mode is Mode.SCRIPTED
+
+        view = service.send(started.id, "Meu voo atrasou 5 horas.")
+
+        searches = [
+            step for step in view.steps if step.kind == "tool" and step.tool == "search_rules"
+        ]
+        assert len(searches) == 1
+        assert searches[0].ok
+        assert searches[0].passages
+        assert "Art. 21" in view.messages[-1].text
     finally:
         service.close()

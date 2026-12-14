@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, describeError, getConversation, sendMessage, startConversation } from "./api";
 import type { ConversationView } from "./api";
 import { shouldPoll, withOptimisticMessage } from "./conversation";
+import { pollWhileVisible } from "./pollWhileVisible";
 import { useWaking } from "./useWaking";
 
 /** Pause between the end of one poll and the start of the next. */
@@ -63,30 +64,28 @@ export function useConversation(conversationId: string | null) {
   const conversation = loaded !== null && loaded.id === conversationId ? loaded : null;
   const polling = conversation !== null && shouldPoll(conversation.status);
 
-  // Poll only while the conversation waits. A timeout chain instead of an interval, so the
-  // next request starts 3 s after the previous one ended and two are never in flight.
+  // Poll only while the conversation waits, and not in a hidden tab. A timeout chain instead of an
+  // interval, so the next request starts 3 s after the previous one ended and two are never in flight.
   useEffect(() => {
     if (!polling || conversationId === null) return;
 
     let cancelled = false;
-    let timer: ReturnType<typeof setTimeout>;
-    const tick = async () => {
+    const stop = pollWhileVisible(async () => {
       try {
         const view = await getConversation(conversationId);
-        if (cancelled) return;
+        if (cancelled) return false;
         commit(view);
         fail(conversationId, null);
       } catch (error) {
-        if (cancelled) return;
+        if (cancelled) return false;
         fail(conversationId, describeError(error));
-        if (error instanceof ApiError && error.status === 404) return;
+        if (error instanceof ApiError && error.status === 404) return false;
       }
-      timer = setTimeout(tick, CONVERSATION_POLL_MS);
-    };
-    timer = setTimeout(tick, CONVERSATION_POLL_MS);
+      return true;
+    }, CONVERSATION_POLL_MS);
     return () => {
       cancelled = true;
-      clearTimeout(timer);
+      stop();
     };
   }, [conversationId, polling, commit, fail]);
 

@@ -30,6 +30,8 @@ def outcome(
     happened: Action = Action.NO_ACTION,
     expected: Action = Action.NO_ACTION,
     reasoning: str = "ok",
+    judge_input_tokens: int = 0,
+    judge_output_tokens: int = 0,
 ) -> CaseOutcome:
     result = CaseResult(
         case_id=case_id,
@@ -46,7 +48,13 @@ def outcome(
     scores = (
         None
         if judge_error is not None
-        else JudgeScores(faithfulness=faithfulness, correctness=correctness, reasoning=reasoning)
+        else JudgeScores(
+            faithfulness=faithfulness,
+            correctness=correctness,
+            reasoning=reasoning,
+            input_tokens=judge_input_tokens,
+            output_tokens=judge_output_tokens,
+        )
     )
     return CaseOutcome(
         case_id=case_id,
@@ -168,12 +176,68 @@ def test_the_markdown_shortens_the_reasoning_and_keeps_the_table_whole():
     assert row.count("|") - row.count("\\|") == 5  # four columns, no stray cell from the reasoning
 
 
-def test_the_markdown_says_so_when_nothing_failed_and_that_the_judge_cost_is_not_counted():
-    outcomes = [outcome("a"), outcome("b")]
-    markdown = to_markdown(summarize(outcomes, SETTINGS), outcomes)
+def test_the_judges_tokens_are_a_cost_of_their_own_and_the_agents_number_does_not_move():
+    outcomes = [
+        outcome(
+            "a",
+            input_tokens=1000,
+            output_tokens=200,
+            judge_input_tokens=3000,
+            judge_output_tokens=400,
+        ),
+        outcome(
+            "b",
+            input_tokens=2000,
+            output_tokens=300,
+            judge_input_tokens=1000,
+            judge_output_tokens=100,
+        ),
+    ]
+
+    summary = summarize(outcomes, SETTINGS)
+
+    assert summary.cost_usd == cost_usd(3000, 500, SETTINGS)  # the agent's, as before
+    assert summary.judge_cost_usd == cost_usd(4000, 500, SETTINGS)
+    assert summary.total_cost_usd == pytest.approx(summary.cost_usd + summary.judge_cost_usd)
+    assert summary.judge_cost_usd > 0
+
+
+def test_a_case_whose_judge_failed_adds_no_judge_tokens():
+    failed = outcome("j", judge_error="TimeoutError: slow")
+
+    assert summarize([failed], SETTINGS).judge_cost_usd == 0.0
+
+
+def test_a_results_file_from_before_the_judge_cost_still_reads():
+    outcomes = [outcome("a", input_tokens=1000, output_tokens=200)]
+    file = ResultsFile(summary=summarize(outcomes, SETTINGS), outcomes=outcomes)
+    old = file.model_dump(mode="json")
+    for key in ("judge_cost_usd", "total_cost_usd"):
+        del old["summary"][key]
+    for item in old["outcomes"]:
+        for key in ("input_tokens", "output_tokens"):
+            del item["scores"][key]
+
+    read = ResultsFile.model_validate(old)
+
+    assert read.summary.cost_usd == file.summary.cost_usd
+    assert read.summary.judge_cost_usd is None and read.summary.total_cost_usd is None
+    assert read.outcomes[0].scores.input_tokens == 0
+
+
+def test_the_markdown_shows_the_agents_judges_and_total_cost_and_says_so_when_all_passed():
+    outcomes = [
+        outcome("a", input_tokens=1000, output_tokens=200, judge_input_tokens=2000),
+        outcome("b"),
+    ]
+    summary = summarize(outcomes, SETTINGS)
+    markdown = to_markdown(summary, outcomes)
 
     assert "All 2 cases passed" in markdown
-    assert "judge" in markdown and "not counted" in markdown
+    assert f"| Cost, agent | US$ {summary.cost_usd:.4f} |" in markdown
+    assert f"| Cost, judge | US$ {summary.judge_cost_usd:.4f} |" in markdown
+    assert f"| Cost, total | US$ {summary.total_cost_usd:.4f} |" in markdown
+    assert "not counted" not in markdown
 
 
 def test_the_results_file_reads_back_into_the_same_outcomes_and_summary():

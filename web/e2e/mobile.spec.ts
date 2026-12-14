@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import {
   PENDING_TEXT,
   SCENARIOS,
+  expectWaitingForHuman,
   fitsTheWidth,
   playToApproval,
   rejectWaiting,
@@ -21,7 +22,7 @@ test("the picker and a chat with a waiting refund fit a 390 px screen", async ({
   const id = await playToApproval(page);
   try {
     await expect(page.getByText(PENDING_TEXT)).toBeVisible();
-    await expect(page.getByLabel("Mensagem")).toBeVisible();
+    await expectWaitingForHuman(page);
     await expect(page.getByRole("region", { name: "Sua reserva" })).toBeVisible();
     expect(await fitsTheWidth(page), "the chat scrolls sideways").toBe(true);
   } finally {

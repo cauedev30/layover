@@ -23,6 +23,7 @@ class FakeJudge(BaseChatModel):
     """Grades everything 1, or raises on the call numbers in `fail_on` (counted from 1)."""
 
     fail_on: list[int] = []
+    fail_with: Any = None  # the exception to raise there; a timeout when left out
     calls: list[int] = []
 
     @property
@@ -36,7 +37,7 @@ class FakeJudge(BaseChatModel):
         def answer(messages: list[BaseMessage]) -> Any:
             self.calls.append(len(self.calls) + 1)
             if self.calls[-1] in self.fail_on:
-                raise TimeoutError("the judge timed out")
+                raise self.fail_with or TimeoutError("the judge timed out")
             fields = {
                 "faithfulness_reasoning": "ok",
                 "faithfulness": 1,
@@ -107,8 +108,17 @@ class Kit:
         return self.deps_in_turn(self.approval_script(), self.no_action_script())
 
     @staticmethod
-    def judge(*, fail_on: list[int] | None = None) -> FakeJudge:
-        return FakeJudge(fail_on=fail_on or [], calls=[])
+    def judge(*, fail_on: list[int] | None = None, fail_with: Exception | None = None) -> FakeJudge:
+        return FakeJudge(fail_on=fail_on or [], fail_with=fail_with, calls=[])
+
+    @staticmethod
+    def credit_gone_script(error: Exception) -> list[Step]:
+        """The agent's first model call finds the account without credit (OpenAI's 429)."""
+
+        def refuse(_: str) -> AIMessage:
+            raise error
+
+        return [refuse]
 
 
 @pytest.fixture

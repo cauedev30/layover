@@ -394,6 +394,7 @@
               "approval_not_found",
               "awaiting_approval",
               "conversation_busy",
+              "turn_limit_reached",
               "mode_unavailable",
               "invalid_request",
               "not_found",
@@ -801,7 +802,7 @@
         "type": "object"
       },
       "Scenario": {
-        "description": "A demo case the web UI offers; texts are in Portuguese.\n\n`suggested_messages` is the passenger's side of the conversation, in order: the opening line,\nthen the reply that carries the case to its end.",
+        "description": "A demo case the web UI offers; texts are in Portuguese.\n\n`suggested_messages` is the passenger's side of the conversation, in order: the opening line,\nthen the line that follows. The real model solves the two refund cases on the opening line\n(\"quero meu dinheiro de volta\" is already the choice), so there the second line is the question\nthat comes after the refund, and the scripts do the same.",
         "properties": {
           "booking_code": {
             "title": "Booking Code",
@@ -969,6 +970,7 @@
   "paths": {
     "/api/approvals": {
       "get": {
+        "description": "At most `limit` refund requests (50 by default, 1 to 200): the waiting ones first, then the\nrest, newest first inside each group, so the limit never drops a waiting request.",
         "operationId": "list_approvals_api_approvals_get",
         "parameters": [
           {
@@ -992,6 +994,18 @@
                 }
               ],
               "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
             }
           }
         ],
