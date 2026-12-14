@@ -32,6 +32,7 @@ The live values are set for Production only; Preview has its own `DATABASE_URL` 
 | `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `LANGFUSE_BASE_URL` | optional | set, to trace each conversation |
 | `LAYOVER_IP_HASH_SALT` | not used | a long random value: the visitor's IP is stored only as a salted hash |
 | `LAYOVER_CLIENT_IP_HEADER` | not used | `x-vercel-forwarded-for` |
+| `LAYOVER_CHAT_MAX_OUTPUT_TOKENS` | not used | `500` (the default is 4,000); the longest whole conversation of the evals used 298 |
 | `LAYOVER_DAILY_CONVERSATION_CAP`, `LAYOVER_PER_IP_CONVERSATION_CAP`, `LAYOVER_MAX_TURNS` | not used | optional: 30, 15 and 12 by default |
 
 A changed variable only takes effect in a new deployment.
@@ -55,5 +56,7 @@ It reads `/health`, `/api/scenarios` and the two pages. It opens no conversation
 
 ## Stop the spending, or everything
 
-- **Stop the model, keep the demo:** `LAYOVER_DAILY_CONVERSATION_CAP=0` and redeploy. Every new conversation is scripted.
+- **Stop the model, keep the demo:** `LAYOVER_DAILY_CONVERSATION_CAP=0` and redeploy. Every new conversation is scripted. A
+  conversation already open in `live` mode keeps its remaining turns (12 at most).
+- **Stop the model at once:** disable the OpenAI key. Open conversations then end with an error.
 - **Take the demo down:** delete the Vercel project, the Neon database and the OpenAI key, in that order.
