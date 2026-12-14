@@ -3,6 +3,9 @@
 The demo runs at <https://layoverproject.vercel.app>. One Vercel project serves the page and the API at the same address,
 so there is no CORS between them. Every push to `main` publishes.
 
+Production runs in `live` mode since 2026-12-14, on a database of its own. Preview deployments (pull requests) stay in
+`scripted` mode on the test database, so a pull request never spends a token on Vercel.
+
 | What | Where | Cost |
 |---|---|---|
 | Page (`web/`, static export) | Vercel, service `web` | Hobby plan, no card |
@@ -18,6 +21,7 @@ else to the page. The container sleeps when idle; the first request after hours 
 ## Variables of the API
 
 They live in the Vercel project (Settings > Environment Variables), never in the repository.
+The live values are set for Production only; Preview has its own `DATABASE_URL` and `LAYOVER_MODE`.
 
 | Name | Scripted demo | Live demo |
 |---|---|---|
