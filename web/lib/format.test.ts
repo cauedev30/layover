@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import {
   formatArticle,
   formatBRL,
-  formatDate,
   formatDayTime,
   formatDelay,
   formatSeconds,
@@ -63,13 +62,9 @@ describe("dates and times", () => {
     expect(formatDayTime(iso, SP)).toBe("07/12 às 14:32");
   });
 
-  it("formatDate gives day/month/year", () => {
-    expect(formatDate("2026-11-07T12:00:00Z", SP)).toBe("07/11/2026");
-  });
-
   it("uses the time zone it is given", () => {
     expect(formatTime(iso, "UTC")).toBe("17:32");
-    expect(formatDate("2026-12-08T01:00:00Z", SP)).toBe("07/12/2026");
+    expect(formatDayTime("2026-12-08T01:00:00Z", SP)).toBe("07/12 às 22:00");
   });
 });
 

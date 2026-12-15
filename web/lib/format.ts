@@ -58,12 +58,6 @@ export function formatDayTime(iso: string, timeZone?: string): string {
   return `${p.day}/${p.month} às ${p.hour}:${p.minute}`;
 }
 
-/** "07/11/2026" */
-export function formatDate(iso: string, timeZone?: string): string {
-  const p = parts(iso, timeZone);
-  return `${p.day}/${p.month}/${p.year}`;
-}
-
 /**
  * The legal basis as a sentence fragment. A message carries a bare number ("21", "25-A"); an
  * approval carries "Art. 21, I". Both become "Resolução 400, art. …".

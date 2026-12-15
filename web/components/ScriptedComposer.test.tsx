@@ -9,7 +9,7 @@ afterEach(cleanup);
 
 function setup(props: Partial<React.ComponentProps<typeof ScriptedComposer>> = {}) {
   const onSend = vi.fn().mockResolvedValue(null);
-  const all = { suggestion: LINE, waiting: false, sending: false, error: null, onSend, ...props };
+  const all = { suggestion: LINE, waiting: false, sending: false, onSend, ...props };
   const view = render(<ScriptedComposer {...all} />);
   return { onSend, view, all };
 }
@@ -40,9 +40,9 @@ describe("ScriptedComposer", () => {
     expect(onSend).not.toHaveBeenCalled();
   });
 
-  it("says it waits for the attendant, with no line on offer, while the conversation is not active", () => {
+  it("says it waits for the visitor's decision, with no line on offer, while the conversation is not active", () => {
     setup({ waiting: true });
-    expect(screen.getByText("Aguardando a decisão do atendente")).toBeTruthy();
+    expect(screen.getByText("Esperando a sua decisão")).toBeTruthy();
     expect(screen.queryByRole("button")).toBeNull();
     expect(screen.queryByText("Próxima fala do roteiro")).toBeNull();
   });
@@ -50,7 +50,7 @@ describe("ScriptedComposer", () => {
   it("ends the script with a link to the picker when no line is left", () => {
     setup({ suggestion: null });
     expect(screen.getByText("Fim do roteiro.")).toBeTruthy();
-    const link = screen.getByRole("link", { name: "Escolher outra situação" });
+    const link = screen.getByRole("link", { name: "Trocar de caso" });
     expect(link.getAttribute("href")).toBe("/");
     expect(screen.queryByRole("button")).toBeNull();
   });
@@ -60,9 +60,11 @@ describe("ScriptedComposer", () => {
     expect(screen.queryByText("Fim do roteiro.")).toBeNull();
   });
 
-  it("shows the error above the action", () => {
-    setup({ error: "Algo deu errado." });
-    expect(screen.getByRole("alert").textContent).toBe("Algo deu errado.");
+  it("says the agent is working, and not that the script ended, while the last line is answered", () => {
+    setup({ suggestion: null, sending: true });
+    expect(screen.getByText("O agente está trabalhando")).toBeTruthy();
+    expect(screen.queryByText("Fim do roteiro.")).toBeNull();
+    expect(screen.queryByRole("link")).toBeNull();
   });
 
   it("puts the focus on the next action once an answer arrives", () => {
@@ -82,7 +84,7 @@ describe("ScriptedComposer", () => {
   it("puts the focus on the link when the last answer ends the script", () => {
     const { view, all } = setup({ sending: true });
     view.rerender(<ScriptedComposer {...all} sending={false} suggestion={null} />);
-    expect(document.activeElement).toBe(screen.getByRole("link", { name: "Escolher outra situação" }));
+    expect(document.activeElement).toBe(screen.getByRole("link", { name: "Trocar de caso" }));
   });
 
   it("does not steal the focus when it first shows", () => {

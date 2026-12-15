@@ -12,7 +12,6 @@ export function ScriptedComposer({
   suggestion,
   waiting,
   sending,
-  error,
   onSend,
 }: {
   /** The next line of the script, or `null` when none is left. */
@@ -21,7 +20,6 @@ export function ScriptedComposer({
   waiting: boolean;
   /** A message of ours is in flight. */
   sending: boolean;
-  error: string | null;
   /** Resolves with `null` when sent, or with the text that did not go. */
   onSend: (text: string) => Promise<string | null>;
 }) {
@@ -39,14 +37,9 @@ export function ScriptedComposer({
 
   return (
     <div>
-      {error && (
-        <p role="alert" className="mb-2.5 text-[14px] font-medium text-recusado">
-          {error}
-        </p>
-      )}
-      {waiting ? (
+      {waiting || (suggestion === null && sending) ? (
         <div className="rounded-cartao border border-borda bg-[#F4F6F8] px-4 py-3.5 text-tinta-2">
-          Aguardando a decisão do atendente
+          {waiting ? "Esperando a sua decisão" : "O agente está trabalhando"}
         </div>
       ) : suggestion === null ? (
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-cartao border border-borda bg-superficie px-4 py-3.5">
@@ -56,7 +49,7 @@ export function ScriptedComposer({
             href="/"
             className="font-semibold underline underline-offset-4 hover:text-tinta-2"
           >
-            Escolher outra situação
+            Trocar de caso
           </Link>
         </div>
       ) : (

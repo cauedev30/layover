@@ -9,7 +9,7 @@ export function Composer({
   suggestion,
   waiting,
   sending,
-  error,
+  placeholder = "Escreva sua mensagem",
   onSend,
 }: {
   suggestion: string | null;
@@ -17,7 +17,8 @@ export function Composer({
   waiting: boolean;
   /** A message of ours is in flight. */
   sending: boolean;
-  error: string | null;
+  /** What the empty field says while it can be typed in. */
+  placeholder?: string;
   /** Resolves with `null` when sent, or with the text to put back in the input. */
   onSend: (text: string) => Promise<string | null>;
 }) {
@@ -49,11 +50,6 @@ export function Composer({
 
   return (
     <div>
-      {error && (
-        <p role="alert" className="mb-2.5 text-[14px] font-medium text-recusado">
-          {error}
-        </p>
-      )}
       {!waiting && suggestion !== null && (
         <div className="mb-2.5 flex flex-wrap gap-2">
           <button
@@ -86,7 +82,7 @@ export function Composer({
           maxLength={MAX_LENGTH}
           disabled={disabled}
           autoComplete="off"
-          placeholder={waiting ? "Aguardando a decisão do atendente" : "Escreva sua mensagem"}
+          placeholder={waiting ? "Esperando a sua decisão" : sending ? "O agente está trabalhando" : placeholder}
           onChange={(event) => setText(event.target.value)}
           className="min-w-0 flex-1 bg-transparent px-3 py-2 text-tinta outline-none placeholder:text-tinta-2 disabled:cursor-not-allowed"
         />

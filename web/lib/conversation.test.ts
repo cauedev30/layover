@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ConversationView } from "./api";
 import {
-  agentReplies,
   bookingSituation,
   nextSuggestion,
   shouldPoll,
@@ -56,24 +55,6 @@ describe("shouldPoll", () => {
 
   it("does not poll an active conversation", () => {
     expect(shouldPoll("active")).toBe(false);
-  });
-});
-
-describe("agentReplies", () => {
-  it("counts the agent messages only", () => {
-    const view = conversation({
-      messages: [
-        { role: "passenger", text: "oi", articles: [] },
-        { role: "agent", text: "olá", articles: [] },
-        { role: "passenger", text: "quero reembolso", articles: [] },
-        { role: "agent", text: "registrei", articles: ["21"] },
-      ],
-    });
-    expect(agentReplies(view)).toBe(2);
-  });
-
-  it("is zero for a conversation with no messages", () => {
-    expect(agentReplies(conversation())).toBe(0);
   });
 });
 
