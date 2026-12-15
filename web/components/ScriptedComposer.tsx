@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useId, useRef } from "react";
+import { coveredByDialog } from "@/lib/focus";
 import { SendIcon } from "./icons";
 
 /**
@@ -16,7 +17,7 @@ export function ScriptedComposer({
 }: {
   /** The next line of the script, or `null` when none is left. */
   suggestion: string | null;
-  /** The conversation waits for a human (or a running request): nothing can be sent. */
+  /** The conversation waits for the human's decision: nothing can be sent. */
   waiting: boolean;
   /** A message of ours is in flight. */
   sending: boolean;
@@ -31,7 +32,7 @@ export function ScriptedComposer({
   // After an answer arrives (or the human decides) the next action is enabled: put the focus on it.
   const wasDisabled = useRef(disabled);
   useEffect(() => {
-    if (wasDisabled.current && !disabled) action.current?.focus();
+    if (wasDisabled.current && !disabled && !coveredByDialog()) action.current?.focus();
     wasDisabled.current = disabled;
   }, [disabled]);
 

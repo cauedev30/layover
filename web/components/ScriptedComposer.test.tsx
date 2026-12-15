@@ -91,4 +91,19 @@ describe("ScriptedComposer", () => {
     setup();
     expect(document.activeElement).toBe(document.body);
   });
+
+  it("leaves the focus alone while a dialog covers the page", () => {
+    const dialog = document.createElement("div");
+    dialog.setAttribute("role", "dialog");
+    dialog.setAttribute("aria-modal", "true");
+    document.body.append(dialog);
+    try {
+      const { view, all } = setup({ sending: true });
+      view.rerender(<ScriptedComposer {...all} sending={false} />);
+      expect(screen.getByRole("button", { name: LINE })).toBeTruthy();
+      expect(document.activeElement).toBe(document.body);
+    } finally {
+      dialog.remove();
+    }
+  });
 });

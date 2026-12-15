@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
+import { coveredByDialog } from "@/lib/focus";
 import { SendIcon } from "./icons";
 
 const MAX_LENGTH = 1000;
@@ -13,7 +14,7 @@ export function Composer({
   onSend,
 }: {
   suggestion: string | null;
-  /** The conversation waits for a human (or a running request): nothing can be typed. */
+  /** The conversation waits for the human's decision: nothing can be typed. */
   waiting: boolean;
   /** A message of ours is in flight. */
   sending: boolean;
@@ -30,7 +31,7 @@ export function Composer({
   // After an answer arrives the input is enabled again: put the cursor back in it.
   const wasDisabled = useRef(disabled);
   useEffect(() => {
-    if (wasDisabled.current && !disabled) input.current?.focus();
+    if (wasDisabled.current && !disabled && !coveredByDialog()) input.current?.focus();
     wasDisabled.current = disabled;
   }, [disabled]);
 
