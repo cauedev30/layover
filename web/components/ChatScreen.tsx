@@ -89,6 +89,9 @@ export function ChatScreen() {
         }`}
       >
         <div>
+          <div className="mb-6">
+            <BookingCard booking={conversation.booking} />
+          </div>
           <ChatThread
             messages={conversation.messages}
             pendingRefund={conversation.pending_refund}
@@ -120,24 +123,22 @@ export function ChatScreen() {
             )}
           </div>
           <UsageFooter conversation={conversation} />
+          <Link
+            href="/"
+            className="mt-6 inline-block text-[14px] text-tinta-2 underline underline-offset-4 hover:text-tinta"
+          >
+            Escolher outra situação
+          </Link>
         </div>
-        {/* The column stays in view while the chat scrolls; with the Bastidores panel open it can be taller
-            than the window, so it scrolls inside itself. The 16 px padding (undone by the negative margin, and by `top-2`
-            standing in for the old 24 px) keeps the cards' shadows from being cut. */}
-        <aside className="order-first grid gap-3 min-[900px]:sticky min-[900px]:top-2 min-[900px]:order-none min-[900px]:-m-4 min-[900px]:max-h-[calc(100vh-1rem)] min-[900px]:overflow-y-auto min-[900px]:p-4">
-          <BookingCard booking={conversation.booking} />
+        {/* The column stays in view while the chat scrolls; the panel limits its own height. */}
+        <aside className="order-first min-[900px]:sticky min-[900px]:top-4 min-[900px]:order-none">
           <Backstage
             conversation={conversation}
             working={typing}
             open={backstageOpen}
             onToggle={toggleBackstage}
+            focus={null}
           />
-          <Link
-            href="/"
-            className="justify-self-start text-[14px] text-tinta-2 underline underline-offset-4 hover:text-tinta"
-          >
-            Escolher outra situação
-          </Link>
         </aside>
       </main>
     </>
