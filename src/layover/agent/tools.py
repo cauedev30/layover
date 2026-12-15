@@ -36,6 +36,9 @@ REFUND_EXECUTED = "REFUND_EXECUTED"
 REFUND_REJECTED = "REFUND_REJECTED"
 REFUND_DENIED = "REFUND_DENIED"
 REFUND_FAILED = "REFUND_FAILED"
+# The words that open the result of a rebooking tool that worked; a refusal opens with others.
+FLIGHTS_OFFERED = "Alternative flights at no cost"
+REBOOKED = "REBOOKED"
 # What follows `REFUND_REJECTED: ` when the human wrote no note.
 NO_REASON_GIVEN = "no reason given"
 
@@ -227,7 +230,7 @@ def list_rebooking_options(
         return ToolOutcome("There are no alternative flights available right now.")
     lines = [f"- {_describe_flight(flight)}" for flight in flights]
     return ToolOutcome(
-        "Alternative flights at no cost (Brasília time):\n" + "\n".join(lines),
+        f"{FLIGHTS_OFFERED} (Brasília time):\n" + "\n".join(lines),
         {"rebooking_options": [flight.model_dump(mode="json") for flight in flights]},
     )
 
@@ -253,7 +256,7 @@ def rebook(state: AgentState, args: RebookArgs, deps: Deps) -> ToolOutcome:
         return ToolOutcome(f"Flight {chosen.number} has already departed. {_LIST_AGAIN}")
     moved = apply_rebooking(booking, chosen)
     return ToolOutcome(
-        f"REBOOKED: booking {moved.code} moved to {_describe_flight(chosen)}. "
+        f"{REBOOKED}: booking {moved.code} moved to {_describe_flight(chosen)}. "
         "Times are Brasília time.",
         {"booking": moved.model_dump(mode="json"), "rebooking_options": []},
     )

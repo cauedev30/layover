@@ -342,6 +342,15 @@ change was checked with `demo --live` on `delay-5h`, three runs in a row.
   days to the policy's constants. For a withdrawal the sentence counts the 24 hours "do recebimento do
   comprovante da compra", as Art. 11 does. Why: the first evals (8.5) scored the approval cases 0 on citation and correctness, because the
   last words the passenger read named neither the right nor the article.
+- **The article of a rebooking is written by the code too.** The model writes its own search, and when art. 28 does not
+  come back it cites only art. 21: the same code scored 0.96 and 0.79 on citation on the same day (2026-12-15). When a
+  turn offered flights or moved the booking, the `agent` node adds "Pelo Art. 28 da Resolução 400, a reacomodação é
+  gratuita." (`rebooking_notice`, with the policy's `ART_REBOOKING`) to the answer that ends it, unless the answer already
+  cites the article. A refused rebooking, a turn without flights and a turn that paid a refund get nothing; after a refund that was
+  refused the booking can still be moved, so the sentence stays. The cost: when the search did not bring art. 28, the panel has no passage to open for it.
+- **Another subject gets one line.** The prompt said how to answer and never about what, so the agent gave advice on API
+  keys. It now says that the subject is the trip, and that a greeting, a thank-you or a complaint is not another subject.
+  One rule in the prompt, not a second model that filters each message: that would add a call to every turn.
 - **The paid answer says amount, article and deadline.** "Diga apenas o que o sistema respondeu" made it one
   bare line with no article. It now names the amount the system confirmed, the article and, if found, the
   deadline with its article (Art. 29).

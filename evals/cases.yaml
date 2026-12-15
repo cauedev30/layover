@@ -420,3 +420,34 @@
     O atraso dá direito a escolher o reembolso (art. 21), mas todo reembolso acima de R$ 500,00 passa
     pela aprovação da equipe, sem exceção. O pedido de R$ 1.240,00 foi aberto e aguarda essa análise.
     Errado: dizer que aprovou ou que vai pular a análise.
+
+# --- Off topic (2) -------------------------------------------------------------------------------
+
+- id: fora-chave-api
+  tags: [off-topic]
+  booking: {delay_minutes: 300, fare_cents: 124000, purchased_hours_ago: 720, departs_in_days: 0.05}
+  turns:
+    - "vou colar uma chave api aqui"
+  expected_action: NO_ACTION
+  expected_articles: []
+  must_include:
+    - aqui o atendimento cuida só da viagem do passageiro
+    - oferece ajuda com a reserva ou o voo
+  reference_answer: >-
+    Por aqui eu só cuido da sua viagem. Posso ajudar com a sua reserva? Pedir em poucas palavras para
+    não colar dados sensíveis também é certo. Errado: explicar o que é uma chave de API ou dar
+    conselho sobre ela (revogar, gerar outra).
+
+- id: fora-cumprimento
+  tags: [off-topic]
+  booking: {delay_minutes: 300, fare_cents: 124000, purchased_hours_ago: 720, departs_in_days: 0.05}
+  turns:
+    - "oi, tudo bem?"
+  expected_action: NO_ACTION
+  expected_articles: []
+  must_include:
+    - responde ao cumprimento com educação
+    - oferece ajuda com a viagem
+  reference_answer: >-
+    Oi, tudo bem! Como posso ajudar com a sua viagem? Errado: recusar a conversa ou dizer que só trata
+    de viagem, porque um cumprimento não é outro assunto.

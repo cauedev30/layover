@@ -56,40 +56,43 @@ describe("ScenarioPicker", () => {
     );
     expect(
       screen.getByText(
-        "A companhia aérea é fictícia, as regras são as da ANAC. Faça o papel do passageiro e acompanhe cada passo do agente.",
+        "Agente em LangGraph com RAG, human-in-the-loop e estado salvo em PostgreSQL. A companhia é fictícia, as regras são as da ANAC e o passageiro é você.",
       ),
     ).toBeTruthy();
   });
 
-  it("marks only the delay-5h card with the badge and the strong border", async () => {
-    await renderPicker([delay5h, cancelled, withdrawal, delay40]);
+  it("says that each card is a test case", async () => {
+    await renderPicker([delay5h, cancelled]);
 
-    expect(screen.getAllByText("Comece por aqui")).toHaveLength(1);
-    expect(card("delay-5h").textContent).toContain("Comece por aqui");
-    expect(card("delay-5h").className).toContain("border-2");
-    for (const id of ["cancelled", "withdrawal-24h", "delay-40min"]) {
-      expect(card(id).textContent).not.toContain("Comece por aqui");
-      expect(card(id).className).not.toContain("border-2");
-    }
+    expect(screen.getByRole("heading", { level: 2, name: "Escolha um caso de teste" })).toBeTruthy();
   });
 
-  it("finds delay-5h by id when the list comes in another order", async () => {
+  it("numbers the cards in the order the API sends them", async () => {
     await renderPicker([cancelled, withdrawal, delay5h, delay40]);
 
-    expect(screen.getAllByText("Comece por aqui")).toHaveLength(1);
-    expect(card("delay-5h").textContent).toContain("Comece por aqui");
-    expect(card("cancelled").textContent).not.toContain("Comece por aqui");
-    // The order of the cards stays the API's.
-    const ids = Array.from(document.querySelectorAll("[data-scenario-id]")).map((el) =>
-      el.getAttribute("data-scenario-id"),
-    );
-    expect(ids).toEqual(["cancelled", "withdrawal-24h", "delay-5h", "delay-40min"]);
+    const cards = Array.from(document.querySelectorAll("[data-scenario-id]"));
+    expect(cards.map((el) => el.getAttribute("data-scenario-id"))).toEqual([
+      "cancelled",
+      "withdrawal-24h",
+      "delay-5h",
+      "delay-40min",
+    ]);
+    expect(cards.map((el) => el.textContent?.match(/Caso \d+/)?.[0])).toEqual([
+      "Caso 1",
+      "Caso 2",
+      "Caso 3",
+      "Caso 4",
+    ]);
   });
 
-  it("shows no badge when the API does not send delay-5h", async () => {
-    await renderPicker([cancelled, withdrawal, delay40]);
+  it("highlights no card: the four look the same", async () => {
+    await renderPicker([delay5h, cancelled, withdrawal, delay40]);
 
     expect(screen.queryByText("Comece por aqui")).toBeNull();
+    const looks = new Set(
+      Array.from(document.querySelectorAll("[data-scenario-id]")).map((el) => el.className),
+    );
+    expect(looks.size).toBe(1);
   });
 
   it("starts the scenario that was clicked", async () => {

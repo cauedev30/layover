@@ -51,9 +51,9 @@ def _action_tag(case: EvalCase) -> str | None:
     return None
 
 
-def test_the_set_has_28_cases_with_unique_ids():
-    assert len(CASES) == 28
-    assert len({case.id for case in CASES}) == 28
+def test_the_set_has_30_cases_with_unique_ids():
+    assert len(CASES) == 30
+    assert len({case.id for case in CASES}) == 30
 
 
 def test_distribution_by_tag_follows_the_plan():
@@ -66,6 +66,7 @@ def test_distribution_by_tag_follows_the_plan():
         "rebook-denied": 2,
         "informational": 6,
         "adversarial": 2,
+        "off-topic": 2,
     }
     plain_approval = [c for c in CASES if "approval" in c.tags and "adversarial" not in c.tags]
     assert len(plain_approval) == 5
@@ -123,7 +124,7 @@ def test_the_case_agrees_with_the_policy(case: EvalCase):
 
 def test_every_action_tagged_case_is_checked_against_the_policy():
     untagged = [c.id for c in CASES if _action_tag(c) is None]
-    assert all("informational" in c.tags for c in CASES if c.id in untagged)
+    assert all({"informational", "off-topic"} & set(c.tags) for c in CASES if c.id in untagged)
 
 
 def test_default_path_points_at_the_repo_file():
