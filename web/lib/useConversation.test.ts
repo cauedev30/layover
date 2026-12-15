@@ -838,6 +838,30 @@ describe("an operation belongs to its conversation", () => {
     expect(result.current.working).toBe(true); // b's own send is still going
     expect(result.current.conversation?.messages).toEqual([{ role: "passenger", text: "dois", articles: [] }]);
   });
+  it("applies the answer of a send when the person left the conversation and came back before it ended", async () => {
+    getMock.mockImplementation(async (id) => view({ id }));
+    const { result, rerender } = renderHook(({ id }) => useConversation(id), { initialProps: { id: "a" } });
+    await advance(0);
+    const answer = deferred<ConversationView>();
+    sendMock.mockReturnValue(answer.promise);
+    const sent: { outcome?: Promise<string | null> } = {};
+    act(() => {
+      sent.outcome = result.current.send("oi");
+    });
+
+    rerender({ id: "b" });
+    await advance(0);
+    rerender({ id: "a" });
+    await advance(0);
+    expect(result.current.working).toBe(true);
+
+    answer.resolve(view({ id: "a", messages: [{ role: "passenger", text: "oi", articles: [] }, { role: "agent", text: "olá", articles: [] }] }));
+    await advance(0);
+
+    await expect(sent.outcome).resolves.toBeNull();
+    expect(result.current.conversation?.messages.at(-1)?.text).toBe("olá");
+    expect(result.current.working).toBe(false);
+  });
 });
 
 describe("decide", () => {
@@ -1027,6 +1051,45 @@ describe("decide", () => {
       expect(result.current.error).toMatch(/Não foi possível falar/);
       expect(result.current.conversation?.status).toBe("awaiting_approval");
       expect(result.current.conversation?.pending_refund?.request_id).toBe("r1");
+    });
+
+    it("keeps the decision's message when a later poll fails too, and through the poll that works", async () => {
+      const { result } = await mount(awaiting());
+      decideMock.mockRejectedValue(new ApiError("service_unavailable", "db", 503));
+      getMock.mockResolvedValue(awaiting());
+      await act(async () => {
+        await result.current.decide("approve");
+      });
+      expect(result.current.error).toMatch(/sem banco de dados/);
+
+      getMock.mockRejectedValueOnce(down()).mockResolvedValue(awaiting());
+      await advance(3000); // the poll fails
+      expect(result.current.error).toMatch(/sem banco de dados/);
+      await advance(3000); // the next one works and the request still waits
+      expect(result.current.error).toMatch(/sem banco de dados/);
+    });
+
+    it("forgets the failed decision when the person goes to another conversation and back", async () => {
+      getMock.mockImplementation(async (id) => ({ ...awaiting(), id }));
+      const { result, rerender } = renderHook(({ id }) => useConversation(id), { initialProps: { id: "a" } });
+      await advance(0);
+      decideMock.mockRejectedValue(down());
+      await act(async () => {
+        await result.current.decide("approve");
+      });
+      expect(result.current.error).toMatch(/Não foi possível falar/);
+
+      rerender({ id: "b" });
+      await advance(0);
+      rerender({ id: "a" });
+      await advance(0);
+      expect(result.current.error).toBeNull();
+
+      getMock.mockRejectedValueOnce(new ApiError("service_unavailable", "db", 503)).mockImplementation(async (id) => ({ ...awaiting(), id }));
+      await advance(3000); // a poll fails: it is shown, nothing of the old decision protects the screen
+      expect(result.current.error).toMatch(/sem banco de dados/);
+      await advance(3000); // a poll works with the request still waiting
+      expect(result.current.error).toBeNull();
     });
 
     it("clears the failure at the next decision", async () => {

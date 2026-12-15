@@ -78,6 +78,8 @@ export function useConversation(conversationId: string | null) {
   useEffect(() => {
     activeId.current = conversationId;
     epoch.current += 1;
+    // A failed decision's message is not on screen any more once the passenger changes conversation.
+    sticky.current = null;
     if (conversationId === null) {
       latest.current = null;
       return;
@@ -206,7 +208,8 @@ export function useConversation(conversationId: string | null) {
         settleError(id, view);
         return true;
       }
-      fail(id, describeError(failure));
+      // A failed decision's message stays until a poll shows its request decided: a failing poll must not replace it.
+      if (sticky.current?.scope !== id) fail(id, describeError(failure));
       return !(failure instanceof ApiError && failure.status === 404);
     },
     [commit, fail, settleError],
@@ -261,8 +264,8 @@ export function useConversation(conversationId: string | null) {
           answer = await sendMessage(id, text);
         } catch (error) {
           if (!(error instanceof ApiError && error.code === "conversation_busy")) throw error;
-          // The 409 says the message was not accepted, so one resend cannot duplicate it. No poll meanwhile: it would
-          // take the lease from whoever holds it.
+          // The 409 says the message was not accepted, so one resend cannot duplicate it. No poll meanwhile: a poll
+          // takes the conversation's lease when it is free, and the resend would then be refused again.
           updateOperation(started.seq, { polling: false });
           await new Promise((resolve) => setTimeout(resolve, RESEND_AFTER_MS));
           if (!stillHere(started)) return text;
