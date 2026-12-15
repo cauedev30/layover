@@ -38,8 +38,10 @@ from layover.agent.steps import (
 )
 from layover.agent.tools import (
     DENIAL_TEXT,
+    FLIGHTS_OFFERED,
     HANDLERS,
     NO_REASON_GIVEN,
+    REBOOKED,
     REFUND_DENIED,
     REFUND_EXECUTED,
     REFUND_FAILED,
@@ -50,8 +52,15 @@ from layover.agent.tools import (
     format_brl,
     not_found,
 )
+from layover.citations import extract_articles
 from layover.domain.models import Booking, BookingStatus
-from layover.domain.policy import Denial, RefundBasis, apply_refund, assess_refund
+from layover.domain.policy import (
+    ART_REBOOKING,
+    Denial,
+    RefundBasis,
+    apply_refund,
+    assess_refund,
+)
 from layover.domain.refunds import RefundStatus
 
 logger = logging.getLogger(__name__)
@@ -226,6 +235,38 @@ def _with_notice(reply: AIMessage, notice: str) -> AIMessage:
     return reply.model_copy(update={"content": blocks})
 
 
+def rebooking_notice(article: str) -> str:
+    """The right to a free rebooking and its article, the policy's own (`ART_REBOOKING`)."""
+    return f"Pelo {article} da Resolução 400, a reacomodação é gratuita."
+
+
+def _offered_or_rebooked(state: AgentState, turn: int) -> bool:
+    """Whether this turn showed flights or moved the booking, and did not end in a refund."""
+    booking = state.get("booking")
+    if booking is not None and booking["status"] == BookingStatus.REFUNDED:
+        return False
+    return any(
+        step["kind"] == "tool"
+        and step["turn"] == turn
+        and step["result"].startswith((FLIGHTS_OFFERED, REBOOKED))
+        for step in state.get("steps", [])
+    )
+
+
+def _with_rebooking_article(reply: AIMessage, state: AgentState, turn: int) -> AIMessage:
+    """The answer that ends a rebooking turn, with the article the model may have left out.
+
+    The model writes its own search, and when art. 28 does not come back it cites only art. 21. The
+    code knows which article applies, so it writes the sentence, unless the answer already has it.
+    """
+    if not _offered_or_rebooked(state, turn):
+        return reply
+    notice = rebooking_notice(ART_REBOOKING)
+    if set(extract_articles(notice)) <= set(extract_articles(reply.text)):
+        return reply
+    return _with_notice(reply, notice)
+
+
 def _last_tool_calls(state: AgentState) -> list[dict]:
     last = state["messages"][-1]
     return list(last.tool_calls) if isinstance(last, AIMessage) else []
@@ -343,6 +384,8 @@ def make_nodes(deps: Deps) -> dict[str, Node]:
                     )
                 )
             return {"messages": [reply, *answers], "usage": usage, "steps": dump(*steps)}
+        if not reply.tool_calls:
+            reply = _with_rebooking_article(reply, state, turn)
         return {"messages": [reply], "usage": usage, "steps": dump(*steps)}
 
     def tools(state: AgentState, config: RunnableConfig) -> dict[str, Any]:

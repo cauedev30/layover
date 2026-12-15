@@ -1,4 +1,5 @@
 import time
+from dataclasses import replace
 from datetime import UTC, datetime
 
 import pytest
@@ -14,6 +15,7 @@ from layover.agent.nodes import (
     TURN_LIMIT_TEXT,
     _with_notice,
     approval_notice,
+    rebooking_notice,
 )
 from layover.agent.prompts import build_system_prompt
 from layover.agent.scripted import ScriptedChatModel, call, say
@@ -26,6 +28,7 @@ from layover.agent.tools import (
 from layover.citations import extract_articles
 from layover.domain.models import BookingStatus
 from layover.domain.policy import (
+    ART_REBOOKING,
     DELAY_RIGHT_THRESHOLD_MINUTES,
     WITHDRAWAL_MIN_ADVANCE_DAYS,
     WITHDRAWAL_WINDOW,
@@ -607,6 +610,15 @@ def test_the_system_prompt_names_the_booking_and_the_ground_rules():
     assert "já vale como confirmação" in prompt
 
 
+def test_the_system_prompt_keeps_the_conversation_on_the_trip():
+    prompt = build_system_prompt("LAY001")
+
+    assert "Seu assunto é a viagem do passageiro" in prompt
+    assert "não entre no assunto" in prompt
+    # Small talk is not "another subject": the assistant must not turn cold.
+    assert "Cumprimento, agradecimento e reclamação são normais" in prompt
+
+
 def _refund_twice_script(booking_code: str, basis: str) -> list:
     """The model asks for the refund, and asks again (new call id) after the passenger writes."""
     refund = call(
@@ -811,3 +823,89 @@ def test_the_cut_off_text_does_not_claim_failure_when_the_tenth_call_paid_a_refu
     last = result["messages"][-1].content
     assert last == TURN_LIMIT_TEXT
     assert "não consegui concluir" not in last
+
+
+REBOOKING_NOTICE = rebooking_notice(ART_REBOOKING)
+
+
+def _answer_after(scenario_id: str, booking_code: str, script: list) -> str:
+    """The last message of a one-turn conversation that follows `script`."""
+    graph = build_graph(_deps(_model(**{booking_code: script})), InMemorySaver())
+    return run_graph(graph, _start(scenario_id), _config())["messages"][-1].text
+
+
+def _offer(booking_code: str) -> dict:
+    return call("list_rebooking_options", booking_code=booking_code)
+
+
+def _rebook(booking_code: str, flight: str = "VOO7001") -> dict:
+    return call("rebook", booking_code=booking_code, flight_number=flight)
+
+
+def test_the_rebooking_notice_states_the_right_and_its_article():
+    assert REBOOKING_NOTICE == "Pelo Art. 28 da Resolução 400, a reacomodação é gratuita."
+    assert extract_articles(REBOOKING_NOTICE) == ["28"]
+
+
+@pytest.mark.parametrize(
+    "calls",
+    [[_offer("LAY002")], [_offer("LAY002"), _rebook("LAY002")]],
+    ids=["flights offered", "booking moved"],
+)
+def test_an_answer_about_rebooking_gets_the_article_the_model_left_out(calls: list):
+    answer = _answer_after("cancelled", "LAY002", [*calls, say("Pelo Art. 21, a escolha é sua.")])
+
+    assert answer == f"Pelo Art. 21, a escolha é sua.\n\n{REBOOKING_NOTICE}"
+
+
+def test_the_article_is_not_written_twice():
+    text = "Sem custo, como prevê o art. 28 da Resolução 400."
+
+    assert _answer_after("cancelled", "LAY002", [_offer("LAY002"), say(text)]) == text
+
+
+def test_a_denied_rebooking_gets_no_notice():
+    text = "O atraso de 40 minutos não dá direito à troca."
+
+    assert _answer_after("delay-40min", "LAY004", [_offer("LAY004"), say(text)]) == text
+
+
+def test_a_flight_that_was_not_offered_gets_no_notice():
+    text = "Não encontrei esse voo."
+
+    assert _answer_after("cancelled", "LAY002", [_rebook("LAY002", "VOO9999"), say(text)]) == text
+
+
+def test_no_available_flight_gets_no_notice():
+    deps = replace(_deps(_model(LAY002=[_offer("LAY002"), say("Não há voos.")])), flights=_none)
+    graph = build_graph(deps, InMemorySaver())
+
+    result = run_graph(graph, _start("cancelled"), _config())
+
+    assert result["messages"][-1].text == "Não há voos."
+
+
+def _none(booking, now) -> list:
+    return []
+
+
+def test_a_turn_that_ends_in_a_refund_gets_no_rebooking_notice():
+    refund = call(
+        "request_refund",
+        booking_code="LAY003",
+        basis="WITHDRAWAL",
+        justification="O passageiro desistiu.",
+    )
+    text = "Seu reembolso foi pago."
+
+    assert _answer_after("withdrawal-24h", "LAY003", [_offer("LAY003"), refund, say(text)]) == text
+
+
+def test_the_notice_belongs_to_the_turn_of_the_rebooking_only():
+    script = [_offer("LAY002"), say("Qual voo?"), say("De nada!")]
+    graph = build_graph(_deps(_model(LAY002=script)), InMemorySaver())
+    run_graph(graph, _start("cancelled"), _config())
+
+    result = run_graph(graph, {"messages": [HumanMessage("Obrigado")]}, _config())
+
+    assert result["messages"][-1].text == "De nada!"
