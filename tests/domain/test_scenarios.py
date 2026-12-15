@@ -75,6 +75,30 @@ def test_the_suggested_lines_follow_what_the_real_model_does(scenario_id, lines)
 
 
 @pytest.mark.parametrize(
+    ("scenario_id", "description"),
+    [
+        (
+            "delay-5h",
+            "Peça o dinheiro de volta. O agente para e espera uma pessoa aprovar: você.",
+        ),
+        ("cancelled", "O agente encontra outro voo e troca a passagem sozinho."),
+        (
+            "withdrawal-24h",
+            "Valor baixo e direito claro: o agente devolve o dinheiro sem chamar ninguém.",
+        ),
+        (
+            "delay-40min",
+            "Aqui não há direito a reembolso. Veja o agente dizer não e citar a regra.",
+        ),
+    ],
+)
+def test_descriptions_tell_the_visitor_what_the_agent_will_do(scenario_id, description):
+    scenario = next(s for s in list_scenarios() if s.id == scenario_id)
+
+    assert scenario.description == description
+
+
+@pytest.mark.parametrize(
     ("scenario_id", "code", "flight_status", "delay", "fare_cents", "departs_in", "purchased_ago"),
     [
         (

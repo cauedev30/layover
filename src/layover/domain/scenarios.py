@@ -45,7 +45,9 @@ _SPECS: tuple[_Spec, ...] = (
         scenario=Scenario(
             id="delay-5h",
             title="Voo atrasou 5 horas",
-            description="O voo atrasou 5 horas e o passageiro quer o dinheiro de volta.",
+            description=(
+                "Peça o dinheiro de volta. O agente para e espera uma pessoa aprovar: você."
+            ),
             booking_code="LAY001",
             origin="GRU",
             destination="REC",
@@ -66,7 +68,7 @@ _SPECS: tuple[_Spec, ...] = (
         scenario=Scenario(
             id="cancelled",
             title="Voo cancelado",
-            description="A companhia cancelou o voo e o passageiro precisa chegar ao destino.",
+            description="O agente encontra outro voo e troca a passagem sozinho.",
             booking_code="LAY002",
             origin="CNF",
             destination="POA",
@@ -87,7 +89,9 @@ _SPECS: tuple[_Spec, ...] = (
         scenario=Scenario(
             id="withdrawal-24h",
             title="Arrependimento em 24 horas",
-            description="O passageiro comprou há 20 horas, o voo é daqui a 15 dias e ele desistiu.",
+            description=(
+                "Valor baixo e direito claro: o agente devolve o dinheiro sem chamar ninguém."
+            ),
             booking_code="LAY003",
             origin="SSA",
             destination="BSB",
@@ -108,7 +112,7 @@ _SPECS: tuple[_Spec, ...] = (
         scenario=Scenario(
             id="delay-40min",
             title="Voo atrasou 40 minutos",
-            description="O voo atrasou só 40 minutos, mas o passageiro pede reembolso.",
+            description="Aqui não há direito a reembolso. Veja o agente dizer não e citar a regra.",
             booking_code="LAY004",
             origin="BSB",
             destination="GRU",
