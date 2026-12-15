@@ -116,41 +116,44 @@ test("the title closes and opens the panel, and the choice is remembered", async
   await expect(panel.getByRole("figure")).toBeVisible();
 });
 
-test("a click on the cited article opens that passage in the panel, without moving the page", async ({
-  page,
-  request,
-}) => {
-  const id = await playToApproval(page);
-  try {
-    const panel = page.getByRole("region", { name: "Bastidores" });
-    const article = page.getByRole("log").getByRole("button", { name: /Resolução 400, art\. 21/ });
-    // Playwright scrolls a button into view before it clicks: do it first, so the scroll position is read after.
-    await article.scrollIntoViewIfNeeded();
-    const scrolledBefore = await page.evaluate(() => window.scrollY);
-    await expect(panel.locator("[data-passage-focus]")).toHaveCount(0);
-
-    await article.click();
-
-    const passage = panel.locator("[data-passage-focus]");
-    await expect(passage).toBeVisible();
-    await expect(passage).toBeFocused();
-    // It is the passage of the article that was clicked, and it is inside the panel's own scrolling area.
-    await expect(passage).toContainText("Resolução 400, art. 21");
-    await expect(passage).toContainText("citado na resposta");
-    const area = await panel.locator("[data-backstage-scroll]").boundingBox();
-    const shown = await passage.boundingBox();
-    expect(area, "the panel's scrolling area has a box").not.toBeNull();
-    expect(shown, "the passage has a box").not.toBeNull();
-    expect(shown!.y).toBeGreaterThanOrEqual(area!.y);
-    expect(shown!.y + shown!.height).toBeLessThanOrEqual(area!.y + area!.height);
-    expect(await page.evaluate(() => window.scrollY), "the page did not move").toBe(scrolledBefore);
-  } finally {
-    await rejectWaiting(request, id);
-  }
-});
-
 test.describe("on a short computer window", () => {
   test.use({ viewport: { width: 1280, height: 640 } });
+
+  test("a click on the cited article opens that passage in the panel, without moving the page", async ({
+    page,
+    request,
+  }) => {
+    const id = await playToApproval(page);
+    try {
+      const panel = page.getByRole("region", { name: "Bastidores" });
+      const article = page.getByRole("log").getByRole("button", { name: /Resolução 400, art\. 21/ });
+      // The page has to be able to move for "it did not move" to mean something: scroll it a little. The button is
+      // brought into view first, because Playwright would scroll to it before the click.
+      await article.scrollIntoViewIfNeeded();
+      await page.evaluate(() => window.scrollBy(0, 20));
+      const scrolledBefore = await page.evaluate(() => window.scrollY);
+      expect(scrolledBefore, "the page can scroll").toBeGreaterThan(0);
+      await expect(panel.locator("[data-passage-focus]")).toHaveCount(0);
+
+      await article.click();
+
+      const passage = panel.locator("[data-passage-focus]");
+      await expect(passage).toBeVisible();
+      await expect(passage).toBeFocused();
+      // It is the passage of the article that was clicked, and it is inside the panel's own scrolling area.
+      await expect(passage).toContainText("Resolução 400, art. 21");
+      await expect(passage).toContainText("citado na resposta");
+      const area = await panel.locator("[data-backstage-scroll]").boundingBox();
+      const shown = await passage.boundingBox();
+      expect(area, "the panel's scrolling area has a box").not.toBeNull();
+      expect(shown, "the passage has a box").not.toBeNull();
+      expect(shown!.y).toBeGreaterThanOrEqual(area!.y);
+      expect(shown!.y + shown!.height).toBeLessThanOrEqual(area!.y + area!.height);
+      expect(await page.evaluate(() => window.scrollY), "the page did not move").toBe(scrolledBefore);
+    } finally {
+      await rejectWaiting(request, id);
+    }
+  });
 
   test("the footer stays in view with the panel scrolled to its end", async ({ page, request }) => {
     const id = await playToApproval(page);
