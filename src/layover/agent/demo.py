@@ -44,6 +44,7 @@ from layover.agent.steps import (
 )
 from layover.agent.tools import (
     DENIAL_TEXT,
+    NO_REASON_GIVEN,
     REFUND_DENIED,
     REFUND_EXECUTED,
     REFUND_FAILED,
@@ -308,7 +309,7 @@ def _step_lines(step: Step | ModelStepView) -> list[str]:
             result = "pedido inválido: argumentos ou reserva não conferem."
         return _call_lines("request_refund", shown, result)
     if isinstance(step, ApprovalStep) and not step.approved:
-        return _wrap("  <- resultado:", f"{REFUND_REJECTED}: {step.note or 'no reason given'}")
+        return _wrap("  <- resultado:", f"{REFUND_REJECTED}: {step.note or NO_REASON_GIVEN}")
     if isinstance(step, RefundStep):
         if step.outcome == "failed":
             return _wrap("  <- resultado:", f"{REFUND_FAILED}: nothing was paid.")
