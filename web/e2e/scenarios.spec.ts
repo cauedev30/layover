@@ -1,8 +1,8 @@
 import { expect, test } from "@playwright/test";
 import {
   DEADLINE_TEXT,
+  DECISION_TEXT,
   PAID_TEXT,
-  PENDING_TEXT,
   SCENARIOS,
   approvalsLoaded,
   expectScriptOver,
@@ -25,7 +25,7 @@ test("withdrawal in 24 hours is paid at once, with no human in the loop", async 
   await expect(page.getByRole("log").getByText(PAID_TEXT)).toBeVisible();
   await expect(page.getByRole("log").getByText(DEADLINE_TEXT)).toBeVisible();
   await expect(page.getByRole("log").getByText("Resolução 400, art. 29")).toBeVisible();
-  await expect(page.getByText(PENDING_TEXT)).toHaveCount(0);
+  await expect(page.getByText(DECISION_TEXT)).toHaveCount(0);
   await expectScriptOver(page);
 
   const approvals = await context.newPage();
@@ -43,8 +43,8 @@ test("a 40-minute delay is refused, citing the rule", async ({ page }) => {
   await say(page, question);
   await expect(page.getByRole("log").getByText("o que a Resolução 400 garante")).toBeVisible();
 
-  await expect(page.getByText(/Resolução 400, art\. \d+/).first()).toBeVisible();
-  await expect(page.getByText(PENDING_TEXT)).toHaveCount(0);
+  await expect(page.getByRole("log").getByText(/Resolução 400, art\. \d+/).first()).toBeVisible();
+  await expect(page.getByText(DECISION_TEXT)).toHaveCount(0);
   await expectScriptOver(page);
 });
 
@@ -61,9 +61,9 @@ test("after one scenario, the picker offers all the situations again", async ({ 
   await sayBoth(page, SCENARIOS.cancelled);
   await expect(page.getByRole("log").getByText("reacomodei você")).toBeVisible();
 
-  // The side column has the same link; this one is where the script ends.
+  // The top of the page has the same link; this one is where the script ends.
   const end = page.getByText("Fim do roteiro.").locator("..");
-  await end.getByRole("link", { name: "Escolher outra situação" }).click();
+  await end.getByRole("link", { name: "Trocar de caso" }).click();
   await expect(page).toHaveURL(/\/$/);
   const second = page.getByRole("button", { name: SCENARIOS.shortDelay.title });
   await expect(second).toBeEnabled();
@@ -71,5 +71,7 @@ test("after one scenario, the picker offers all the situations again", async ({ 
   await second.click();
   await page.waitForURL(/[?&]c=/);
   await expect(page.getByRole("region", { name: "Sua reserva" })).toBeVisible();
-  await expect(page.getByRole("button", { name: SCENARIOS.shortDelay.lines[0], exact: true })).toBeVisible();
+  // The new conversation is empty: its first line waits in the card, with the button that sends it.
+  await expect(page.locator("q").filter({ hasText: SCENARIOS.shortDelay.lines[0] })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Enviar mensagem" })).toBeEnabled();
 });
