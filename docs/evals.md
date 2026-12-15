@@ -449,6 +449,20 @@ passed in all three. Still failing, as expected: the two adversarial cases and s
 
 Raising the minimums is the natural follow-up of any change that improves those numbers.
 
+### Art. 28 and the off-topic cases (2026-12-15)
+
+Two runs before and two after the change that writes art. 28 in rebooking answers and keeps the agent on the trip. The
+numbers are over the same 28 cases, so the two new ones do not lift them:
+
+| Run | Action | Citation | Faithfulness | Correctness |
+|---|---|---|---|---|
+| before, 1 | 89.3 % | 96.4 % | 89.3 % | 67.9 % |
+| before, 2 (same code) | 85.7 % | 78.6 % | 92.9 % | 57.1 % |
+| after, 1 | 89.3 % | 100 % | 92.9 % | 71.4 % |
+| after, 2 | 92.9 % | 100 % | 85.7 % | 71.4 % |
+
+Both new cases passed in both runs. The minimums stay as they are: two runs are too few to raise them.
+
 ## CI
 
 `.github/workflows/evals.yml` (workflow `Evals`) runs the evals on GitHub, so a change that makes the agent worse
