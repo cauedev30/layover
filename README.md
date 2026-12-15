@@ -53,15 +53,19 @@ docker compose up -d --wait --build
 
 Open http://localhost:3000 and play both roles:
 
-1. In the first tab, choose **"Voo atrasou 5 horas"** and click the suggested line. A scripted conversation has no text
-   field (the fake model does not read what is written), so the next line of the script is the one action. This
-   line already asks for the money back, so the agent asks for the refund at once. The refund is above the limit
-   (R$ 500,00), so the agent does not pay: the screen says the request is under review.
-2. In a second tab, open **Aprovações**, find the waiting request and click **Aprovar reembolso** (or **Recusar**,
-   with a note).
-3. Go back to the first tab: it updates by itself and the agent tells the passenger what was decided. Then click
-   the next suggested line ("Em quanto tempo recebo o dinheiro de volta?"): the agent answers with the refund
-   deadline of Art. 29.
+1. Choose **"Voo atrasou 5 horas"**. The page shows the first line of the passenger in a card: click
+   **"Enviar mensagem"**. This line already asks for the money back, so the agent asks for the refund at once.
+   (A scripted conversation has no text field, because the fake model does not read what is written: from the
+   second line on, the next line of the script is the one action, as a button.)
+2. Watch the agent work. The graph on the side lights up the path, and each step shows up as it happens. The
+   refund is above the limit (R$ 500,00), so the agent does not pay: it stops, and the chat shows
+   **"O agente parou. Agora a decisão é sua."**
+3. Decide in the chat: **"Aprovar R$ 1.240,00"** or **"Recusar"**. The agent tells the passenger what was
+   decided. Then click the next suggested line ("Em quanto tempo recebo o dinheiro de volta?"): the agent
+   answers with the refund deadline of Art. 29.
+
+The same request is also in **Aprovações** (the attendant's inbox, in a second tab), where a refusal can carry a
+reason for the passenger. Whichever decides first counts, and the refund is paid once.
 
 ![The four situations the visitor can play](docs/images/picker.png)
 
@@ -168,12 +172,14 @@ public by design, because the browser has to call it. The API must list the page
 `LAYOVER_CORS_ORIGINS` (default `http://localhost:3000`, where `npm run dev` serves it). `npm run lint`,
 `npm run typecheck`, `npm test` and `npm run build` are the checks CI runs.
 
-Next to the booking card the chat has a "Bastidores" panel: the agent's graph with the path of the chosen turn
-lit, and each turn's steps in order: the model's calls, the tools with their arguments and results, the rule
-passages (the article the agent cited highlighted), the policy's verdict marked as decided by code, the human's
-decision and the refund. It reads the `steps` the API already returns, so it works in scripted mode, without a key
-(there it says the lines are scripted; with a real model it adds tokens, cost and time per call). On a phone it
-opens full screen from a "Ver bastidores" button.
+Next to the booking strip the chat has a "Bastidores" panel. At the top it shows the agent's graph: the path lights
+up while the agent works. Below, each turn has one row per step, in plain words ("Buscou na Resolução 400",
+"Conferiu o direito e o valor", "Uma pessoa aprovou", "Pagou R$ 1.240,00"), and the technical side of a row (the
+tool's name, its arguments and result, the rule passages) is folded under "Detalhes" or "Ver os N trechos". A click
+on an article under an answer opens the passage the agent read, in the panel. A fixed footer keeps the totals in
+view: tokens, cost and model calls. It reads the `steps` the API already returns, so it works in scripted mode,
+without a key; there the footer says "Roteiro, sem modelo e sem custo" (no model, no cost). On a phone it opens
+full screen from a "Ver bastidores" button.
 
 ![The Bastidores panel paused on the human approval](docs/images/backstage.png)
 
