@@ -120,6 +120,8 @@ def test_another_bookings_code_is_not_found():
     outcome = _run("get_booking", _state(), GetBookingArgs(booking_code="LAY002"))
 
     assert "not found" in outcome.content.lower()
+    # The panel tells "not found" apart by this start (`web/lib/backstage.ts`).
+    assert outcome.content.startswith("Booking not found")
     assert outcome.update == {}
 
 
@@ -247,14 +249,14 @@ def test_options_are_saved_in_the_state_and_shown():
     state, saved = _listed_state()
 
     assert [flight["number"] for flight in saved] == ["VOO7001", "VOO7002", "VOO7003"]
-    assert (
-        "VOO7001"
-        in _run(
-            "list_rebooking_options",
-            _state("cancelled"),
-            ListRebookingOptionsArgs(booking_code="LAY002"),
-        ).content
-    )
+    shown = _run(
+        "list_rebooking_options",
+        _state("cancelled"),
+        ListRebookingOptionsArgs(booking_code="LAY002"),
+    ).content
+    assert "VOO7001" in shown
+    # The panel tells a list from "no flights" by this start (`web/lib/backstage.ts`).
+    assert shown.startswith("Alternative flights")
     assert state["rebooking_options"] == saved
 
 
@@ -319,6 +321,7 @@ def test_a_valid_rebook_moves_the_booking_to_the_offered_flight():
         _deps(later),
     )
 
+    # The panel tells a rebooking from a refusal by this start (`web/lib/backstage.ts`).
     assert outcome.content.startswith("REBOOKED")
     assert "VOO7002" in outcome.content
     new_booking = Booking.model_validate(outcome.update["booking"])
