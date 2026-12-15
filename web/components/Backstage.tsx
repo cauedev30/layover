@@ -15,6 +15,9 @@ export type PassageFocus = PassageRef & { request: number };
 const SUBTITLE_BEFORE = "Este é o agente por dentro (LangGraph). Mande a mensagem e o caminho acende.";
 const SUBTITLE_AFTER = "O caminho que o agente percorreu no grafo do LangGraph.";
 
+/** What the panel says in place of the steps of a turn the agent is still working on. */
+const WORKING = "O agente está trabalhando. Os passos aparecem aqui conforme ele avança.";
+
 /** The room, in pixels, left above a passage when the panel scrolls to it. */
 const SCROLL_MARGIN = 12;
 
@@ -357,7 +360,7 @@ function FullScreen({
 
 /** Why there are no steps: the first turn is running, nobody has spoken yet, or the conversation is older than the panel. */
 function emptyText(busy: boolean, messageCount: number): string {
-  if (busy) return "O agente está trabalhando. Os passos aparecem aqui conforme ele avança.";
+  if (busy) return WORKING;
   if (messageCount === 0) return "Os passos do agente aparecem aqui assim que você mandar a primeira mensagem.";
   return "Esta conversa começou antes do painel existir, então não há passos gravados.";
 }
@@ -412,9 +415,7 @@ function TurnCard({
       </button>
       <div id={listId} hidden={!isOpen} className="px-3.5 pt-0.5 pb-3.5">
         {rows.length === 0 && turn.last && busy ? (
-          <p className="text-[14px] text-tinta-2">
-            O agente está trabalhando. Os passos aparecem aqui conforme ele avança.
-          </p>
+          <p className="text-[14px] text-tinta-2">{WORKING}</p>
         ) : (
           <ol aria-label={`Passos do turno ${turn.number}`} className="grid list-none">
             {rows.map((row, index) => (
