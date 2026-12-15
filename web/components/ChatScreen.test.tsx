@@ -342,6 +342,24 @@ describe("ChatScreen", () => {
       expect(document.activeElement).toBe(field);
     });
 
+    it("says the decision is being recorded only after the visitor decides, not while the agent gets to the pause", async () => {
+      await openWaiting("live");
+      vi.mocked(decide).mockReturnValue(new Promise(() => undefined));
+      await act(async () => fireEvent.click(screen.getByRole("button", { name: "Recusar" })));
+      expect(screen.getByText("Registrando a decisão…")).toBeTruthy();
+      cleanup();
+
+      // The same last step, but the passenger's message has no answer yet.
+      vi.mocked(getConversation).mockResolvedValue({
+        ...waitingForDecision,
+        status: "running",
+        pending_refund: null,
+        messages: [passengerMessage],
+      });
+      render(<ChatScreen />);
+      expect(await screen.findByText("Chamando uma pessoa para decidir…")).toBeTruthy();
+    });
+
     it("rejects once with the request id", async () => {
       await openWaiting("live");
       vi.mocked(decide).mockResolvedValue({} as never);

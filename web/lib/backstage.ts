@@ -220,8 +220,12 @@ const THINKING = "Pensando no próximo passo…";
 const WRITING = "Escrevendo a resposta…";
 const PAYING = "Pagando o reembolso…";
 
-/** The one-line "what is happening now" of a running turn, from its last step. */
-export function nowDoing(turn: Turn): string {
+/**
+ * The one-line "what is happening now" of a running turn, from its last step. `answered` says the agent's words for
+ * this turn are already on screen: after a check that needs a person, that tells the recording of a decision from the
+ * moment before the pause, when nobody has decided anything.
+ */
+export function nowDoing(turn: Turn, answered = false): string {
   const last = turn.steps.at(-1);
   if (last === undefined) return "Lendo a mensagem…";
   switch (last.kind) {
@@ -233,7 +237,7 @@ export function nowDoing(turn: Turn): string {
     case "tool":
       return THINKING;
     case "policy":
-      if (last.outcome === "needs_approval") return "Registrando a decisão…";
+      if (last.outcome === "needs_approval") return answered ? "Registrando a decisão…" : "Chamando uma pessoa para decidir…";
       return last.outcome === "auto" ? PAYING : WRITING;
     case "approval":
       return last.approved ? PAYING : WRITING;

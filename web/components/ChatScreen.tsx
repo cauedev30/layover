@@ -94,7 +94,8 @@ export function ChatScreen() {
   // The card with the first line replaces the script's button and the chip; the live field stays under it.
   const firstMessage = empty && line !== null;
   const lastTurn = turnsOf(conversation.steps, conversation.messages, true).at(-1);
-  const doing = working ? (lastTurn ? nowDoing(lastTurn) : READING) : null;
+  const answered = conversation.messages.at(-1)?.role === "agent";
+  const doing = working ? (lastTurn ? nowDoing(lastTurn, answered) : READING) : null;
   const focus: PassageFocus | null =
     opened === null ? null : { ...opened.ref, request: opened.request };
 

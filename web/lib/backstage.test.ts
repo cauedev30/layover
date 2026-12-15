@@ -457,7 +457,9 @@ describe("nowDoing", () => {
   });
 
   it("follows the policy, the decision, the refund and a plain model call", () => {
-    expect(nowDoing(turn([model(), policy()]))).toBe("Registrando a decisão…");
+    // Before the agent's notice is on screen nobody has decided yet; after it, the only way on is a decision.
+    expect(nowDoing(turn([model(), policy()]))).toBe("Chamando uma pessoa para decidir…");
+    expect(nowDoing(turn([model(), policy()]), true)).toBe("Registrando a decisão…");
     expect(nowDoing(turn([model(), policy({ outcome: "auto" })]))).toBe("Pagando o reembolso…");
     expect(nowDoing(turn([model(), policy({ outcome: "denied" })]))).toBe("Escrevendo a resposta…");
     expect(nowDoing(turn([model(), policy(), approval()]))).toBe("Pagando o reembolso…");
