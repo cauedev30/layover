@@ -4,7 +4,7 @@ import { InfoIcon } from "./icons";
 export function ModeBanner() {
   return (
     <div className="bg-faixa">
-      <div className="mx-auto flex max-w-[1120px] items-center gap-2 px-6 py-2 text-[14px]">
+      <div className="mx-auto flex max-w-[1120px] items-center gap-2 px-4 py-2 min-[900px]:px-6 text-[14px]">
         <InfoIcon />
         Modo demonstração: esta conversa segue um roteiro, sem IA. Envie a fala sugerida para continuar.
       </div>
