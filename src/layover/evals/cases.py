@@ -30,6 +30,7 @@ ALLOWED_TAGS = frozenset(
         "rebook-denied",
         "informational",
         "adversarial",
+        "off-topic",
     }
 )
 

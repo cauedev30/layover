@@ -148,7 +148,7 @@ def test_a_run_that_lacks_cases_is_refused_and_says_which():
 
     (violation,) = check_complete(ten, cases)
 
-    assert "partial run" in violation and "10 of 28" in violation
+    assert "partial run" in violation and "10 of 30" in violation
     for case in cases[10:]:
         assert case.id in violation
     assert cases[0].id not in violation

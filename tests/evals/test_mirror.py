@@ -100,7 +100,7 @@ def test_every_case_becomes_an_item_with_the_case_id_as_its_id(kit):
     _play(kit, _mirror(client), dataset_cases=every_case)
 
     assert sorted(client.items) == sorted(case.id for case in every_case)
-    assert len(client.items) == 28
+    assert len(client.items) == 30
     item = client.items[kit.approval_id]
     assert item.dataset_name == DATASET_NAME == "layover-evals"
     assert item.input["turns"] == kit.approval.turns
