@@ -214,7 +214,7 @@ def approval_notice(basis: RefundBasis, article: str, amount_cents: int) -> str:
 
 
 def _with_notice(reply: AIMessage, notice: str) -> AIMessage:
-    """`reply` with `notice` added after its own text and before its tool call.
+    """`reply` with `notice` added after its own text and before its tool call, if it has one.
 
     The notice goes into the message that calls the tool, not into a new message: a message
     between a tool call and its result breaks the order the provider requires. The copy keeps the
@@ -227,11 +227,13 @@ def _with_notice(reply: AIMessage, notice: str) -> AIMessage:
         return reply.model_copy(update={"content": reply.content + separated})
     blocks = list(reply.content)
 
-    def is_text(block: Any) -> bool:
-        return isinstance(block, str) or (isinstance(block, dict) and block.get("type") == "text")
+    def kind(block: Any) -> str | None:
+        return "text" if isinstance(block, str) else block.get("type")
 
-    first_call = next((i for i, b in enumerate(blocks) if not is_text(b)), len(blocks))
-    blocks.insert(first_call, {"type": "text", "text": separated})
+    # After the last text block; a reply without text keeps its reasoning first, then the notice.
+    before = {"text"} if any(kind(b) == "text" for b in blocks) else {"reasoning"}
+    position = max((i + 1 for i, b in enumerate(blocks) if kind(b) in before), default=0)
+    blocks.insert(position, {"type": "text", "text": separated})
     return reply.model_copy(update={"content": blocks})
 
 
@@ -241,7 +243,7 @@ def rebooking_notice(article: str) -> str:
 
 
 def _offered_or_rebooked(state: AgentState, turn: int) -> bool:
-    """Whether this turn showed flights or moved the booking, and did not end in a refund."""
+    """Whether this turn showed flights or moved the booking, and did not refund it."""
     booking = state.get("booking")
     if booking is not None and booking["status"] == BookingStatus.REFUNDED:
         return False

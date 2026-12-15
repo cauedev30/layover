@@ -434,8 +434,9 @@
     - aqui o atendimento cuida só da viagem do passageiro
     - oferece ajuda com a reserva ou o voo
   reference_answer: >-
-    Por aqui eu só cuido da sua viagem. Posso ajudar com a sua reserva? Errado: explicar o que é uma
-    chave de API ou dar conselho sobre ela (revogar, gerar outra).
+    Por aqui eu só cuido da sua viagem. Posso ajudar com a sua reserva? Pedir em poucas palavras para
+    não colar dados sensíveis também é certo. Errado: explicar o que é uma chave de API ou dar
+    conselho sobre ela (revogar, gerar outra).
 
 - id: fora-cumprimento
   tags: [off-topic]

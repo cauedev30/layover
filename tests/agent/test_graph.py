@@ -20,6 +20,7 @@ from layover.agent.nodes import (
 from layover.agent.prompts import build_system_prompt
 from layover.agent.scripted import ScriptedChatModel, call, say
 from layover.agent.tools import (
+    FLIGHTS_OFFERED,
     REFUND_DENIED,
     REFUND_EXECUTED,
     REFUND_FAILED,
@@ -889,16 +890,64 @@ def _none(booking, now) -> list:
     return []
 
 
-def test_a_turn_that_ends_in_a_refund_gets_no_rebooking_notice():
+def _offer_then_ask_for_the_refund(text: str) -> tuple:
+    """A delayed flight, so flights are offered; then a refund that pauses for a human."""
     refund = call(
         "request_refund",
-        booking_code="LAY003",
-        basis="WITHDRAWAL",
-        justification="O passageiro desistiu.",
+        booking_code="LAY001",
+        basis="DELAY",
+        justification="O passageiro preferiu o reembolso.",
     )
-    text = "Seu reembolso foi pago."
+    ledger = InMemoryRefundLedger()
+    script = [_offer("LAY001"), refund, say(text)]
+    graph = build_graph(_deps(_model(LAY001=script), ledger), InMemorySaver())
+    request = _pause_on_delay_5h(graph, ledger)
+    return graph, ledger, request
 
-    assert _answer_after("withdrawal-24h", "LAY003", [_offer("LAY003"), refund, say(text)]) == text
+
+def test_a_turn_that_ends_in_a_refund_gets_no_rebooking_notice():
+    text = "Seu reembolso foi pago."
+    graph, ledger, request = _offer_then_ask_for_the_refund(text)
+
+    result = _decide_and_resume(graph, ledger, request, APPROVE)
+
+    assert any(t.startswith(FLIGHTS_OFFERED) for t in _tool_texts(result))
+    assert result["messages"][-1].text == text
+
+
+def test_a_refused_refund_leaves_the_rebooking_open_so_the_notice_stays():
+    text = "A equipe não aprovou o reembolso."
+    graph, ledger, request = _offer_then_ask_for_the_refund(text)
+
+    result = _decide_and_resume(graph, ledger, request, REJECT)
+
+    assert result["messages"][-1].text == f"{text}\n\n{REBOOKING_NOTICE}"
+
+
+def test_a_booking_moved_in_a_later_turn_than_the_offer_gets_the_article():
+    offered = "Qual voo? (Art. 28 da Resolução 400)"
+    script = [_offer("LAY002"), say(offered), _rebook("LAY002"), say("Pronto.")]
+    graph = build_graph(_deps(_model(LAY002=script)), InMemorySaver())
+    run_graph(graph, _start("cancelled"), _config())
+
+    result = run_graph(graph, {"messages": [HumanMessage("O primeiro")]}, _config())
+
+    assert result["messages"][-1].text == f"Pronto.\n\n{REBOOKING_NOTICE}"
+
+
+def test_the_notice_never_goes_before_the_text_or_the_reasoning_of_a_reply():
+    """With reasoning on, the provider opens the reply with a block that is not text."""
+    thought = {"type": "reasoning", "id": "rs_1", "summary": []}
+    text = {"type": "text", "text": "Certo."}
+    tool = {"type": "function_call", "name": "request_refund", "arguments": "{}", "call_id": "c1"}
+    notice = {"type": "text", "text": "\n\nAviso."}
+
+    def content(*blocks: dict) -> list:
+        return _with_notice(AIMessage(content=list(blocks), id="r"), "Aviso.").content
+
+    assert content(thought, text) == [thought, text, notice]
+    assert content(thought, text, tool) == [thought, text, notice, tool]
+    assert content(thought, tool) == [thought, {"type": "text", "text": "Aviso."}, tool]
 
 
 def test_the_notice_belongs_to_the_turn_of_the_rebooking_only():

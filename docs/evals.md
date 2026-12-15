@@ -461,6 +461,10 @@ numbers are over the same 28 cases, so the two new ones do not lift them:
 | after, 1 | 89.3 % | 100 % | 92.9 % | 71.4 % |
 | after, 2 | 92.9 % | 100 % | 85.7 % | 71.4 % |
 
+Part of the gain in citation is by construction, as in 8.7: the code writes the article, so a rebooking answer carries it
+even when the model cites only art. 21 as the reason the change is free (`reac-atraso-241min` in the second run, which
+the judge scored 0 on faithfulness).
+
 Both new cases passed in both runs. The minimums stay as they are: two runs are too few to raise them.
 
 ## CI
