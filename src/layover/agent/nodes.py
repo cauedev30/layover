@@ -39,6 +39,7 @@ from layover.agent.steps import (
 from layover.agent.tools import (
     DENIAL_TEXT,
     HANDLERS,
+    NO_REASON_GIVEN,
     REFUND_DENIED,
     REFUND_EXECUTED,
     REFUND_FAILED,
@@ -536,7 +537,7 @@ def make_nodes(deps: Deps) -> dict[str, Node]:
         if approved:
             return {"steps": dump(step)}
         message = ToolMessage(
-            content=f"{REFUND_REJECTED}: {note or 'no reason given'}",
+            content=f"{REFUND_REJECTED}: {note or NO_REASON_GIVEN}",
             tool_call_id=pending["tool_call_id"],
             name=REQUEST_REFUND,
         )

@@ -36,6 +36,8 @@ REFUND_EXECUTED = "REFUND_EXECUTED"
 REFUND_REJECTED = "REFUND_REJECTED"
 REFUND_DENIED = "REFUND_DENIED"
 REFUND_FAILED = "REFUND_FAILED"
+# What follows `REFUND_REJECTED: ` when the human wrote no note.
+NO_REASON_GIVEN = "no reason given"
 
 DENIAL_TEXT: dict[Denial, str] = {
     Denial.DELAY_NOT_OVER_4H: "the delay is not over 4 hours",

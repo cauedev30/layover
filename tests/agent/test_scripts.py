@@ -9,6 +9,7 @@ from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from layover.agent.demo import Outcome, main, play
 from layover.agent.scripted import SCRIPT_ENDED, call, say
 from layover.agent.scripts import SCENARIO_SCRIPTS
+from layover.agent.tools import NO_REASON_GIVEN, REFUND_REJECTED
 from layover.citations import extract_articles
 from layover.domain.models import BookingStatus
 from layover.domain.refunds import RefundStatus
@@ -84,6 +85,20 @@ def test_delay_5h_rejected_refund_is_repeated_to_the_passenger_with_the_note():
     request = outcome.ledger.list()[0]
     assert request.decision_note
     assert request.decision_note in _reply_after_refund(outcome)
+
+
+@pytest.mark.parametrize("booking_code", ["LAY001", "LAY003", "LAY004"])
+def test_a_rejection_without_a_note_says_nothing_about_a_reason(booking_code):
+    # The chat's "Recusar" sends no note, so this is the usual rejection, not a corner case.
+    react = next(step for step in SCENARIO_SCRIPTS[booking_code] if callable(step))
+
+    silent = react(f"{REFUND_REJECTED}: {NO_REASON_GIVEN}").text
+    assert "Motivo" not in silent
+    assert NO_REASON_GIVEN not in silent
+    assert (
+        "Motivo informado: Documentos incompletos"
+        in react(f"{REFUND_REJECTED}: Documentos incompletos").text
+    )
 
 
 def test_delay_5h_rejection_does_not_offer_what_the_script_cannot_do():

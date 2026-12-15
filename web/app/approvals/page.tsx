@@ -14,7 +14,7 @@ export default function ApprovalsPage() {
   const { pending, decided, loaded, waking, deciding, error, decide } = useApprovals();
 
   return (
-    <main className="mx-auto max-w-[1120px] px-6 pt-10 pb-16">
+    <main className="mx-auto max-w-[1120px] px-4 pt-10 pb-16 min-[900px]:px-6">
       <div className="max-w-[880px]">
         <h1 className="text-[26px] leading-[1.2] font-semibold tracking-[-0.015em] min-[640px]:text-[32px]">
           Aprovações de reembolso

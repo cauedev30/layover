@@ -2,6 +2,9 @@ import type { MessageView } from "@/lib/api";
 import { formatArticle } from "@/lib/format";
 import { DocumentIcon, HoldingPatternIcon } from "./icons";
 
+const ARTICLE =
+  "inline-flex items-center gap-1.5 rounded-etiqueta bg-fundo px-2.5 py-1 text-[13px] font-semibold text-tinta";
+
 /** The agent's mark: a navy circle holding the holding-pattern logo. */
 export function AgentAvatar() {
   return (
@@ -11,7 +14,16 @@ export function AgentAvatar() {
   );
 }
 
-export function MessageBubble({ message }: { message: MessageView }) {
+/** One message. An article the Bastidores panel can show (`canOpen`) is a button that asks for it (`onOpenArticle`). */
+export function MessageBubble({
+  message,
+  canOpen,
+  onOpenArticle,
+}: {
+  message: MessageView;
+  canOpen: (article: string) => boolean;
+  onOpenArticle: (article: string) => void;
+}) {
   if (message.role === "passenger") {
     return (
       <div className="grid max-w-[600px] min-w-0 gap-1.5 justify-self-end justify-items-end">
@@ -33,15 +45,25 @@ export function MessageBubble({ message }: { message: MessageView }) {
         <p className="whitespace-pre-line">{message.text}</p>
         {message.articles.length > 0 && (
           <div className="mt-3 flex flex-wrap gap-2">
-            {message.articles.map((article) => (
-              <span
-                key={article}
-                className="inline-flex items-center gap-1.5 rounded-etiqueta bg-fundo px-2.5 py-1 text-[13px] font-semibold text-tinta"
-              >
-                <DocumentIcon />
-                {formatArticle(article)}
-              </span>
-            ))}
+            {message.articles.map((article) =>
+              canOpen(article) ? (
+                <button
+                  key={article}
+                  type="button"
+                  onClick={() => onOpenArticle(article)}
+                  className={`${ARTICLE} cursor-pointer hover:bg-aprovado-fundo`}
+                >
+                  <DocumentIcon />
+                  {formatArticle(article)}
+                  <span className="sr-only">, ver o trecho nos Bastidores</span>
+                </button>
+              ) : (
+                <span key={article} className={ARTICLE}>
+                  <DocumentIcon />
+                  {formatArticle(article)}
+                </span>
+              ),
+            )}
           </div>
         )}
       </div>

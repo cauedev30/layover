@@ -280,7 +280,11 @@ Each node records what it did, and the conversation view returns the record as `
 `web/lib/backstage.ts`). The graph in that panel is drawn by hand in `web/lib/graph-layout.ts` (node positions and
 edge paths); a test compares it with `web/lib/agent-graph.json`, so a node or edge added to the code breaks the
 test until it is placed. The panel shows actions and data (the tools called, the passages found, the
-policy's verdict, the human's decision), not a "reasoning" of the model, so it can be audited.
+policy's verdict, the human's decision), not a "reasoning" of the model, so it can be audited. Each step is one
+row in plain words, with the technical side (the tool's code name, arguments, result) folded under a button.
+One thing in it reads text: the panel tells apart the results of three tools by how their text starts
+(`REBOOKED`, "Alternative flights" and "Booking not found", in `web/lib/backstage.ts`). `tests/agent/test_tools.py`
+pins those starts, so a changed wording fails there and not silently in the panel.
 
 **Why record instead of reading the checkpoint history.** Three reasons: the history has no structured
 passages or policy verdict (only the text the model read); it would be read again on every poll of the screen;
@@ -296,7 +300,7 @@ model step (zero in `scripted` mode, like the conversation's usage).
 
 | `kind` | Node | What it records |
 |---|---|---|
-| `model` | `agent` | tokens in and out, the names of the tools asked for, and `limited` (the turn's call limit, the deadline or an exhausted credit stopped it: no call, zero tokens; the panel says "Modelo parou: limite atingido (chamadas, tempo ou crédito)") |
+| `model` | `agent` | tokens in and out, the names of the tools asked for, and `limited` (the turn's call limit, the deadline or an exhausted credit stopped it: no call, zero tokens; the panel's row says "Parou no limite") |
 | `tool` | `tools` (or `agent`) | one per call: tool, arguments, `ok`, the result (cut at 600 characters) and, for `search_rules`, the passages (article, heading, text cut at 400). `ok` is false for a refused call: bad arguments, an unknown tool, `request_refund` next to another tool, a search past the deadline. A call whose JSON the provider could not parse is answered by `agent`, so its step says `node="agent"` |
 | `policy` | `check_refund` | the verdict: booking, basis, eligibility, denial, amount, article, the approval limit, and `outcome` (`denied`, `auto`, `needs_approval`, `already_paid`, `invalid`). The fields come from `RefundAssessment` and the request, never from the tool text |
 | `approval` | `human_approval` | `approved`, the human's `note` as given, and `waited_seconds` |
@@ -467,14 +471,39 @@ What the screen does with the demo's limits (see "The demo's limits"):
 
 - **A scripted conversation takes only its suggested line.** The fake model does not read what the passenger
   writes, so free text would get an answer out of context. In `mode === "scripted"` `ChatScreen` renders
-  `ScriptedComposer` instead of `Composer`: no text field, one button with the next line under the label
-  "Próxima fala do roteiro", "Aguardando a decisão do atendente" while the conversation waits or runs, and
-  "Fim do roteiro." with a link back to the picker when no line is left. A `live` conversation keeps the
-  `Composer`, with the line as a shortcut. The banner under the header (`ModeBanner`) says the conversation follows a
-  script and asks for the suggested line; it does not say why the conversation is scripted, because the API does
-  not say.
+  `ScriptedComposer` instead of `Composer`: no text field. The first line is not in the composer: while the
+  conversation is empty it is a card (`FirstMessage`, "Comece com esta mensagem:") with one button,
+  "Enviar mensagem". From the second line on, the one action is a button with the next line under the label
+  "Próxima fala do roteiro". The composer says "Esperando a sua decisão" while a refund waits,
+  "O agente está trabalhando" while the agent runs with no line left to offer, and "Fim do roteiro." with a link,
+  "Trocar de caso", when no line is left (the same link is at the top of the page). A `live` conversation keeps the
+  `Composer`, with the line as a shortcut; its first line is also the card, with the text field under it. The banner
+  under the header (`ModeBanner`) says the conversation follows a script and asks for the suggested line; it does
+  not say why the conversation is scripted, because the API does not say.
 - **`409 turn_limit_reached`** is translated like the other codes ("Esta conversa chegou ao limite de mensagens da
   demonstração. Escolha outra situação para começar uma nova."), and the text typed goes back to the input.
+- **Live steps.** The API answers a message or a decision only when the graph stops, which takes seconds. While one
+  of ours is in flight, `useConversation` polls `GET /api/conversations/{id}` every second (`LIVE_POLL_MS`) and
+  shows only the steps that are new, never fewer than the screen already has, so the Bastidores panel and the
+  line "Buscando na Resolução 400…" move while the agent works. The status and the pending refund are not taken
+  from that poll: while our request runs, the server's view is the state before it ends (after a decision the graph
+  is still paused until the resume runs), so using it would bring the decision card back. The page keeps
+  `running` itself until the answer arrives. When the conversation waits for a human, or runs a request that is not
+  ours, the poll takes the whole view (every 3 s while it waits for a person). If a send gets `409 conversation_busy`
+  (another request holds the conversation), the page waits one second and sends again once, with no poll meanwhile
+  (a poll takes the lease when it is free, and the resend would be refused again). The 409 says the message was
+  not accepted, so the resend cannot duplicate it. If the second try is refused too, the page shows the error and
+  waits for the other request. A failure that does not say whether the message was accepted (no connection, a 5xx)
+  is checked before the text goes back to the input: if the server has the message, the page keeps it and follows
+  the run, because sending again would put it in the conversation twice.
+- **The decision in the chat.** While a refund waits, the thread shows `DecisionCard`: "Aprovar R$ 1.240,00" and
+  "Recusar" (the amount comes from `pending_refund`, the limit from the policy step). It calls the same route as the
+  approvals page, `POST /api/approvals/{id}/decision`, with no note: the passenger's text then does not talk about
+  a reason nobody gave (the approvals page is where a refusal can carry one). The ledger decides who wins: it records
+  the first decision and the graph resumes with what the ledger says, so a double click, or the chat and the
+  approvals page deciding at the same moment, pay once. After the call the page fetches the conversation whether
+  it worked or not, because someone else may have decided. The card takes no focus when it shows, and none after a
+  failed decision: Enter pressed by habit must not pay.
 - **No polling in a hidden tab.** `useConversation` and `useApprovals` poll through one helper,
   `web/lib/pollWhileVisible.ts`: a chain of timeouts (the next poll starts after the last one ended, never two at
   once) that schedules nothing while `document.visibilityState` is `"hidden"` and polls at once when the tab shows
@@ -499,7 +528,8 @@ calls `fetch`; it turns every error answer into an `ApiError` with the API's err
 The lower the kind, the faster and the more precise a failure is; the higher, the more it proves that the pieces
 work together. The end-to-end tests are the slowest (a browser, the API and the database, and polling that takes
 seconds), so they cover the stories that matter (the central story, one payment under a double click and under two
-approvers, the rejection, the other three scenarios, a phone-sized screen) and leave the rules to the layers below.
+approvers, the decision in the chat and on the approvals page at the same moment, the rejection, a click on a cited
+article, the other three scenarios, a phone-sized screen) and leave the rules to the layers below.
 In CI the `e2e` job starts the whole product with `docker compose up` and runs them against it.
 
 ## Three layers of decision

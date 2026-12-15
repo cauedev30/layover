@@ -38,8 +38,17 @@ export const SCENARIOS = {
 
 type Scenario = (typeof SCENARIOS)[keyof typeof SCENARIOS];
 
-/** What the passenger reads while the refund waits for a human (the refund scenario's amount). */
-export const PENDING_TEXT = "Seu pedido de reembolso de R$ 1.240,00 está em análise";
+/** The title of the card that stops the chat while a refund waits for a decision. */
+export const DECISION_TEXT = "O agente parou. Agora a decisão é sua.";
+
+/** The refund scenario's amount, as the approve button writes it. */
+export const APPROVE_NAME = "Aprovar R$ 1.240,00";
+
+/** What the composer says in place of the line while a refund waits. */
+export const WAITING_COMPOSER_TEXT = "Esperando a sua decisão";
+
+/** What the passenger is told when the refund was refused and nobody gave a reason. */
+export const REJECTED_TEXT = "Um atendente analisou o seu pedido e não aprovou o reembolso.";
 
 /** What the agent says once the refund is paid. */
 export const PAID_TEXT = "foi concluído";
@@ -61,22 +70,38 @@ export async function startScenario(page: Page, scenario: Scenario): Promise<str
 }
 
 /**
- * Sends the passenger's next suggested line by clicking it. The click waits until the composer is
- * enabled, so one line goes after the agent has answered the one before.
+ * Sends the passenger's next line. The first one is a card with the line and the button "Enviar mensagem" (the
+ * button's name does not carry the line, so the card is checked first); the next ones are buttons named by the
+ * line. The click waits until the composer is enabled, so one line goes after the agent has answered the one before.
  */
 export async function say(page: Page, line: string): Promise<void> {
-  await page.getByRole("button", { name: line, exact: true }).click();
+  const first = page.getByRole("button", { name: "Enviar mensagem" });
+  const next = page.getByRole("button", { name: line, exact: true });
+  await expect(first.or(next)).toBeVisible();
+  if (await first.isVisible()) {
+    await expect(page.locator("q").filter({ hasText: line })).toBeVisible();
+    await first.click();
+  } else {
+    await next.click();
+  }
   await expect(page.getByRole("log").getByText(line, { exact: true })).toBeVisible();
 }
 
 /**
- * In a scripted conversation the only action is the next suggested line (a button, no text field). The wait for
- * the attendant shows the same words the live composer used as its placeholder.
+ * The thread stopped at the decision card and the composer says it waits. In a scripted conversation there
+ * is no text field and no line on offer.
  */
 export async function expectWaitingForHuman(page: Page): Promise<void> {
-  await expect(page.getByText("Aguardando a decisão do atendente")).toBeVisible();
+  await expect(page.getByText(DECISION_TEXT)).toBeVisible();
+  await expect(page.getByText(WAITING_COMPOSER_TEXT)).toBeVisible();
   await expect(page.getByRole("textbox")).toHaveCount(0);
   await expect(page.getByText("Próxima fala do roteiro")).toHaveCount(0);
+}
+
+/** Decides in the chat, with the card's own buttons. */
+export async function decideInChat(page: Page, decision: "approve" | "reject"): Promise<void> {
+  const name = decision === "approve" ? APPROVE_NAME : "Recusar";
+  await page.getByRole("button", { name, exact: true }).click();
 }
 
 /** The next suggested line is on offer and can be sent. */
@@ -103,7 +128,7 @@ export async function sayBoth(page: Page, scenario: Scenario): Promise<void> {
 export async function playToApproval(page: Page): Promise<string> {
   const id = await startScenario(page, SCENARIOS.refund);
   await say(page, SCENARIOS.refund.lines[0]);
-  await expect(page.getByText(PENDING_TEXT)).toBeVisible();
+  await expect(page.getByText(DECISION_TEXT)).toBeVisible();
   return id;
 }
 
@@ -168,6 +193,21 @@ export async function expectPaidOnce(
     own.map((item) => item.status),
     "one refund request for the conversation, paid",
   ).toEqual(["EXECUTED"]);
+}
+
+/** Asserts, through the API, that the conversation has exactly one refund request and that it was refused. */
+export async function expectRejectedOnce(
+  request: APIRequestContext,
+  conversationId: string,
+): Promise<void> {
+  const response = await request.get(`${API_URL}/api/approvals`);
+  expect(response.ok()).toBe(true);
+  const all = (await response.json()) as (WaitingRequest & { status: string })[];
+  const own = all.filter((item) => item.conversation_id === conversationId);
+  expect(
+    own.map((item) => item.status),
+    "one refund request for the conversation, refused",
+  ).toEqual(["REJECTED"]);
 }
 
 /** Leaves the waiting queue as the test found it: rejects the request of one conversation, if any. */

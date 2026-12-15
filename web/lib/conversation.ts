@@ -13,10 +13,6 @@ export function shouldPoll(status: Status): boolean {
   return status === "awaiting_approval" || status === "running";
 }
 
-export function agentReplies(conversation: ConversationView): number {
-  return conversation.messages.filter((message) => message.role === "agent").length;
-}
-
 /** The pill at the top of the booking card. A settled booking says so instead of the flight. */
 export function bookingSituation(booking: ConversationView["booking"]): {
   label: string;

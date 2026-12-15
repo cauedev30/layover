@@ -1,11 +1,14 @@
 import { describe, expect, it } from "vitest";
 import type { MessageView, Step } from "./api";
 import {
+  approvalLimit,
   conversationTotals,
+  currentNode,
   denialReason,
+  findPassage,
   litPath,
-  policyView,
-  stepLabel,
+  nowDoing,
+  rowsOf,
   toolName,
   turnSummary,
   turnsOf,
@@ -277,9 +280,7 @@ describe("toolName and denialReason", () => {
     expect(denialReason("DELAY_NOT_OVER_4H")).toBe("O atraso não passa de 4 horas.");
     expect(denialReason("FLIGHT_NOT_DISRUPTED")).toBe("O voo está no horário.");
     expect(denialReason("BASIS_MISMATCH")).toBe("O voo teve problema, mas não o que foi alegado.");
-    expect(denialReason("WITHDRAWAL_WINDOW_EXPIRED")).toBe(
-      "O prazo de 24 horas para desistir já passou.",
-    );
+    expect(denialReason("WITHDRAWAL_WINDOW_EXPIRED")).toBe("O prazo de 24 horas para desistir já passou.");
     expect(denialReason("WITHDRAWAL_TOO_CLOSE_TO_DEPARTURE")).toBe(
       "A compra foi feita a menos de 7 dias do embarque.",
     );
@@ -289,102 +290,29 @@ describe("toolName and denialReason", () => {
   });
 });
 
-describe("stepLabel", () => {
-  it("says what the model did", () => {
-    expect(stepLabel(model())).toBe("Modelo respondeu ao passageiro");
-    expect(stepLabel(model({ tool_calls: ["get_booking"] }))).toBe(
-      "Modelo pediu a ferramenta “Consultar a reserva”",
-    );
-    expect(stepLabel(model({ tool_calls: ["get_booking", "search_rules"] }))).toBe(
-      "Modelo pediu a ferramenta “Consultar a reserva” +1",
-    );
-    expect(stepLabel(model({ limited: true }))).toBe(
-      "Modelo parou: limite atingido (chamadas, tempo ou crédito)",
-    );
-  });
-
-  it("names the tool", () => {
-    expect(stepLabel(tool({ tool: "search_rules" }))).toBe("Buscar na Resolução 400");
-    expect(stepLabel(tool({ tool: "teleport" }))).toBe("teleport");
-  });
-
-  it("names the policy check, the decision and the refund", () => {
-    expect(stepLabel(policy())).toBe("Política de reembolso");
-    expect(stepLabel(approval())).toBe("Um atendente aprovou");
-    expect(stepLabel(approval({ approved: false }))).toBe("Um atendente recusou");
-    expect(stepLabel(refund())).toBe("Reembolso de R$ 1.240,00 pago");
-    expect(stepLabel(refund({ outcome: "replayed" }))).toBe("Reembolso de R$ 1.240,00 já estava pago");
-    expect(stepLabel(refund({ outcome: "failed" }))).toBe("Reembolso não feito");
-  });
-});
-
-describe("policyView", () => {
-  it("shows the amount, the basis and the limit for a refund that waits for a human", () => {
-    expect(policyView(policy())).toEqual({
-      label: "Precisa de aprovação",
-      tone: "espera",
-      rows: [
-        ["Valor", "R$ 1.240,00"],
-        ["Base", "Resolução 400, art. 21, I"],
-        ["Limite", "R$ 500,00 sem aprovação"],
-      ],
-    });
-  });
-
-  it("calls an automatic approval by its name, in the paid colours", () => {
-    const view = policyView(policy({ outcome: "auto", amount_cents: 30_000 }));
-    expect([view.label, view.tone]).toEqual(["Aprovado sem humano", "liberado"]);
-    expect(view.rows[0]).toEqual(["Valor", "R$ 300,00"]);
-  });
-
-  it("gives the reason and the basis for a denial, and no amount", () => {
-    const view = policyView(
-      policy({ outcome: "denied", denial: "DELAY_NOT_OVER_4H", amount_cents: null }),
-    );
-    expect([view.label, view.tone]).toEqual(["Sem direito", "recusado"]);
-    expect(view.rows).toEqual([
-      ["Motivo", "O atraso não passa de 4 horas."],
-      ["Base", "Resolução 400, art. 21, I"],
-    ]);
-  });
-
-  it("has the fallback reason for a denial the code did not name", () => {
-    const view = policyView(policy({ outcome: "denied", denial: null, article: null }));
-    expect(view.rows).toEqual([["Motivo", "Não há direito a reembolso neste caso."]]);
-  });
-
-  it("gives a reason only for a denial, not for an already paid refund", () => {
-    const view = policyView(policy({ outcome: "already_paid", denial: "ALREADY_REFUNDED" }));
-    expect(view.rows.map(([label]) => label)).not.toContain("Motivo");
-  });
-
-  it("labels the two other outcomes", () => {
-    expect(policyView(policy({ outcome: "already_paid", denial: "ALREADY_REFUNDED" }))).toMatchObject({
-      label: "Já reembolsado",
-      tone: "liberado",
-    });
-    expect(policyView(policy({ outcome: "invalid", amount_cents: null }))).toMatchObject({
-      label: "Pedido inválido",
-      tone: "recusado",
-    });
-  });
-
-  it("leaves out what the code did not know", () => {
-    const view = policyView(policy({ amount_cents: null, article: null }));
-    expect(view.rows).toEqual([["Limite", "R$ 500,00 sem aprovação"]]);
-  });
-});
-
 describe("turnSummary and conversationTotals", () => {
   const steps = [model({ cost_usd: 0.0002 }), tool(), model({ cost_usd: 0.0002 })];
 
-  it("counts the steps in scripted mode", () => {
+  it("counts the rows the visitor sees in scripted mode", () => {
     expect(turnSummary(turn(steps), "active", "scripted")).toBe("3 passos");
     expect(turnSummary(turn([model()]), "active", "scripted")).toBe("1 passo");
   });
 
-  it("adds the cost in live mode", () => {
+  it("counts a tool request and its tool as one row, not two", () => {
+    const asked = [model({ tool_calls: ["get_booking"] }), tool(), model()];
+    expect(turnSummary(turn(asked), "active", "scripted")).toBe("2 passos");
+  });
+
+  it("adds the cost of the model calls in live mode", () => {
     expect(turnSummary(turn(steps), "active", "live")).toBe("3 passos, US$ 0,0004");
+    const asked = [model({ tool_calls: ["get_booking"] }), tool(), model()];
+    expect(turnSummary(turn(asked), "active", "live")).toBe("2 passos, US$ 0,0002");
+  });
+
+  it("says the last turn is in progress while the agent runs, and only that one", () => {
+    expect(turnSummary(turn(steps), "running", "live")).toBe("em andamento");
+    expect(turnSummary(turn([], {}), "running", "scripted")).toBe("em andamento");
+    expect(turnSummary(turn(steps, { last: false }), "running", "scripted")).toBe("3 passos");
   });
 
   it("says the last turn is stopped at the approval during the pause", () => {
@@ -399,5 +327,475 @@ describe("turnSummary and conversationTotals", () => {
     expect(totals.calls).toBe(3);
     expect(totals.tokens).toBe(780 + 22 + 780 + 22 + 100 + 10);
     expect(totals.costUsd).toBeCloseTo(0.0005, 10);
+  });
+});
+
+describe("turnsOf with working", () => {
+  const messages = [passenger("Oi"), agent("Olá"), passenger("Meu voo atrasou.")];
+
+  it("creates the turn of the last message when it has no steps yet, and marks it last", () => {
+    const turns = turnsOf([model({ turn: 1 })], messages, true);
+    expect(turns.map((t) => [t.number, t.steps.length, t.last, t.passenger])).toEqual([
+      [1, 1, false, "Oi"],
+      [2, 0, true, "Meu voo atrasou."],
+    ]);
+  });
+
+  it("creates the first turn of a conversation with no steps at all", () => {
+    const [only] = turnsOf([], [passenger("Oi")], true);
+    expect(only).toMatchObject({ number: 1, steps: [], passenger: "Oi", last: true });
+  });
+
+  it("adds nothing when the turn already has steps, when not working or with no passenger message", () => {
+    expect(turnsOf([model({ turn: 1 }), model({ turn: 2 })], messages, true)).toHaveLength(2);
+    expect(turnsOf([model({ turn: 1 })], messages)).toHaveLength(1);
+    expect(turnsOf([], [], true)).toEqual([]);
+    expect(turnsOf([], [agent("Olá")], true)).toEqual([]);
+  });
+});
+
+describe("litPath while running", () => {
+  it("lights the arrow to the tools when the model just asked for one", () => {
+    const path = litPath(turn([model({ tool_calls: ["get_booking"] })]), "running");
+    expect(path.edges).toEqual([
+      ["__start__", "agent"],
+      ["agent", "tools"],
+    ]);
+  });
+
+  it("lights the arrow to the policy when the model asked only for the refund", () => {
+    const path = litPath(turn([model({ tool_calls: ["request_refund"] })]), "running");
+    expect(path.edges).toContainEqual(["agent", "check_refund"]);
+  });
+
+  it("does not light the rejection arrow before an approval step says so", () => {
+    const path = litPath(turn([model(), policy()], { number: 2 }), "running");
+    expect(path.edges).toContainEqual(["check_refund", "human_approval"]);
+    expect(path.edges).not.toContainEqual(["human_approval", "agent"]);
+    expect(path.edges).not.toContainEqual(["human_approval", "execute_refund"]);
+  });
+
+  it("adds no arrow when the last step is not a model call that asked for a tool", () => {
+    const path = litPath(turn([model({ tool_calls: ["get_booking"] }), tool()]), "running");
+    expect(path.edges).toEqual([
+      ["__start__", "agent"],
+      ["agent", "tools"],
+      ["tools", "agent"],
+    ]);
+  });
+});
+
+describe("currentNode", () => {
+  it("is null unless the last turn is running", () => {
+    expect(currentNode(turn([]), "active")).toBeNull();
+    expect(currentNode(turn([]), "awaiting_approval")).toBeNull();
+    expect(currentNode(turn([], { last: false }), "running")).toBeNull();
+  });
+
+  it("is the agent with no steps", () => {
+    expect(currentNode(turn([]), "running")).toBe("agent");
+  });
+
+  it("follows what the model asked for", () => {
+    const running = (tool_calls: string[]) => currentNode(turn([model({ tool_calls })]), "running");
+    expect(running(["get_booking"])).toBe("tools");
+    expect(running(["request_refund"])).toBe("check_refund");
+    // route_after_agent: with other calls the refund goes through `tools` too.
+    expect(running(["request_refund", "get_booking"])).toBe("tools");
+    expect(running(["get_booking", "request_refund"])).toBe("tools");
+    expect(running([])).toBe("agent");
+  });
+
+  it("goes back to the agent after a tool", () => {
+    expect(currentNode(turn([model(), tool()]), "running")).toBe("agent");
+  });
+
+  it("follows the policy outcome", () => {
+    const after = (outcome: Of<"policy">["outcome"]) =>
+      currentNode(turn([model(), policy({ outcome })]), "running");
+    expect(after("needs_approval")).toBe("human_approval");
+    expect(after("auto")).toBe("execute_refund");
+    expect(after("denied")).toBe("agent");
+    expect(after("already_paid")).toBe("agent");
+    expect(after("invalid")).toBe("agent");
+  });
+
+  it("follows the person's decision, then the refund", () => {
+    const base = [model(), policy()];
+    expect(currentNode(turn([...base, approval()]), "running")).toBe("execute_refund");
+    expect(currentNode(turn([...base, approval({ approved: false })]), "running")).toBe("agent");
+    expect(currentNode(turn([...base, approval(), refund()]), "running")).toBe("agent");
+  });
+});
+
+describe("nowDoing", () => {
+  it("reads the message when there are no steps", () => {
+    expect(nowDoing(turn([]))).toBe("Lendo a mensagem…");
+  });
+
+  it("says what the tool the model asked for is doing", () => {
+    const asking = (...tool_calls: string[]) => nowDoing(turn([model({ tool_calls })]));
+    expect(asking("get_booking")).toBe("Consultando a reserva…");
+    expect(asking("search_rules")).toBe("Buscando na Resolução 400…");
+    expect(asking("list_rebooking_options")).toBe("Procurando outros voos…");
+    expect(asking("rebook")).toBe("Trocando a passagem…");
+    expect(asking("request_refund")).toBe("Conferindo o direito e o valor…");
+    expect(asking("get_booking", "search_rules")).toBe("Consultando a reserva…");
+  });
+
+  it("falls back to thinking for a tool without a phrase or a refund among other calls", () => {
+    expect(nowDoing(turn([model({ tool_calls: ["teleport"] })]))).toBe("Pensando no próximo passo…");
+    expect(nowDoing(turn([model({ tool_calls: ["request_refund", "get_booking"] })]))).toBe(
+      "Pensando no próximo passo…",
+    );
+  });
+
+  it("thinks about the next step after a tool", () => {
+    expect(nowDoing(turn([model({ tool_calls: ["get_booking"] }), tool()]))).toBe(
+      "Pensando no próximo passo…",
+    );
+  });
+
+  it("follows the policy, the decision, the refund and a plain model call", () => {
+    // Before the agent's notice is on screen nobody has decided yet; after it, the only way on is a decision.
+    expect(nowDoing(turn([model(), policy()]))).toBe("Chamando uma pessoa para decidir…");
+    expect(nowDoing(turn([model(), policy()]), true)).toBe("Registrando a decisão…");
+    expect(nowDoing(turn([model(), policy({ outcome: "auto" })]))).toBe("Pagando o reembolso…");
+    expect(nowDoing(turn([model(), policy({ outcome: "denied" })]))).toBe("Escrevendo a resposta…");
+    expect(nowDoing(turn([model(), policy(), approval()]))).toBe("Pagando o reembolso…");
+    expect(nowDoing(turn([model(), policy(), approval({ approved: false })]))).toBe("Escrevendo a resposta…");
+    expect(nowDoing(turn([model(), policy(), approval(), refund()]))).toBe("Escrevendo a resposta…");
+    expect(nowDoing(turn([model()]))).toBe("Escrevendo a resposta…");
+  });
+});
+
+const passage = (article: string | null, text = "Texto") => ({ article, heading: "Título", text });
+
+describe("rowsOf", () => {
+  it("makes one row per tool, with the model call that asked for it as the detail", () => {
+    const asked = model({ tool_calls: ["get_booking"] });
+    const t = tool();
+    const [row] = rowsOf(turn([asked, t]), "active");
+    expect(row).toEqual({
+      kind: "tool",
+      node: "tools",
+      title: "Consultou a reserva",
+      caption: "Leu o voo, o preço e a data da compra.",
+      tag: null,
+      step: t,
+      model: asked,
+    });
+  });
+
+  it("puts the model call on the first row only when it asked for two tools", () => {
+    const asked = model({ tool_calls: ["get_booking", "search_rules"] });
+    const rows = rowsOf(
+      turn([asked, tool(), tool({ tool: "search_rules", passages: [passage("21")] })]),
+      "active",
+    );
+    expect(rows.map((r) => r.model)).toEqual([asked, null]);
+  });
+
+  it("gives no row to a model call whose tool has not finished", () => {
+    expect(rowsOf(turn([model({ tool_calls: ["get_booking"] })]), "running")).toEqual([]);
+    expect(rowsOf(turn([]), "running")).toEqual([]);
+  });
+
+  it("counts each model call once across the rows", () => {
+    const steps = [
+      model({ tool_calls: ["get_booking", "search_rules"], cost_usd: 1 }),
+      tool(),
+      tool({ tool: "search_rules", passages: [passage("21")] }),
+      model({ tool_calls: ["request_refund"], cost_usd: 2 }),
+      policy({ outcome: "needs_approval" }),
+      model({ cost_usd: 4 }),
+    ];
+    const rows = rowsOf(turn(steps), "active");
+    const calls = rows.flatMap((r) => (r.model ? [r.model] : r.step?.kind === "model" ? [r.step] : []));
+    expect(calls.map((c) => c.cost_usd)).toEqual([1, 2, 4]);
+  });
+
+  describe("tool rows", () => {
+    const only = (step: Of<"tool">) => {
+      const [row] = rowsOf(turn([step]), "active");
+      return [row.title, row.caption, row.tag];
+    };
+    const rag = { text: "RAG", tone: "aprovado" };
+
+    it("describes each tool", () => {
+      expect(only(tool())).toEqual(["Consultou a reserva", "Leu o voo, o preço e a data da compra.", null]);
+      expect(
+        only(tool({ tool: "list_rebooking_options", result: "Alternative flights for LAY001" })),
+      ).toEqual(["Procurou outros voos", "Listou os voos com lugar na mesma rota.", null]);
+      expect(only(tool({ tool: "rebook", result: "REBOOKED LAY001 to LAY009" }))).toEqual([
+        "Trocou a passagem",
+        "Passou a reserva para o voo escolhido.",
+        null,
+      ]);
+    });
+
+    it("says how many passages the search read", () => {
+      const search = (passages: Of<"tool">["passages"]) => tool({ tool: "search_rules", passages });
+      expect(only(search([passage("21"), passage("28"), passage("11")]))).toEqual([
+        "Buscou na Resolução 400",
+        "Procurou na norma e leu os 3 trechos mais próximos da pergunta.",
+        rag,
+      ]);
+      expect(only(search([passage("21")]))[1]).toBe(
+        "Procurou na norma e leu o trecho mais próximo da pergunta.",
+      );
+    });
+
+    it("has its own text for a search with no passages", () => {
+      for (const passages of [null, [], undefined]) {
+        expect(only(tool({ tool: "search_rules", passages }))).toEqual([
+          "Buscou na Resolução 400",
+          "Procurou na norma, mas nenhum trecho voltou.",
+          rag,
+        ]);
+      }
+    });
+
+    it("has its own text for a tool that ran and did not manage (the API says ok anyway)", () => {
+      expect(only(tool({ result: "Booking not found: LAY999" }))).toEqual([
+        "Consultou a reserva",
+        "Não achou reserva com esse código.",
+        null,
+      ]);
+      expect(only(tool({ tool: "list_rebooking_options", result: "No alternative flights" }))).toEqual([
+        "Procurou outros voos",
+        "Nenhum voo foi oferecido para esta reserva.",
+        null,
+      ]);
+      expect(only(tool({ tool: "rebook", result: "Cannot rebook this booking" }))).toEqual([
+        "Não trocou a passagem",
+        "O código não permitiu esta troca. A reserva continua como estava.",
+        null,
+      ]);
+    });
+
+    it("names the tool and says the code refused when ok is false, whatever the tool", () => {
+      expect(only(tool({ ok: false, tool: "rebook", result: "REBOOKED" }))).toEqual([
+        "Reacomodar em outro voo",
+        "O código recusou este pedido do modelo.",
+        null,
+      ]);
+      expect(only(tool({ ok: false, tool: "search_rules", passages: [passage("21")] }))[2]).toBeNull();
+    });
+
+    it("shows an unknown tool by its name with an empty caption", () => {
+      expect(only(tool({ tool: "teleport" }))).toEqual(["teleport", "", null]);
+    });
+  });
+
+  describe("policy rows", () => {
+    const code = { text: "Código, não IA", tone: "aprovado" };
+    const only = (step: Of<"policy">) => {
+      const [row] = rowsOf(turn([model({ tool_calls: ["request_refund"] }), step]), "active");
+      return row;
+    };
+
+    it("says a person is needed, with the article and the limit from the API", () => {
+      const step = policy();
+      expect(only(step)).toEqual({
+        kind: "policy",
+        node: "check_refund",
+        title: "Conferiu o direito e o valor",
+        caption: "Há direito (Art. 21, I), mas o valor passa de R$ 500,00. Precisa de uma pessoa.",
+        tag: code,
+        step,
+        model: expect.objectContaining({ kind: "model" }),
+      });
+    });
+
+    it("says the amount fits the limit", () => {
+      expect(only(policy({ outcome: "auto", approval_limit_cents: 80_000 })).caption).toBe(
+        "Há direito (Art. 21, I) e o valor cabe no limite de R$ 800,00.",
+      );
+    });
+
+    it("drops the parentheses when there is no article", () => {
+      expect(only(policy({ article: null })).caption).toBe(
+        "Há direito, mas o valor passa de R$ 500,00. Precisa de uma pessoa.",
+      );
+      expect(only(policy({ outcome: "auto", article: null })).caption).toBe(
+        "Há direito e o valor cabe no limite de R$ 500,00.",
+      );
+    });
+
+    it("gives the denial reason, and the fixed texts for already paid and invalid", () => {
+      expect(only(policy({ outcome: "denied", denial: "DELAY_NOT_OVER_4H" })).caption).toBe(
+        "O atraso não passa de 4 horas.",
+      );
+      expect(only(policy({ outcome: "already_paid" })).caption).toBe("A reserva já foi reembolsada.");
+      expect(only(policy({ outcome: "invalid" })).caption).toBe("O pedido veio incompleto.");
+      expect(only(policy({ outcome: "invalid" })).tag).toEqual(code);
+    });
+  });
+
+  describe("decision rows", () => {
+    const hitl = { text: "Human-in-the-loop", tone: "aprovado" };
+    const base = [model({ tool_calls: ["request_refund"] }), policy()];
+
+    it("says a person approved, and for how long the graph waited", () => {
+      const step = approval({ waited_seconds: 210 });
+      const row = rowsOf(turn([...base, step]), "active").at(-1);
+      expect(row).toEqual({
+        kind: "approval",
+        node: "human_approval",
+        title: "Uma pessoa aprovou",
+        caption: "O grafo ficou parado (3 min 30 s) e continuou de onde estava.",
+        tag: hitl,
+        step,
+        model: null,
+      });
+    });
+
+    it("drops the parentheses when the wait is unknown", () => {
+      const row = rowsOf(turn([...base, approval({ waited_seconds: null })]), "active").at(-1);
+      expect(row?.caption).toBe("O grafo ficou parado e continuou de onde estava.");
+    });
+
+    it("says a person refused, with the reason when there is one", () => {
+      const refused = (note: string | null) =>
+        rowsOf(turn([...base, approval({ approved: false, note })]), "active").at(-1);
+      expect(refused("Fora do prazo")).toMatchObject({
+        title: "Uma pessoa recusou",
+        caption: "O grafo ficou parado (3 min 30 s) e continuou de onde estava. Motivo: “Fora do prazo”.",
+      });
+      expect(refused(null)?.caption).toBe("O grafo ficou parado (3 min 30 s) e continuou de onde estava.");
+    });
+  });
+
+  describe("refund rows", () => {
+    it("says it paid once, and after an approval, even if the approval arrives repeated", () => {
+      const direct = rowsOf(turn([model(), policy({ outcome: "auto" }), refund()]), "active").at(-1);
+      expect(direct).toMatchObject({
+        kind: "refund",
+        node: "execute_refund",
+        title: "Pagou R$ 1.240,00",
+        caption: "Uma vez só.",
+        tag: null,
+        model: null,
+      });
+      const approved = rowsOf(turn([model(), policy(), approval(), refund()]), "active").at(-1);
+      expect(approved?.caption).toBe("Uma vez só, mesmo que a aprovação chegue repetida.");
+    });
+
+    it("has its own texts for a refund already paid and one that failed", () => {
+      const row = (outcome: Of<"refund">["outcome"]) =>
+        rowsOf(turn([model(), refund({ outcome })]), "active").at(-1);
+      expect(row("replayed")).toMatchObject({
+        title: "R$ 1.240,00 já estava pago",
+        caption: "Nada foi pago de novo.",
+        tag: null,
+      });
+      expect(row("failed")).toMatchObject({ title: "Reembolso não feito", caption: "Nada foi pago." });
+    });
+  });
+
+  describe("answer and limit rows", () => {
+    it("makes a row from the model call that answered, with no extra model", () => {
+      const answer = model();
+      const [row] = rowsOf(turn([answer]), "active");
+      expect(row).toEqual({
+        kind: "answer",
+        node: "agent",
+        title: "Respondeu ao passageiro",
+        caption: "Escreveu a resposta com o resultado em mãos.",
+        tag: null,
+        step: answer,
+        model: null,
+      });
+    });
+
+    it("makes a row for a model call stopped by a limit", () => {
+      const stopped = model({ limited: true });
+      const [row] = rowsOf(turn([stopped]), "active");
+      expect(row).toEqual({
+        kind: "limited",
+        node: "agent",
+        title: "Parou no limite",
+        caption: "Chegou ao limite de chamadas, tempo ou crédito.",
+        tag: null,
+        step: stopped,
+        model: null,
+      });
+    });
+  });
+
+  describe("pause row", () => {
+    const steps = [model({ tool_calls: ["request_refund"] }), policy()];
+
+    it("is the last row of the last turn while it waits for a person", () => {
+      const rows = rowsOf(turn(steps), "awaiting_approval");
+      expect(rows.map((r) => r.kind)).toEqual(["policy", "pause"]);
+      expect(rows.at(-1)).toEqual({
+        kind: "pause",
+        node: "human_approval",
+        title: "Parou e espera a sua decisão",
+        caption: "O estado ficou guardado no banco. Nada foi pago.",
+        tag: { text: "Human-in-the-loop", tone: "espera" },
+        step: null,
+        model: null,
+      });
+    });
+
+    it("does not exist for an earlier turn or another status", () => {
+      expect(rowsOf(turn(steps, { last: false }), "awaiting_approval").map((r) => r.kind)).toEqual([
+        "policy",
+      ]);
+      expect(rowsOf(turn(steps), "active").map((r) => r.kind)).toEqual(["policy"]);
+    });
+  });
+});
+
+describe("findPassage", () => {
+  const searching = (turnNumber: number, ...passages: (string | null)[]) =>
+    tool({ turn: turnNumber, tool: "search_rules", passages: passages.map((a) => passage(a)) });
+
+  it("finds the article in the turn of the message", () => {
+    const steps = [model({ turn: 1 }), searching(1, "11", "21")];
+    expect(findPassage(steps, 1, "21")).toEqual({ turn: 1, step: 1, passage: 1 });
+  });
+
+  it("looks in the earlier turns when the turn has no such article", () => {
+    const steps = [model({ turn: 1 }), searching(1, "21"), model({ turn: 2 }), searching(2, "11")];
+    expect(findPassage(steps, 2, "21")).toEqual({ turn: 1, step: 1, passage: 0 });
+  });
+
+  it("prefers the latest search, also inside a turn", () => {
+    const steps = [searching(1, "21"), model({ turn: 1 }), searching(1, "28", "21")];
+    expect(findPassage(steps, 1, "21")).toEqual({ turn: 1, step: 2, passage: 1 });
+  });
+
+  it("never looks at a later turn", () => {
+    const steps = [model({ turn: 1 }), model({ turn: 2 }), searching(2, "21")];
+    expect(findPassage(steps, 1, "21")).toBeNull();
+  });
+
+  it("returns null when no search brought the article, matching it exactly", () => {
+    const steps = [searching(1, "21", null, "25-A"), tool({ turn: 1 })];
+    expect(findPassage(steps, 1, "28")).toBeNull();
+    expect(findPassage(steps, 1, "25")).toBeNull();
+    expect(findPassage(steps, 1, "25-A")).toEqual({ turn: 1, step: 0, passage: 2 });
+    expect(findPassage([], 1, "21")).toBeNull();
+  });
+});
+
+describe("approvalLimit", () => {
+  it("is null with no policy step", () => {
+    expect(approvalLimit([model(), tool()])).toBeNull();
+    expect(approvalLimit([])).toBeNull();
+  });
+
+  it("is the limit of the last policy step", () => {
+    const steps = [
+      policy({ turn: 1, approval_limit_cents: 30_000 }),
+      model({ turn: 2 }),
+      policy({ turn: 2, approval_limit_cents: 50_000 }),
+      model({ turn: 2 }),
+    ];
+    expect(approvalLimit(steps)).toBe(50_000);
   });
 });
