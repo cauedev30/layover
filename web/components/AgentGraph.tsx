@@ -11,20 +11,24 @@ import {
   edgeKey,
 } from "@/lib/graph-layout";
 
-type NodeState = "lit" | "waiting" | "idle";
+type NodeState = "current" | "waiting" | "lit" | "idle";
 
 /**
  * The agent's graph, drawn from the compiled graph's shape (`agent-graph.json`) and the hand-made layout.
- * `lit` is the path a turn walked; `waiting` marks the pause at the human approval. The SVG is a picture of
- * what the list of steps already says in words, so the list is its text equivalent.
+ * `lit` is the path a turn walked; `waiting` marks the pause at the human approval; `current` is the node the
+ * agent is at right now. The SVG is a picture of what the list of steps already says in words, so the list is
+ * its text equivalent.
  */
 export function AgentGraph({
   lit,
   waiting,
+  current,
   pointed,
 }: {
   lit: LitPath;
   waiting: boolean;
+  /** The node the agent is at while it runs, or null. */
+  current: string | null;
   /** The node of the step the visitor is hovering or focusing: it gets an outline. */
   pointed: string | null;
 }) {
@@ -33,6 +37,7 @@ export function AgentGraph({
 
   function stateOf(id: string): NodeState {
     if (waiting && id === "human_approval") return "waiting";
+    if (id === current) return "current";
     return litNodes.has(id) ? "lit" : "idle";
   }
 
@@ -42,7 +47,9 @@ export function AgentGraph({
       <desc id="graph-desc">
         {waiting
           ? "O turno parou no nó de aprovação humana, esperando um atendente."
-          : "Os passos do turno estão listados abaixo, em ordem."}
+          : current !== null
+            ? `O agente está agora no nó ${NODE_LABELS[current] ?? current}.`
+            : "Os passos do turno estão listados abaixo, em ordem."}
       </desc>
       <defs>
         <marker id="graph-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
@@ -111,18 +118,21 @@ function Terminal({ id, lit }: { id: string; lit: boolean }) {
 
 const BOX_FILL: Record<NodeState, string> = {
   idle: "fill-superficie",
+  current: "fill-tinta",
   lit: "fill-aprovado-fundo",
   waiting: "fill-espera-fundo",
 };
 
 const BOX_STROKE: Record<NodeState, string> = {
   idle: "stroke-borda",
+  current: "stroke-tinta",
   lit: "stroke-tinta",
   waiting: "stroke-espera",
 };
 
 const LABEL_COLORS: Record<NodeState, string> = {
   idle: "fill-tinta-2",
+  current: "fill-white",
   lit: "fill-tinta",
   waiting: "fill-espera-texto",
 };
@@ -149,7 +159,12 @@ function Box({ id, state, pointed }: { id: string; state: NodeState; pointed: bo
       >
         {NODE_LABELS[id]}
       </text>
-      <text x={x} y={y + 13} textAnchor="middle" className="fill-[#8a98a6] font-sans text-[10.5px]">
+      <text
+        x={x}
+        y={y + 13}
+        textAnchor="middle"
+        className={`font-sans text-[10.5px] ${state === "current" ? "fill-[#b9c8d6]" : "fill-[#8a98a6]"}`}
+      >
         {id}
       </text>
       {state === "waiting" && <WaitingOval x={x + width / 2 - 30} y={y + 24} />}

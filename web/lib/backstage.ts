@@ -3,7 +3,7 @@
 
 import type { ConversationStatus, MessageView, Step } from "./api";
 import type { components } from "./api-types";
-import { formatArticle, formatBRL, formatUSD, formatWaited } from "./format";
+import { formatBRL, formatUSD, formatWaited } from "./format";
 import { edgeKey } from "./graph-layout";
 import type { PillTone } from "./tone";
 
@@ -148,63 +148,18 @@ export function denialReason(denial: Denial | null): string {
   return (denial && DENIAL_REASONS[denial]) || "Não há direito a reembolso neste caso.";
 }
 
-/** The step's one-line title, in Portuguese. */
-export function stepLabel(step: Step): string {
-  switch (step.kind) {
-    case "model": {
-      if (step.limited) return "Modelo parou: limite atingido (chamadas, tempo ou crédito)";
-      if (step.tool_calls.length === 0) return "Modelo respondeu ao passageiro";
-      const more = step.tool_calls.length > 1 ? ` +${step.tool_calls.length - 1}` : "";
-      return `Modelo pediu a ferramenta “${toolName(step.tool_calls[0])}”${more}`;
-    }
-    case "tool":
-      return toolName(step.tool);
-    case "policy":
-      return "Política de reembolso";
-    case "approval":
-      return step.approved ? "Um atendente aprovou" : "Um atendente recusou";
-    case "refund": {
-      if (step.outcome === "failed") return "Reembolso não feito";
-      const amount = formatBRL(step.amount_cents);
-      return step.outcome === "executed"
-        ? `Reembolso de ${amount} pago`
-        : `Reembolso de ${amount} já estava pago`;
-    }
-  }
-}
-
-const POLICY_OUTCOMES: Record<PolicyStep["outcome"], { label: string; tone: PillTone }> = {
-  needs_approval: { label: "Precisa de aprovação", tone: "espera" },
-  auto: { label: "Aprovado sem humano", tone: "liberado" },
-  denied: { label: "Sem direito", tone: "recusado" },
-  already_paid: { label: "Já reembolsado", tone: "liberado" },
-  invalid: { label: "Pedido inválido", tone: "recusado" },
-};
-
-/** What the policy decision card shows: the verdict pill and the facts behind it. */
-export function policyView(step: PolicyStep): {
-  label: string;
-  tone: PillTone;
-  rows: [string, string][];
-} {
-  const { label, tone } = POLICY_OUTCOMES[step.outcome];
-  const pays = step.outcome === "needs_approval" || step.outcome === "auto";
-  const rows: [string, string][] = [];
-  if (step.outcome === "denied") rows.push(["Motivo", denialReason(step.denial)]);
-  if (pays && step.amount_cents !== null) rows.push(["Valor", formatBRL(step.amount_cents)]);
-  if (step.article) rows.push(["Base", formatArticle(step.article)]);
-  if (pays) rows.push(["Limite", `${formatBRL(step.approval_limit_cents)} sem aprovação`]);
-  return { label, tone, rows };
-}
-
 function modelSteps(steps: Step[]): ModelStep[] {
   return steps.filter((step): step is ModelStep => step.kind === "model");
 }
 
-/** The right-hand line of a turn's header: "3 passos", "3 passos, US$ 0,0004" (live) or the pause. */
+/**
+ * The right-hand line of a turn's header: "3 passos" or "3 passos, US$ 0,0004" (live), counting the rows the panel
+ * shows; "em andamento" for the last turn while the agent runs; "parado na aprovação" at the pause.
+ */
 export function turnSummary(turn: Turn, status: ConversationStatus, mode: "live" | "scripted"): string {
   if (turn.last && status === "awaiting_approval") return "parado na aprovação";
-  const count = turn.steps.length;
+  if (turn.last && status === "running") return "em andamento";
+  const count = rowsOf(turn, status).filter((row) => row.kind !== "pause").length;
   const steps = `${count} ${count === 1 ? "passo" : "passos"}`;
   if (mode === "scripted") return steps;
   const cost = modelSteps(turn.steps).reduce((sum, step) => sum + step.cost_usd, 0);

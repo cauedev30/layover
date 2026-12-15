@@ -8,9 +8,7 @@ import {
   findPassage,
   litPath,
   nowDoing,
-  policyView,
   rowsOf,
-  stepLabel,
   toolName,
   turnSummary,
   turnsOf,
@@ -292,100 +290,29 @@ describe("toolName and denialReason", () => {
   });
 });
 
-describe("stepLabel", () => {
-  it("says what the model did", () => {
-    expect(stepLabel(model())).toBe("Modelo respondeu ao passageiro");
-    expect(stepLabel(model({ tool_calls: ["get_booking"] }))).toBe(
-      "Modelo pediu a ferramenta “Consultar a reserva”",
-    );
-    expect(stepLabel(model({ tool_calls: ["get_booking", "search_rules"] }))).toBe(
-      "Modelo pediu a ferramenta “Consultar a reserva” +1",
-    );
-    expect(stepLabel(model({ limited: true }))).toBe(
-      "Modelo parou: limite atingido (chamadas, tempo ou crédito)",
-    );
-  });
-
-  it("names the tool", () => {
-    expect(stepLabel(tool({ tool: "search_rules" }))).toBe("Buscar na Resolução 400");
-    expect(stepLabel(tool({ tool: "teleport" }))).toBe("teleport");
-  });
-
-  it("names the policy check, the decision and the refund", () => {
-    expect(stepLabel(policy())).toBe("Política de reembolso");
-    expect(stepLabel(approval())).toBe("Um atendente aprovou");
-    expect(stepLabel(approval({ approved: false }))).toBe("Um atendente recusou");
-    expect(stepLabel(refund())).toBe("Reembolso de R$ 1.240,00 pago");
-    expect(stepLabel(refund({ outcome: "replayed" }))).toBe("Reembolso de R$ 1.240,00 já estava pago");
-    expect(stepLabel(refund({ outcome: "failed" }))).toBe("Reembolso não feito");
-  });
-});
-
-describe("policyView", () => {
-  it("shows the amount, the basis and the limit for a refund that waits for a human", () => {
-    expect(policyView(policy())).toEqual({
-      label: "Precisa de aprovação",
-      tone: "espera",
-      rows: [
-        ["Valor", "R$ 1.240,00"],
-        ["Base", "Resolução 400, art. 21, I"],
-        ["Limite", "R$ 500,00 sem aprovação"],
-      ],
-    });
-  });
-
-  it("calls an automatic approval by its name, in the paid colours", () => {
-    const view = policyView(policy({ outcome: "auto", amount_cents: 30_000 }));
-    expect([view.label, view.tone]).toEqual(["Aprovado sem humano", "liberado"]);
-    expect(view.rows[0]).toEqual(["Valor", "R$ 300,00"]);
-  });
-
-  it("gives the reason and the basis for a denial, and no amount", () => {
-    const view = policyView(policy({ outcome: "denied", denial: "DELAY_NOT_OVER_4H", amount_cents: null }));
-    expect([view.label, view.tone]).toEqual(["Sem direito", "recusado"]);
-    expect(view.rows).toEqual([
-      ["Motivo", "O atraso não passa de 4 horas."],
-      ["Base", "Resolução 400, art. 21, I"],
-    ]);
-  });
-
-  it("has the fallback reason for a denial the code did not name", () => {
-    const view = policyView(policy({ outcome: "denied", denial: null, article: null }));
-    expect(view.rows).toEqual([["Motivo", "Não há direito a reembolso neste caso."]]);
-  });
-
-  it("gives a reason only for a denial, not for an already paid refund", () => {
-    const view = policyView(policy({ outcome: "already_paid", denial: "ALREADY_REFUNDED" }));
-    expect(view.rows.map(([label]) => label)).not.toContain("Motivo");
-  });
-
-  it("labels the two other outcomes", () => {
-    expect(policyView(policy({ outcome: "already_paid", denial: "ALREADY_REFUNDED" }))).toMatchObject({
-      label: "Já reembolsado",
-      tone: "liberado",
-    });
-    expect(policyView(policy({ outcome: "invalid", amount_cents: null }))).toMatchObject({
-      label: "Pedido inválido",
-      tone: "recusado",
-    });
-  });
-
-  it("leaves out what the code did not know", () => {
-    const view = policyView(policy({ amount_cents: null, article: null }));
-    expect(view.rows).toEqual([["Limite", "R$ 500,00 sem aprovação"]]);
-  });
-});
-
 describe("turnSummary and conversationTotals", () => {
   const steps = [model({ cost_usd: 0.0002 }), tool(), model({ cost_usd: 0.0002 })];
 
-  it("counts the steps in scripted mode", () => {
+  it("counts the rows the visitor sees in scripted mode", () => {
     expect(turnSummary(turn(steps), "active", "scripted")).toBe("3 passos");
     expect(turnSummary(turn([model()]), "active", "scripted")).toBe("1 passo");
   });
 
-  it("adds the cost in live mode", () => {
+  it("counts a tool request and its tool as one row, not two", () => {
+    const asked = [model({ tool_calls: ["get_booking"] }), tool(), model()];
+    expect(turnSummary(turn(asked), "active", "scripted")).toBe("2 passos");
+  });
+
+  it("adds the cost of the model calls in live mode", () => {
     expect(turnSummary(turn(steps), "active", "live")).toBe("3 passos, US$ 0,0004");
+    const asked = [model({ tool_calls: ["get_booking"] }), tool(), model()];
+    expect(turnSummary(turn(asked), "active", "live")).toBe("2 passos, US$ 0,0002");
+  });
+
+  it("says the last turn is in progress while the agent runs, and only that one", () => {
+    expect(turnSummary(turn(steps), "running", "live")).toBe("em andamento");
+    expect(turnSummary(turn([], {}), "running", "scripted")).toBe("em andamento");
+    expect(turnSummary(turn(steps, { last: false }), "running", "scripted")).toBe("3 passos");
   });
 
   it("says the last turn is stopped at the approval during the pause", () => {
