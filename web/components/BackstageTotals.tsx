@@ -15,7 +15,7 @@ export function BackstageTotals({ steps, mode }: { steps: Step[]; mode: "live" |
 
   const { tokens, costUsd, calls } = conversationTotals(steps);
   return (
-    <div className={`${FOOTER} grid grid-cols-3 justify-between gap-3`}>
+    <div className={`${FOOTER} grid grid-cols-[repeat(3,auto)] justify-between gap-2`}>
       <Figure value={formatTokens(tokens)} label="tokens" />
       <Figure value={formatUSD(costUsd)} label="custo da conversa" />
       <Figure value={String(calls)} label={calls === 1 ? "chamada ao modelo" : "chamadas ao modelo"} />
