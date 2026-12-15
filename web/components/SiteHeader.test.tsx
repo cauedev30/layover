@@ -37,7 +37,7 @@ describe("SiteHeader", () => {
     const wide = link.querySelector("[data-label='wide']");
     const narrow = link.querySelector("[data-label='narrow']");
     expect(wide?.textContent).toBe("Código no GitHub");
-    expect(wide?.className).toContain("max-[899px]:hidden");
+    expect(wide?.className).toBe("hidden min-[900px]:inline");
     expect(narrow?.textContent).toBe("GitHub");
     expect(narrow?.className).toContain("min-[900px]:hidden");
   });

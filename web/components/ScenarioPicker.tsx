@@ -47,7 +47,7 @@ export function ScenarioPicker({
   const shownError = error ?? loadError;
 
   return (
-    <main className="mx-auto max-w-[1120px] px-6 pt-[30px] pb-16 min-[900px]:pt-11">
+    <main className="mx-auto max-w-[1120px] px-4 pt-[30px] pb-16 min-[900px]:px-6 min-[900px]:pt-11">
       <h1 className="max-w-[27em] text-[27px] leading-[1.18] font-semibold tracking-[-0.018em] text-balance min-[900px]:text-[34px]">
         Um agente de IA que resolve problemas de voo e só paga um reembolso alto se uma pessoa
         aprovar.
@@ -93,7 +93,7 @@ export function ScenarioPicker({
                 >
                   <Route origin={scenario.origin} destination={scenario.destination} />
                   <span>
-                    <span className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                    <span className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
                       <span className="text-[19px] font-semibold">{scenario.title}</span>
                       {startHere && (
                         <span className="rounded-etiqueta bg-tinta px-2.5 py-1 text-[13px] font-semibold whitespace-nowrap text-white">
