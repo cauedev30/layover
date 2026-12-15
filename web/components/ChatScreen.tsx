@@ -21,7 +21,7 @@ export function ChatScreen() {
   const router = useRouter();
   // `/?c=` (empty) is the same as no id: show the picker.
   const conversationId = useSearchParams().get("c") || null;
-  const { conversation, sending, waking, error, start, send } = useConversation(conversationId);
+  const { conversation, working, waking, error, start, send } = useConversation(conversationId);
   const [starting, setStarting] = useState<string | null>(null);
   const [backstageOpen, toggleBackstage] = useBackstageOpen();
 
@@ -74,8 +74,9 @@ export function ChatScreen() {
     );
   }
 
-  const waiting = conversation.status !== "active";
-  const typing = sending || conversation.status === "running";
+  // Only a human's decision is "waiting"; while the agent works (ours or not) the composer is simply locked.
+  const waiting = conversation.status === "awaiting_approval";
+  const typing = working;
 
   return (
     <>
@@ -104,7 +105,7 @@ export function ChatScreen() {
               <ScriptedComposer
                 suggestion={nextSuggestion(conversation)}
                 waiting={waiting}
-                sending={sending}
+                sending={working}
                 error={error}
                 onSend={send}
               />
@@ -112,7 +113,7 @@ export function ChatScreen() {
               <Composer
                 suggestion={nextSuggestion(conversation)}
                 waiting={waiting}
-                sending={sending}
+                sending={working}
                 error={error}
                 onSend={send}
               />

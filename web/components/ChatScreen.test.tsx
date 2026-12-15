@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { getConversation, listScenarios, startConversation } from "@/lib/api";
+import { getConversation, listScenarios, sendMessage, startConversation } from "@/lib/api";
 import type { ConversationView, Scenario } from "@/lib/api";
 import { ChatScreen } from "./ChatScreen";
 
@@ -18,7 +18,13 @@ vi.mock("next/navigation", () => ({
 
 vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/api")>();
-  return { ...actual, listScenarios: vi.fn(), startConversation: vi.fn(), getConversation: vi.fn() };
+  return {
+    ...actual,
+    listScenarios: vi.fn(),
+    startConversation: vi.fn(),
+    getConversation: vi.fn(),
+    sendMessage: vi.fn(),
+  };
 });
 
 const scenario: Scenario = {
@@ -129,6 +135,18 @@ describe("ChatScreen", () => {
 
       expect(screen.getAllByText("Aguardando a decisão do atendente").length).toBeGreaterThan(0);
       expect(screen.queryByRole("textbox")).toBeNull();
+      expect(screen.queryByRole("button", { name: LINE })).toBeNull();
+    });
+
+    it("does not say it waits for the attendant while our own message is being answered", async () => {
+      await open({ mode: "scripted", suggested_messages: [LINE] });
+      vi.mocked(sendMessage).mockReturnValue(new Promise(() => undefined));
+      // The thread scrolls to the new bubble; jsdom has no layout, so no such method.
+      Element.prototype.scrollIntoView = vi.fn();
+
+      await act(async () => fireEvent.click(screen.getByRole("button", { name: LINE })));
+
+      expect(screen.queryByText("Aguardando a decisão do atendente")).toBeNull();
       expect(screen.queryByRole("button", { name: LINE })).toBeNull();
     });
 

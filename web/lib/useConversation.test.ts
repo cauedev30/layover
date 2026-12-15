@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ApiError, getConversation, sendMessage, startConversation } from "./api";
-import type { ConversationView } from "./api";
+import { ApiError, decide, getConversation, sendMessage, startConversation } from "./api";
+import type { ApprovalView, ConversationView, Step } from "./api";
 import { resetVisibility, setVisibility } from "./testVisibility";
-import { useConversation } from "./useConversation";
+import { LIVE_POLL_MS, useConversation } from "./useConversation";
 
 vi.mock("./api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./api")>();
@@ -13,12 +13,14 @@ vi.mock("./api", async (importOriginal) => {
     getConversation: vi.fn(),
     startConversation: vi.fn(),
     sendMessage: vi.fn(),
+    decide: vi.fn(),
   };
 });
 
 const getMock = vi.mocked(getConversation);
 const startMock = vi.mocked(startConversation);
 const sendMock = vi.mocked(sendMessage);
+const decideMock = vi.mocked(decide);
 
 function view(overrides: Partial<ConversationView> = {}): ConversationView {
   return {
@@ -50,6 +52,21 @@ function view(overrides: Partial<ConversationView> = {}): ConversationView {
   };
 }
 
+const step = (n: number): Step => ({
+  kind: "tool",
+  node: "tools",
+  args: {},
+  duration_ms: 1,
+  ok: true,
+  result: `result ${n}`,
+  tool: "lookup",
+  turn: 1,
+});
+const steps = (count: number): Step[] => Array.from({ length: count }, (_, index) => step(index));
+
+const busy = () => new ApiError("conversation_busy", "busy", 409);
+const down = () => new ApiError("network_error", "down", 0);
+
 const awaiting = () =>
   view({ status: "awaiting_approval", pending_refund: { request_id: "r1", amount_cents: 124000 } });
 
@@ -75,6 +92,7 @@ beforeEach(() => {
   getMock.mockReset();
   startMock.mockReset();
   sendMock.mockReset();
+  decideMock.mockReset();
 });
 
 afterEach(() => {
@@ -143,10 +161,31 @@ describe("polling", () => {
 
     const { result } = renderHook(() => useConversation("c1"));
     await advance(0);
-    await advance(3000);
+    expect(result.current.working).toBe(true);
+    await advance(LIVE_POLL_MS - 1);
+    expect(getMock).toHaveBeenCalledTimes(1);
+    await advance(1);
 
     expect(getMock).toHaveBeenCalledTimes(2);
     expect(result.current.conversation?.status).toBe("active");
+    expect(result.current.working).toBe(false);
+  });
+
+  it("takes the whole conversation, and shows the failures, while a running request is not ours", async () => {
+    getMock
+      .mockResolvedValueOnce(view({ status: "running" }))
+      .mockRejectedValueOnce(down())
+      .mockResolvedValueOnce(view({ status: "running", steps: steps(2), messages: [{ role: "agent", text: "oi", articles: [] }] }));
+
+    const { result } = renderHook(() => useConversation("c1"));
+    await advance(0);
+    await advance(1000);
+    expect(result.current.error).toMatch(/Não foi possível falar/);
+
+    await advance(1000);
+    expect(result.current.error).toBeNull();
+    expect(result.current.conversation?.steps).toHaveLength(2);
+    expect(result.current.conversation?.messages).toHaveLength(1);
   });
 
   it("does not poll an active conversation", async () => {
@@ -439,34 +478,6 @@ describe("send", () => {
     expect(result.current.error).toMatch(/Não foi possível falar/);
   });
 
-  it("on conversation_busy: sets the wait error, does not resend, and polls until active", async () => {
-    sendMock.mockRejectedValue(new ApiError("conversation_busy", "busy", 409));
-    const { result } = await loaded();
-    getMock.mockClear();
-    getMock.mockResolvedValueOnce(view({ status: "running" })).mockResolvedValue(view());
-
-    let outcome: string | null = null;
-    await act(async () => {
-      outcome = await result.current.send("oi");
-    });
-
-    expect(outcome).toBe("oi");
-    expect(result.current.error).toMatch(/Aguarde/);
-    expect(result.current.conversation?.status).toBe("running");
-    expect(result.current.conversation?.messages).toEqual([]);
-
-    await advance(3000); // poll 1: still running
-    expect(getMock).toHaveBeenCalledTimes(1);
-    await advance(3000); // poll 2: active
-    expect(getMock).toHaveBeenCalledTimes(2);
-    expect(result.current.conversation?.status).toBe("active");
-    expect(result.current.error).toBeNull();
-
-    await advance(30_000);
-    expect(getMock).toHaveBeenCalledTimes(2);
-    expect(sendMock).toHaveBeenCalledTimes(1);
-  });
-
   it("on awaiting_approval: refetches to learn the real state", async () => {
     sendMock.mockRejectedValue(new ApiError("awaiting_approval", "wait", 409));
     const { result } = await loaded();
@@ -557,5 +568,522 @@ describe("waking", () => {
     created.resolve(view());
     await advance(0);
     expect(result.current.waking).toBe(false);
+  });
+});
+
+// Live polling and the decision (task U2) -------------------------------------------------------------------
+
+async function mount(initial: ConversationView) {
+  getMock.mockResolvedValue(initial);
+  const hook = renderHook(() => useConversation("c1"));
+  await advance(0);
+  getMock.mockClear();
+  return hook;
+}
+
+describe("live polling during a send", () => {
+  async function sending() {
+    const hook = await mount(view());
+    const answer = deferred<ConversationView>();
+    sendMock.mockReturnValue(answer.promise);
+    const sent: { outcome?: Promise<string | null> } = {};
+    act(() => {
+      sent.outcome = hook.result.current.send("oi");
+    });
+    return { ...hook, answer, sent };
+  }
+
+  it("makes the first poll 1 s after the send", async () => {
+    await sending();
+
+    await advance(LIVE_POLL_MS - 1);
+    expect(getMock).not.toHaveBeenCalled();
+    await advance(1);
+    expect(getMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("takes only the steps from a poll during the send", async () => {
+    const { result } = await sending();
+    getMock.mockResolvedValue(
+      view({ status: "running", messages: [], steps: steps(2), usage: { input_tokens: 9, output_tokens: 9, cost_usd: 1, model_ms: 9 } }),
+    );
+
+    await advance(1000);
+
+    expect(result.current.conversation?.steps).toHaveLength(2);
+    expect(result.current.conversation?.messages).toEqual([{ role: "passenger", text: "oi", articles: [] }]);
+    expect(result.current.conversation?.usage.input_tokens).toBe(0);
+    expect(result.current.working).toBe(true);
+    expect(result.current.sending).toBe(true);
+  });
+
+  it("never lets the steps on screen shrink", async () => {
+    const { result } = await sending();
+    getMock.mockResolvedValueOnce(view({ steps: steps(3) })).mockResolvedValueOnce(view({ steps: steps(1) }));
+
+    await advance(1000);
+    await advance(1000);
+
+    expect(getMock).toHaveBeenCalledTimes(2);
+    expect(result.current.conversation?.steps).toHaveLength(3);
+  });
+
+  it("discards a poll that returns after the final answer", async () => {
+    const { result, answer } = await sending();
+    const slow = deferred<ConversationView>();
+    getMock.mockReturnValue(slow.promise);
+    await advance(1000); // the poll opens
+
+    answer.resolve(view({ steps: steps(1), messages: [{ role: "agent", text: "olá", articles: [] }] }));
+    await advance(0);
+    slow.resolve(view({ status: "running", steps: steps(5) }));
+    await advance(0);
+
+    expect(result.current.conversation?.steps).toHaveLength(1);
+    expect(result.current.conversation?.status).toBe("active");
+    expect(result.current.working).toBe(false);
+  });
+
+  it("does not poll when the answer comes in under 1 s", async () => {
+    const { answer } = await sending();
+
+    await advance(500);
+    answer.resolve(view());
+    await advance(0);
+    await advance(10_000);
+
+    expect(getMock).not.toHaveBeenCalled();
+  });
+
+  it("does not poll in a hidden tab", async () => {
+    await sending();
+    setVisibility("hidden");
+
+    await advance(5000);
+
+    expect(getMock).not.toHaveBeenCalled();
+  });
+
+  it("stays silent when a live poll fails, and keeps polling", async () => {
+    const { result } = await sending();
+    getMock.mockRejectedValue(down());
+
+    await advance(1000);
+    expect(result.current.error).toBeNull();
+    await advance(1000);
+
+    expect(getMock).toHaveBeenCalledTimes(2);
+    expect(result.current.error).toBeNull();
+  });
+
+  it("goes on polling with the whole conversation when the answer says a human must decide, at 3 s", async () => {
+    const { result, answer } = await sending();
+    answer.resolve(awaiting());
+    await advance(0);
+    expect(result.current.working).toBe(false);
+
+    getMock.mockResolvedValue(awaiting());
+    await advance(2999);
+    expect(getMock).not.toHaveBeenCalled();
+    await advance(1);
+    expect(getMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("a send that finds the conversation busy", () => {
+  it("waits 1 s, resends once without polling meanwhile, and polls 1 s after the resend", async () => {
+    const { result } = await mount(view());
+    const second = deferred<ConversationView>();
+    sendMock.mockRejectedValueOnce(busy()).mockReturnValueOnce(second.promise);
+    const sent: { outcome?: Promise<string | null> } = {};
+
+    act(() => {
+      sent.outcome = result.current.send("oi");
+    });
+    await advance(0);
+    expect(sendMock).toHaveBeenCalledTimes(1);
+    expect(result.current.error).toBeNull();
+    expect(result.current.sending).toBe(true);
+    expect(result.current.conversation?.messages).toHaveLength(1);
+
+    await advance(999);
+    expect(sendMock).toHaveBeenCalledTimes(1);
+    expect(getMock).not.toHaveBeenCalled();
+    await advance(1);
+    expect(sendMock).toHaveBeenCalledTimes(2);
+    expect(sendMock).toHaveBeenLastCalledWith("c1", "oi");
+
+    await advance(999);
+    expect(getMock).not.toHaveBeenCalled();
+    await advance(1);
+    expect(getMock).toHaveBeenCalledTimes(1);
+
+    second.resolve(view({ messages: [{ role: "passenger", text: "oi", articles: [] }, { role: "agent", text: "olá", articles: [] }] }));
+    await advance(0);
+    await expect(sent.outcome).resolves.toBeNull();
+    expect(result.current.error).toBeNull();
+  });
+
+  it("on a second conversation_busy keeps today's behaviour: wait error, running, polls the whole conversation", async () => {
+    const { result } = await mount(view());
+    sendMock.mockRejectedValue(busy());
+    getMock.mockResolvedValueOnce(view({ status: "running" })).mockResolvedValue(view());
+
+    let outcome: string | null = null;
+    await act(async () => {
+      const sent = result.current.send("oi").then((value) => (outcome = value));
+      await vi.advanceTimersByTimeAsync(1000);
+      await sent;
+    });
+
+    expect(sendMock).toHaveBeenCalledTimes(2);
+    expect(outcome).toBe("oi");
+    expect(result.current.error).toMatch(/Aguarde/);
+    expect(result.current.conversation?.status).toBe("running");
+    expect(result.current.conversation?.messages).toEqual([]);
+
+    await advance(1000);
+    expect(getMock).toHaveBeenCalledTimes(1);
+    expect(result.current.conversation?.status).toBe("running");
+    await advance(1000);
+    expect(getMock).toHaveBeenCalledTimes(2);
+    expect(result.current.conversation?.status).toBe("active");
+    expect(result.current.error).toBeNull();
+    await advance(30_000);
+    expect(getMock).toHaveBeenCalledTimes(2);
+    expect(sendMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not resend after any other error", async () => {
+    const { result } = await mount(view());
+    sendMock.mockRejectedValue(down());
+
+    let outcome: string | null = null;
+    await act(async () => {
+      outcome = await result.current.send("oi");
+    });
+    await advance(10_000);
+
+    expect(outcome).toBe("oi");
+    expect(sendMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not resend when the person left the conversation during the wait", async () => {
+    getMock.mockImplementation(async (id) => view({ id }));
+    const { result, rerender } = renderHook(({ id }) => useConversation(id), { initialProps: { id: "c1" } });
+    await advance(0);
+    sendMock.mockRejectedValue(busy());
+    const sent: { outcome?: Promise<string | null> } = {};
+    act(() => {
+      sent.outcome = result.current.send("oi");
+    });
+    await advance(0);
+
+    rerender({ id: "c2" });
+    await advance(0);
+    await advance(1000);
+
+    await expect(sent.outcome).resolves.toBe("oi");
+    expect(sendMock).toHaveBeenCalledTimes(1);
+    expect(result.current.error).toBeNull();
+  });
+
+  it("does not resend when the hook unmounted during the wait", async () => {
+    const { result, unmount } = await mount(view());
+    sendMock.mockRejectedValue(busy());
+    const sent: { outcome?: Promise<string | null> } = {};
+    act(() => {
+      sent.outcome = result.current.send("oi");
+    });
+    await advance(0);
+
+    unmount();
+    await advance(1000);
+
+    await expect(sent.outcome).resolves.toBe("oi");
+    expect(sendMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("an operation belongs to its conversation", () => {
+  it("does not show another conversation as working, does not block it, and does not touch it when it ends", async () => {
+    getMock.mockImplementation(async (id) => view({ id }));
+    const { result, rerender } = renderHook(({ id }) => useConversation(id), { initialProps: { id: "a" } });
+    await advance(0);
+    const first = deferred<ConversationView>();
+    const second = deferred<ConversationView>();
+    sendMock.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+    act(() => {
+      void result.current.send("um");
+    });
+    expect(result.current.working).toBe(true);
+
+    rerender({ id: "b" });
+    await advance(0);
+    expect(result.current.conversation?.id).toBe("b");
+    expect(result.current.working).toBe(false);
+    expect(result.current.sending).toBe(false);
+    expect(result.current.conversation?.status).toBe("active");
+
+    act(() => {
+      void result.current.send("dois");
+    });
+    expect(sendMock).toHaveBeenCalledTimes(2);
+    expect(sendMock).toHaveBeenLastCalledWith("b", "dois");
+
+    await act(async () => {
+      first.reject(down());
+    });
+    expect(result.current.error).toBeNull();
+    expect(result.current.working).toBe(true); // b's own send is still going
+    expect(result.current.conversation?.messages).toEqual([{ role: "passenger", text: "dois", articles: [] }]);
+  });
+});
+
+describe("decide", () => {
+  const approved = {} as ApprovalView;
+
+  it("sends the decision with a null note, then fetches the conversation, and is working until then", async () => {
+    const { result } = await mount(awaiting());
+    const posted = deferred<ApprovalView>();
+    decideMock.mockReturnValue(posted.promise);
+    getMock.mockResolvedValue(view({ steps: steps(3) }));
+
+    act(() => {
+      void result.current.decide("approve");
+    });
+    expect(decideMock).toHaveBeenCalledWith("r1", "approve", null);
+    expect(result.current.working).toBe(true);
+    expect(result.current.sending).toBe(false);
+    expect(result.current.conversation?.status).toBe("running");
+    expect(result.current.conversation?.pending_refund).toBeNull();
+    expect(getMock).not.toHaveBeenCalled();
+
+    await act(async () => posted.resolve(approved));
+    expect(getMock).toHaveBeenCalledTimes(1);
+    expect(result.current.working).toBe(false);
+    expect(result.current.conversation?.status).toBe("active");
+    expect(result.current.conversation?.steps).toHaveLength(3);
+  });
+
+  it("sends a rejection as reject", async () => {
+    const { result } = await mount(awaiting());
+    decideMock.mockResolvedValue(approved);
+    getMock.mockResolvedValue(view());
+
+    await act(async () => {
+      await result.current.decide("reject");
+    });
+
+    expect(decideMock).toHaveBeenCalledWith("r1", "reject", null);
+  });
+
+  it("does nothing without a pending refund", async () => {
+    const { result } = await mount(view());
+
+    await act(async () => {
+      await result.current.decide("approve");
+    });
+
+    expect(decideMock).not.toHaveBeenCalled();
+    expect(result.current.working).toBe(false);
+  });
+
+  it("ignores a second click while the decision is in flight", async () => {
+    const { result } = await mount(awaiting());
+    decideMock.mockReturnValue(deferred<ApprovalView>().promise);
+
+    act(() => {
+      void result.current.decide("approve");
+    });
+    await act(async () => {
+      await result.current.decide("reject");
+    });
+
+    expect(decideMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("gives the text back when sending during a decision", async () => {
+    const { result } = await mount(awaiting());
+    decideMock.mockReturnValue(deferred<ApprovalView>().promise);
+    act(() => {
+      void result.current.decide("approve");
+    });
+
+    let outcome: string | null = null;
+    await act(async () => {
+      outcome = await result.current.send("oi");
+    });
+
+    expect(outcome).toBe("oi");
+    expect(sendMock).not.toHaveBeenCalled();
+  });
+
+  it("takes the live steps during the decision, also after the POST until the fetch ends", async () => {
+    const { result } = await mount(awaiting());
+    const posted = deferred<ApprovalView>();
+    const fetched = deferred<ConversationView>();
+    decideMock.mockReturnValue(posted.promise);
+    act(() => {
+      void result.current.decide("approve");
+    });
+    getMock.mockResolvedValueOnce(view({ status: "running", steps: steps(2) }));
+    await advance(1000);
+    expect(result.current.conversation?.steps).toHaveLength(2);
+    expect(result.current.conversation?.status).toBe("running");
+
+    getMock.mockReturnValueOnce(fetched.promise).mockResolvedValue(view({ status: "running", steps: steps(4) }));
+    await act(async () => posted.resolve(approved)); // the fetch opens
+    await advance(1000); // a poll still goes on while the fetch is open
+    expect(result.current.conversation?.steps).toHaveLength(4);
+    expect(result.current.working).toBe(true);
+
+    await act(async () => fetched.resolve(view({ steps: steps(6) })));
+    expect(result.current.working).toBe(false);
+    expect(result.current.conversation?.steps).toHaveLength(6);
+  });
+
+  it("discards a poll that was already open when the person clicked, and never has two polls open", async () => {
+    const { result } = await mount(awaiting());
+    const slow = deferred<ConversationView>();
+    getMock.mockReturnValue(slow.promise);
+    await advance(3000); // the 3 s poll opens
+    expect(getMock).toHaveBeenCalledTimes(1);
+    const posted = deferred<ApprovalView>();
+    decideMock.mockReturnValue(posted.promise);
+    act(() => {
+      void result.current.decide("approve");
+    });
+
+    await advance(10_000); // the pace is now 1 s, yet the open poll is the only one
+    expect(getMock).toHaveBeenCalledTimes(1);
+
+    slow.resolve({ ...awaiting(), steps: steps(4) });
+    await advance(0);
+    expect(result.current.conversation?.steps).toHaveLength(0);
+    expect(result.current.conversation?.status).toBe("running");
+    expect(result.current.conversation?.pending_refund).toBeNull();
+    expect(result.current.working).toBe(true);
+  });
+
+  describe("when the POST fails", () => {
+    it("shows the failure, and the wait again, when the same request is still waiting", async () => {
+      const { result } = await mount(awaiting());
+      decideMock.mockRejectedValue(down());
+      getMock.mockResolvedValue(awaiting());
+
+      await act(async () => {
+        await result.current.decide("approve");
+      });
+
+      expect(getMock).toHaveBeenCalledTimes(1);
+      expect(result.current.error).toMatch(/Não foi possível falar/);
+      expect(result.current.working).toBe(false);
+      expect(result.current.conversation?.status).toBe("awaiting_approval");
+      expect(result.current.conversation?.pending_refund?.request_id).toBe("r1");
+    });
+
+    it("keeps the failure through 3 s polls that still show the request, and drops it when a poll shows otherwise", async () => {
+      const { result } = await mount(awaiting());
+      decideMock.mockRejectedValue(down());
+      getMock.mockResolvedValue(awaiting());
+      await act(async () => {
+        await result.current.decide("approve");
+      });
+
+      await advance(3000);
+      await advance(3000);
+      expect(getMock).toHaveBeenCalledTimes(3);
+      expect(result.current.error).toMatch(/Não foi possível falar/);
+
+      getMock.mockResolvedValue(view());
+      await advance(3000);
+      expect(result.current.error).toBeNull();
+      expect(result.current.conversation?.status).toBe("active");
+    });
+
+    it("shows no error when the fetch shows the request is no longer waiting", async () => {
+      const { result } = await mount(awaiting());
+      decideMock.mockRejectedValue(new ApiError("approval_not_found", "gone", 404));
+      getMock.mockResolvedValue(view());
+
+      await act(async () => {
+        await result.current.decide("approve");
+      });
+
+      expect(result.current.error).toBeNull();
+      expect(result.current.conversation?.status).toBe("active");
+    });
+
+    it("shows the POST failure, and the wait again, when the fetch fails too", async () => {
+      const { result } = await mount(awaiting());
+      decideMock.mockRejectedValue(down());
+      getMock.mockRejectedValue(new ApiError("service_unavailable", "db", 503));
+
+      await act(async () => {
+        await result.current.decide("approve");
+      });
+
+      expect(result.current.error).toMatch(/Não foi possível falar/);
+      expect(result.current.conversation?.status).toBe("awaiting_approval");
+      expect(result.current.conversation?.pending_refund?.request_id).toBe("r1");
+    });
+
+    it("clears the failure at the next decision", async () => {
+      const { result } = await mount(awaiting());
+      decideMock.mockRejectedValueOnce(down());
+      getMock.mockResolvedValue(awaiting());
+      await act(async () => {
+        await result.current.decide("approve");
+      });
+      expect(result.current.error).not.toBeNull();
+
+      decideMock.mockReturnValue(deferred<ApprovalView>().promise);
+      act(() => {
+        void result.current.decide("reject");
+      });
+
+      expect(result.current.error).toBeNull();
+    });
+  });
+
+  it("shows the fetch's error when the POST worked and the fetch failed, and the next 3 s poll brings the real state", async () => {
+    const { result } = await mount(awaiting());
+    decideMock.mockResolvedValue(approved);
+    getMock.mockRejectedValueOnce(new ApiError("service_unavailable", "db", 503)).mockResolvedValue(view());
+
+    await act(async () => {
+      await result.current.decide("approve");
+    });
+    expect(result.current.error).toMatch(/sem banco de dados/);
+    expect(result.current.working).toBe(false);
+
+    await advance(3000);
+    expect(result.current.conversation?.status).toBe("active");
+    expect(result.current.error).toBeNull();
+  });
+
+  it("belongs to its conversation: another one is not working and can decide, and the first one's failure does not reach it", async () => {
+    getMock.mockImplementation(async (id) => ({ ...awaiting(), id }));
+    const { result, rerender } = renderHook(({ id }) => useConversation(id), { initialProps: { id: "a" } });
+    await advance(0);
+    const posted = deferred<ApprovalView>();
+    decideMock.mockReturnValueOnce(posted.promise).mockReturnValue(deferred<ApprovalView>().promise);
+    act(() => {
+      void result.current.decide("approve");
+    });
+
+    rerender({ id: "b" });
+    await advance(0);
+    expect(result.current.working).toBe(false);
+    expect(result.current.conversation?.status).toBe("awaiting_approval");
+    act(() => {
+      void result.current.decide("approve");
+    });
+    expect(decideMock).toHaveBeenCalledTimes(2);
+
+    await act(async () => posted.reject(down()));
+    expect(result.current.error).toBeNull();
+    expect(result.current.working).toBe(true);
   });
 });
