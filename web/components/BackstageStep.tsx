@@ -153,7 +153,7 @@ function Details({
   if (step?.kind === "tool") {
     const passages = step.passages ?? [];
     if (step.tool === "search_rules" && passages.length > 0) {
-      return <SearchDetails step={step} line={line} cited={cited} focus={focus} />;
+      return <SearchDetails step={step} mode={mode} line={line} cited={cited} focus={focus} />;
     }
     return (
       <Disclosure label="Detalhes">
@@ -273,11 +273,13 @@ function PolicyDetails({ step, line }: { step: PolicyStep; line: string | null }
 
 function SearchDetails({
   step,
+  mode,
   line,
   cited,
   focus,
 }: {
   step: ToolStep;
+  mode: Mode;
   line: string | null;
   cited: string[];
   focus: RowFocus | null;
@@ -286,7 +288,11 @@ function SearchDetails({
   const query = typeof step.args.query === "string" ? step.args.query : null;
   return (
     <Disclosure label={passages.length === 1 ? "Ver o trecho" : `Ver os ${passages.length} trechos`} openRequest={focus?.request}>
-      <Box code={step.tool}>{query !== null && <div>Busca escrita pelo modelo: “{query}”</div>}</Box>
+      <Box code={step.tool}>
+        {query !== null && (
+          <div>{`${mode === "scripted" ? "Busca do roteiro" : "Busca escrita pelo modelo"}: “${query}”`}</div>
+        )}
+      </Box>
       {passages.map((passage, index) => {
         const isCited = passage.article !== null && cited.includes(passage.article);
         const aimed = focus !== null && focus.passage === index;

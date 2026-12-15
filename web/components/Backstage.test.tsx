@@ -178,7 +178,7 @@ describe("Backstage", () => {
   });
 
   it("shows the rule search with the cited article highlighted, behind a button", () => {
-    show(paused());
+    show({ ...paused(), mode: "live" });
     fireEvent.click(screen.getByRole("button", { name: /Turno 1/ }));
     const toggle = screen.getByRole("button", { name: "Ver os 2 trechos" });
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
@@ -365,6 +365,14 @@ describe("Backstage rows and details", () => {
     expect(screen.getAllByText("Fala do roteiro, sem modelo e sem custo.").length).toBeGreaterThan(0);
   });
 
+  it("says in scripted mode that the search came from the script, not from a model", () => {
+    show({ ...paused(), mode: "scripted" });
+    fireEvent.click(screen.getByRole("button", { name: /Turno 1/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Ver os 2 trechos" }));
+    expect(screen.getByText("Busca do roteiro: “atraso de voo”")).toBeTruthy();
+    expect(screen.queryByText(/escrita pelo modelo/)).toBeNull();
+  });
+
   it("gives an answer its figures, and no line for a tool row without a model call", () => {
     show({ ...paused(), mode: "live" });
     fireEvent.click(screen.getByRole("button", { name: /Turno 1/ }));
@@ -391,6 +399,7 @@ describe("Backstage rows and details", () => {
   it("keeps two searches apart: each has its own button and opening one leaves the other closed", () => {
     show(
       conversation({
+        mode: "live",
         messages,
         steps: [model(1, ["search_rules"]), search, model(1, ["search_rules"]), search2, model(1)],
       }),
@@ -683,6 +692,10 @@ describe("Backstage focus", () => {
     fireEvent.keyDown(document.body, { key: "Escape" });
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(document.activeElement).toBe(label);
+
+    // The request was for that visit: opened again from the button, the passages are folded.
+    fireEvent.click(screen.getByRole("button", { name: "Ver bastidores" }));
+    expect(screen.getByRole("button", { name: "Ver os 2 trechos" }).getAttribute("aria-expanded")).toBe("false");
   });
 });
 

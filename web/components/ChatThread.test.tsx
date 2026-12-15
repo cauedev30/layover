@@ -85,6 +85,15 @@ describe("ChatThread", () => {
     expect(onOpenPassage).toHaveBeenCalledExactlyOnceWith({ turn: 1, step: 0, passage: 0 });
   });
 
+  it("leaves an article as a label when only a later turn searched it", () => {
+    thread({
+      messages: [passenger("Um"), agent("Pelo Art. 21.", ["21"]), passenger("Dois"), agent("Certo.")],
+      steps: [search(2, "21")],
+    });
+    expect(screen.getByText("Resolução 400, art. 21")).toBeTruthy();
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
   it("leaves an article with no passage as a label", () => {
     thread({ messages: [passenger("Um"), agent("R1", ["21"])], steps: [search(1, "28")] });
     expect(screen.queryByRole("button", { name: /art\. 21/ })).toBeNull();

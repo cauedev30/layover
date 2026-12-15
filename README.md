@@ -57,8 +57,9 @@ Open http://localhost:3000 and play both roles:
    **"Enviar mensagem"**. This line already asks for the money back, so the agent asks for the refund at once.
    (A scripted conversation has no text field, because the fake model does not read what is written: from the
    second line on, the next line of the script is the one action, as a button.)
-2. Watch the agent work. The graph on the side lights up the path, and each step shows up as it happens. The
-   refund is above the limit (R$ 500,00), so the agent does not pay: it stops, and the chat shows
+2. See what the agent did. The graph on the side lights up the path, with one row per step (at once here, because
+   the script answers in an instant; with a real model the nodes light up one by one). The refund is above the
+   limit (R$ 500,00), so the agent does not pay: it stops, and the chat shows
    **"O agente parou. Agora a decisão é sua."**
 3. Decide in the chat: **"Aprovar R$ 1.240,00"** or **"Recusar"**. The agent tells the passenger what was
    decided. Then click the next suggested line ("Em quanto tempo recebo o dinheiro de volta?"): the agent

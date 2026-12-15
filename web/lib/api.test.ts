@@ -178,7 +178,7 @@ describe("describeError", () => {
       "O atendimento está sem banco de dados no momento. Tente de novo em instantes.",
     ],
     ["conversation_busy", "Aguarde: sua mensagem anterior ainda está sendo processada."],
-    ["awaiting_approval", "Aguarde a decisão do atendente para continuar."],
+    ["awaiting_approval", "Decida o reembolso para continuar."],
     [
       "conversation_not_found",
       "Esta conversa não existe mais. Escolha uma situação para começar de novo.",
