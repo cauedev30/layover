@@ -478,6 +478,75 @@ describe("send", () => {
     expect(result.current.error).toMatch(/Não foi possível falar/);
   });
 
+  it.each([
+    ["network_error", 0],
+    ["http_error", 504],
+    ["service_unavailable", 503],
+    ["internal_error", 500],
+  ] as const)("after %s: keeps the message when the server has it, and follows the run", async (code, status) => {
+    sendMock.mockRejectedValue(new ApiError(code, "lost", status));
+    const { result } = await loaded();
+    const accepted = view({
+      status: "running",
+      messages: [{ role: "passenger", text: "quero meu dinheiro", articles: [] }],
+      steps: steps(2),
+    });
+    getMock.mockResolvedValue(accepted);
+
+    let outcome: string | null = "pending";
+    await act(async () => {
+      outcome = await result.current.send("quero meu dinheiro");
+    });
+
+    // Nothing to type again: a resend would put the same message twice in the conversation.
+    expect(outcome).toBeNull();
+    expect(result.current.error).toBeNull();
+    expect(result.current.conversation?.messages).toHaveLength(1);
+    expect(result.current.conversation?.steps).toHaveLength(2);
+    expect(result.current.working).toBe(true);
+
+    getMock.mockResolvedValue({ ...accepted, status: "active" });
+    await advance(LIVE_POLL_MS);
+    expect(result.current.working).toBe(false);
+    expect(sendMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the message while the connection is still down when a live step proved it was accepted", async () => {
+    const answer = deferred<ConversationView>();
+    sendMock.mockReturnValue(answer.promise);
+    const { result } = await loaded();
+    getMock.mockResolvedValue(view({ status: "running", steps: steps(1) }));
+    let outcome: string | null = "pending";
+    act(() => {
+      void result.current.send("oi").then((value) => (outcome = value));
+    });
+    await advance(LIVE_POLL_MS);
+
+    getMock.mockRejectedValue(down());
+    answer.reject(down());
+    await advance(0);
+
+    expect(outcome).toBeNull();
+    expect(result.current.conversation?.messages).toHaveLength(1);
+    expect(result.current.conversation?.steps).toHaveLength(1);
+    expect(result.current.working).toBe(true);
+  });
+
+  it("does not ask the server again when the failure says the message was refused", async () => {
+    sendMock.mockRejectedValue(new ApiError("turn_limit_reached", "limit", 409));
+    const { result } = await loaded();
+    getMock.mockClear();
+
+    let outcome: string | null = null;
+    await act(async () => {
+      outcome = await result.current.send("oi");
+    });
+
+    expect(outcome).toBe("oi");
+    expect(getMock).not.toHaveBeenCalled();
+    expect(result.current.conversation?.messages).toEqual([]);
+  });
+
   it("on awaiting_approval: refetches to learn the real state", async () => {
     sendMock.mockRejectedValue(new ApiError("awaiting_approval", "wait", 409));
     const { result } = await loaded();
@@ -491,7 +560,7 @@ describe("send", () => {
     expect(getMock).toHaveBeenCalledTimes(1);
     expect(result.current.conversation?.status).toBe("awaiting_approval");
     expect(result.current.conversation?.messages).toEqual([]);
-    expect(result.current.error).toMatch(/Aguarde a decisão/);
+    expect(result.current.error).toMatch(/Decida o reembolso/);
   });
 
   it("ignores a second send while one is in flight", async () => {

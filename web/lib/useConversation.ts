@@ -23,6 +23,17 @@ export const LIVE_POLL_MS = 1000;
 /** How long a send refused with `conversation_busy` waits before the one automatic resend. */
 const RESEND_AFTER_MS = 1000;
 
+/** Failures that do not say whether the message was accepted: the server may have it and be answering. */
+const UNCERTAIN: ReadonlySet<ApiError["code"]> = new Set([
+  "network_error",
+  "http_error",
+  "service_unavailable",
+  "internal_error",
+]);
+
+const passengerMessages = (view: ConversationView) =>
+  view.messages.filter((message) => message.role === "passenger").length;
+
 type ScopedError = { scope: string | null; message: string | null };
 
 /**
@@ -247,6 +258,26 @@ export function useConversation(conversationId: string | null) {
     [],
   );
 
+  /**
+   * After a failure that does not say whether the message was accepted: the view to go on with when it was, or `null`.
+   * Giving the text back would then invite the passenger to send the same message twice.
+   */
+  const acceptedAnyway = useCallback(
+    async (id: string, before: ConversationView): Promise<ConversationView | null> => {
+      try {
+        const view = await getConversation(id);
+        return passengerMessages(view) > passengerMessages(before) ? view : null;
+      } catch {
+        // Still no connection, but a step that arrived during the send is proof: go on polling until it comes back.
+        const shown = latest.current;
+        return shown !== null && shown.id === id && shown.steps.length > before.steps.length
+          ? { ...shown, status: "running" }
+          : null;
+      }
+    },
+    [],
+  );
+
   /** Resolves with `null` when the message went through, or with the text to put back. */
   const send = useCallback(
     async (text: string): Promise<string | null> => {
@@ -275,6 +306,13 @@ export function useConversation(conversationId: string | null) {
         if (activeId.current === id) commit(answer);
         return null;
       } catch (error) {
+        if (error instanceof ApiError && UNCERTAIN.has(error.code) && stillHere(started)) {
+          const accepted = await acceptedAnyway(id, before);
+          if (accepted !== null) {
+            if (stillHere(started)) commit(accepted);
+            return null;
+          }
+        }
         if (activeId.current === id) {
           fail(id, describeError(error));
           if (error instanceof ApiError && error.code === "conversation_busy") {
@@ -297,7 +335,7 @@ export function useConversation(conversationId: string | null) {
         endOperation(started.seq);
       }
     },
-    [beginOperation, busyHere, commit, endOperation, fail, stillHere, updateOperation],
+    [acceptedAnyway, beginOperation, busyHere, commit, endOperation, fail, stillHere, updateOperation],
   );
 
   /**

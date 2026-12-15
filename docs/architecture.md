@@ -493,7 +493,9 @@ What the screen does with the demo's limits (see "The demo's limits"):
   (another request holds the conversation), the page waits one second and sends again once, with no poll meanwhile
   (a poll takes the lease when it is free, and the resend would be refused again). The 409 says the message was
   not accepted, so the resend cannot duplicate it. If the second try is refused too, the page shows the error and
-  waits for the other request.
+  waits for the other request. A failure that does not say whether the message was accepted (no connection, a 5xx)
+  is checked before the text goes back to the input: if the server has the message, the page keeps it and follows
+  the run, because sending again would put it in the conversation twice.
 - **The decision in the chat.** While a refund waits, the thread shows `DecisionCard`: "Aprovar R$ 1.240,00" and
   "Recusar" (the amount comes from `pending_refund`, the limit from the policy step). It calls the same route as the
   approvals page, `POST /api/approvals/{id}/decision`, with no note: the passenger's text then does not talk about
