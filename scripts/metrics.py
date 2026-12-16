@@ -3,8 +3,9 @@
     uv run python scripts/metrics.py
 
 It reads `docs/metrics-runs/*.json` (the `results.json` of eval runs of one commit, named
-`<date>-<commit>-<n>.json`) and writes `docs/metrics.md`. It only does arithmetic: no network, no
-key, no cost. Several runs and not the last one, because the model does not answer twice the same.
+`<date>-<commit>-<n>.json`), writes `docs/metrics.md` and puts the same table in `README.md`. It
+only does arithmetic: no network, no key, no cost. Several runs and not the last one, because the
+model does not answer twice the same.
 """
 
 import argparse
@@ -22,6 +23,8 @@ from layover.evals.report import ResultsFile, read_results
 ROOT = Path(__file__).resolve().parents[1]
 RUNS_DIR = ROOT / "docs" / "metrics-runs"
 OUT = ROOT / "docs" / "metrics.md"
+README = ROOT / "README.md"
+MARKER_START, MARKER_END = "<!-- metrics:start -->", "<!-- metrics:end -->"
 _NAME = re.compile(r"(\d{4}-\d{2}-\d{2})-([0-9a-f]{7})-\d+\.json")
 
 
@@ -147,14 +150,25 @@ def render(paths: Sequence[Path]) -> str:
     return "\n".join(lines)
 
 
+def with_table(text: str, new_table: str) -> str:
+    """`text` with the table between the markers replaced by `new_table`."""
+    before, start, rest = text.partition(MARKER_START)
+    _, end, after = rest.partition(MARKER_END)
+    if not start or not end:
+        sys.exit(f"README.md needs {MARKER_START} and, after it, {MARKER_END}")
+    return f"{before}{start}\n{new_table}\n{end}{after}"
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--runs", type=Path, default=RUNS_DIR, help="folder with the stored runs")
-    parser.add_argument("--out", type=Path, default=OUT)
-    args = parser.parse_args(argv)
-    text = render(sorted(args.runs.glob("*.json")))
-    args.out.write_text(text, encoding="utf-8", newline="\n")
-    print(f"Wrote {args.out}")
+    parser.parse_args(argv)
+    paths = sorted(RUNS_DIR.glob("*.json"))
+    OUT.write_text(render(paths), encoding="utf-8", newline="\n")
+    readme = with_table(
+        README.read_text(encoding="utf-8"), table([read_results(path) for path in paths])
+    )
+    README.write_text(readme, encoding="utf-8", newline="\n")
+    print("Wrote docs/metrics.md and the table in README.md.")
     return 0
 
 

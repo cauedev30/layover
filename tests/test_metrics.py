@@ -36,6 +36,17 @@ def test_the_document_is_what_the_script_writes(metrics):
     assert written == metrics.render(STORED)
 
 
+def test_the_readme_has_the_same_table(metrics):
+    text = (ROOT / "README.md").read_text(encoding="utf-8")
+
+    assert text == metrics.with_table(text, metrics.table([read_results(p) for p in STORED]))
+
+
+def test_a_readme_without_the_markers_is_refused(metrics):
+    with pytest.raises(SystemExit, match="metrics:start"):
+        metrics.with_table("no markers here", "| a |")
+
+
 def test_the_stored_runs_are_whole_and_of_one_commit(metrics):
     assert len(STORED) >= 3
     assert len({metrics.parse_name(path).commit for path in STORED}) == 1
