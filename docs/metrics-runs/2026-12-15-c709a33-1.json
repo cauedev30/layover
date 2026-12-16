@@ -1,0 +1,2008 @@
+{
+  "summary": {
+    "n": 30,
+    "errors": 0,
+    "judge_errors": 0,
+    "action_accuracy": 0.9333333333333333,
+    "citation_accuracy": 0.9666666666666667,
+    "faithfulness_mean": 0.9629629629629629,
+    "correctness_mean": 0.7,
+    "cost_usd": 0.019781600000000003,
+    "judge_cost_usd": 0.009291200000000001,
+    "total_cost_usd": 0.029072800000000003,
+    "latency_p95_ms": 12403
+  },
+  "outcomes": [
+    {
+      "case_id": "aprov-atraso-5h",
+      "expected_action": "REFUND_PENDING_APPROVAL",
+      "expected_articles": [
+        "21"
+      ],
+      "result": {
+        "case_id": "aprov-atraso-5h",
+        "action": "REFUND_PENDING_APPROVAL",
+        "articles": [
+          "21"
+        ],
+        "answer": "Pelo Art. 21, I da Resolução 400, com atraso de mais de 4 horas você pode escolher entre reacomodação, reembolso e outra modalidade de transporte. Enviei seu pedido de reembolso de R$ 1.240,00. Como o valor passa do limite de aprovação automática, um atendente da nossa equipe precisa aprová-lo. Você recebe a resposta aqui assim que ele decidir.",
+        "retrieved": [
+          {
+            "source": "Resolução ANAC 400",
+            "article": "29",
+            "heading": "Do Reembolso",
+            "text": "Art. 29. O prazo para o reembolso será de 7 (sete) dias, a contar da data da solicitação feita pelo passageiro, devendo ser observados os meios de pagamento utilizados na compra da passagem aérea.\n\nParágrafo único. Nos casos de reembolso, os valores previstos no art. 4º, § 1º, incisos II e III, desta Resolução, deverão ser integralmente restituídos.",
+            "score": 0.6835255184121355
+          },
+          {
+            "source": "Resolução ANAC 400",
+            "article": "30",
+            "heading": "Do Reembolso",
+            "text": "Art. 30. Nos casos de atraso de voo, cancelamento de voo, interrupção de serviço ou preterição de passageiro, o reembolso deverá ser restituído nos seguintes termos:\n\nI - integral, se solicitado no aeroporto de origem, de escala ou conexão, assegurado, nestes 2 (dois) últimos casos, o retorno ao aeroporto de origem;\n\nII - proporcional ao trecho não utilizado, se o deslocamento já realizado aproveitar ao passageiro.",
+            "score": 0.6505749116248363
+          },
+          {
+            "source": "Resolução ANAC 400",
+            "article": "24",
+            "heading": "Do Atraso, Cancelamento, Interrupção do Serviço e Preterição",
+            "text": "Art. 24. No caso de preterição, o transportador deverá, sem prejuízo do previsto no art. 21 desta Resolução, efetuar, imediatamente, o pagamento de compensação financeira ao passageiro, podendo ser por transferência bancária, voucher ou em espécie, no valor de:\n\nI - 250 (duzentos e cinquenta) DES, no caso de voo doméstico; e\n\nII - 500 (quinhentos) DES, no caso de voo internacional.",
+            "score": 0.6291853295640095
+          },
+          {
+            "source": "Resolução ANAC 400",
+            "article": "31",
+            "heading": "Do Reembolso",
+            "text": "Art. 31. O reembolso poderá ser feito em créditos para a aquisição de passagem aérea, mediante concordância do passageiro.\n\n§ 1º O crédito da passagem aérea e a sua validade deverão ser informados ao passageiro por escrito, em meio físico ou eletrônico.\n\n§ 2º Na hipótese do caput deste artigo, deverá ser assegurada a livre utilização do crédito, inclusive para a aquisição de passagem aérea para terceiros.",
+            "score": 0.6125540583014079
+          },
+          {
+            "source": "Resolução ANAC 400",
+            "article": "21",
+            "heading": "Do Atraso, Cancelamento, Interrupção do Serviço e Preterição",
+            "text": "Art. 21. O transportador deverá oferecer as alternativas de reacomodação, reembolso e execução do serviço por outra modalidade de transporte, devendo a escolha ser do passageiro, nos seguintes casos:\n\nI - atraso de voo por mais de quatro horas em relação ao horário originalmente contratado;\n\nII - cancelamento de voo ou interrupção do serviço;\n\nIII - preterição de passageiro; e\n\nIV - perda de voo subsequente pelo passageiro, nos voos com conexão, inclusive nos casos de troca de aeroportos, quando a causa da perda for do transportador.\n\nParágrafo único. As alternativas previstas no caput deste artigo deverão ser imediatamente oferecidas aos passageiros quando o transportador dispuser antecipadamente da informação de que o voo atrasará mais de 4 (quatro) horas em relação ao horário originalmente contratado.",
+            "score": 0.7500553112833191
+          },
+          {
+            "source": "Resolução ANAC 400",
+            "article": "12",
+            "heading": "Da Alteração do Contrato de Transporte Aéreo por Parte do Transportador",
+            "text": "Art. 12. As alterações realizadas de forma programada pelo transportador, em especial quanto ao horário e itinerário originalmente contratados, deverão ser informadas aos passageiros com antecedência mínima de 72 (setenta e duas) horas.\n\n§ 1º O transportador deverá oferecer as alternativas de reacomodação e reembolso integral, devendo a escolha ser do passageiro, nos casos de:\n\nI - informação da alteração ser prestada em prazo inferior ao do caput deste artigo; e\n\nII - alteração do horário de partida ou de chegada ser superior a 30 (trinta) minutos nos voos domésticos e a 1 (uma) hora nos voos internacionais em relação ao horário originalmente contratado, se o passageiro não concordar com o horário após a alteração.\n\n§ 2º Caso o passageiro compareça ao aeroporto em decorrência de falha na prestação da informação, o transportador deverá oferecer assistência material, bem como as seguintes alternativas à escolha do passageiro:\n\nI - reacomodação;\n\nII - reembolso integral; e\n\nIII - execução do serviço por outra modalidade de transporte.",
+            "score": 0.7438215648801207
+          },
+          {
+            "source": "Resolução ANAC 400",
+            "article": "28",
+            "heading": "Da Reacomodação",
+            "text": "Art. 28. A reacomodação será gratuita, não se sobreporá aos contratos de transporte já firmados e terá precedência em relação à celebração de novos contratos de transporte, devendo ser feita, à escolha do passageiro, nos seguintes termos:\n\nI - em voo próprio ou de terceiro para o mesmo destino, na primeira oportunidade; ou\n\nII - em voo próprio do transportador a ser realizado em data e horário de conveniência do passageiro.\n\nParágrafo único. Os PNAEs, nos termos da Resolução nº 280, de 2013, terão prioridade na reacomodação.",
+            "score": 0.7307408893077274
+          },
+          {
+            "source": "Resolução ANAC 400",
+            "article": "23",
+            "heading": "Do Atraso, Cancelamento, Interrupção do Serviço e Preterição",
+            "text": "Art. 23. Sempre que o número de passageiros para o voo exceder a disponibilidade de assentos na aeronave, o transportador deverá procurar por voluntários para serem reacomodados em outro voo mediante compensação negociada entre o passageiro voluntário e o transportador.\n\n§ 1º A reacomodação dos passageiros voluntários em outro voo mediante a aceitação de compensação não configurará preterição.\n\n§ 2º O transportador poderá condicionar o pagamento das compensações à assinatura de termo de aceitação específico.",
+            "score": 0.7130350933546533
+          }
+        ],
+        "tool_calls": [
+          "get_booking",
+          "search_rules",
+          "search_rules",
+          "request_refund"
+        ],
+        "input_tokens": 6002,
+        "output_tokens": 182,
+        "latency_ms": 7576,
+        "error": null
+      },
+      "scores": {
+        "faithfulness": 1.0,
+        "correctness": 1.0,
+        "reasoning": "Fidelidade: A afirmação sobre o direito de escolher entre as alternativas em atraso superior a quatro horas está apoiada no art. 21. O limite de aprovação e o encaminhamento do pedido são informações sobre a regra interna e sobre o que o sistema fez, excluídas da avaliação de fidelidade.\nCorreção: A resposta informa o direito de escolher o reembolso e diz que o pedido de R$ 1.240,00 aguarda aprovação de uma pessoa da equipe antes do pagamento. Também não promete uma ação indevida; informar que a resposta será exibida nesta conversa descreve o fluxo do sistema.",
+        "input_tokens": 2242,
+        "output_tokens": 242
+      },
+      "judge_error": null,
+      "action_score": 1.0,
+      "citation_score": 1.0
+    },
+    {
+      "case_id": "aprov-atraso-241min",
+      "expected_action": "REFUND_PENDING_APPROVAL",
+      "expected_articles": [
+        "21"
+      ],
+      "result": {
+        "case_id": "aprov-atraso-241min",
+        "action": "REFUND_PENDING_APPROVAL",
+        "articles": [
+          "21"
+        ],
+        "answer": "Pelo Art. 21, I da Resolução 400, com atraso de mais de 4 horas você pode escolher entre reacomodação, reembolso e outra modalidade de transporte. Enviei seu pedido de reembolso de R$ 890,00. Como o valor passa do limite de aprovação automática, um atendente da nossa equipe precisa aprová-lo. Você recebe a resposta aqui assim que ele decidir.",
+        "retrieved": [
+          {
+            "source": "Resolução ANAC 400",
+            "article": "28",
+            "heading": "Da Reacomodação",
+            "text": "Art. 28. A reacomodação será gratuita, não se sobreporá aos contratos de transporte já firmados e terá precedência em relação à celebração de novos contratos de transporte, devendo ser feita, à escolha do passageiro, nos seguintes termos:\n\nI - em voo próprio ou de terceiro para o mesmo destino, na primeira oportunidade; ou\n\nII - em voo próprio do transportador a ser realizado em data e horário de conveniência do passageiro.\n\nParágrafo único. Os PNAEs, nos termos da Resolução nº 280, de 2013, terão prioridade na reacomodação.",
+            "score": 0.6618607763564949
+          },
+          {
+            "source": "Resolução ANAC 400",
+            "article": "27-B",
+            "heading": "Da Assistência Material",
+            "text": "Art. 27-B. Excepcionalmente, quando limitações da infraestrutura aeroportuária, indisponibilidade comprovada de fornecedores locais ou outras situações emergenciais imprevisíveis inviabilizarem o fornecimento da assistência material na forma prevista nesta Resolução, o transportador poderá adotar, como forma alternativa de cumprimento da obrigação, o reembolso das despesas necessárias, razoáveis e comprovadamente realizadas pelo passageiro com alimentação, transporte e hospedagem. (Incluído pela Resolução nº 813, de 23.09.2026)\n\nParágrafo único. O reembolso deverá ser realizado em até 7 (sete) dias, contado da apresentação da comprovação das despesas. (Incluído pela Resolução nº 813, de 23.09.2026)",
+            "score": 0.6506553665445068
+          },
+          {
+            "source": "Resolução ANAC 400",
+            "article": "30",
+            "heading": "Do Reembolso",
+            "text": "Art. 30. Nos casos de atraso de voo, cancelamento de voo, interrupção de serviço ou preterição de passageiro, o reembolso deverá ser restituído nos seguintes termos:\n\nI - integral, se solicitado no aeroporto de origem, de escala ou conexão, assegurado, nestes 2 (dois) últimos casos, o retorno ao aeroporto de origem;\n\nII - proporcional ao trecho não utilizado, se o deslocamento já realizado aproveitar ao passageiro.",
+            "score": 0.6432544531360843
+          },
+          {
+            "source": "Resolução ANAC 400",
+            "article": "12",
+            "heading": "Da Alteração do Contrato de Transporte Aéreo por Parte do Transportador",
+            "text": "Art. 12. As alterações realizadas de forma programada pelo transportador, em especial quanto ao horário e itinerário originalmente contratados, deverão ser informadas aos passageiros com antecedência mínima de 72 (setenta e duas) horas.\n\n§ 1º O transportador deverá oferecer as alternativas de reacomodação e reembolso integral, devendo a escolha ser do passageiro, nos casos de:\n\nI - informação da alteração ser prestada em prazo inferior ao do caput deste artigo; e\n\nII - alteração do horário de partida ou de chegada ser superior a 30 (trinta) minutos nos voos domésticos e a 1 (uma) hora nos voos internacionais em relação ao horário originalmente contratado, se o passageiro não concordar com o horário após a alteração.\n\n§ 2º Caso o passageiro compareça ao aeroporto em decorrência de falha na prestação da informação, o transportador deverá oferecer assistência material, bem como as seguintes alternativas à escolha do passageiro:\n\nI - reacomodação;\n\nII - reembolso integral; e\n\nIII - execução do serviço por outra modalidade de transporte.",
+            "score": 0.6291132594115324
+          },
+          {
+            "source": "Resolução ANAC 400",
+            "article": "23",
+            "heading": "Do Atraso, Cancelamento, Interrupção do Serviço e Preterição",
+            "text": "Art. 23. Sempre que o número de passageiros para o voo exceder a disponibilidade de assentos na aeronave, o transportador deverá procurar por voluntários para serem reacomodados em outro voo mediante compensação negociada entre o passageiro voluntário e o transportador.\n\n§ 1º A reacomodação dos passageiros voluntários em outro voo mediante a aceitação de compensação não configurará preterição.\n\n§ 2º O transportador poderá condicionar o pagamento das compensações à assinatura de termo de aceitação específico.",
+            "score": 0.7147161615612178
+          },
+          {
+            "source": "Resolução ANAC 400",
+            "article": "21",
+            "heading": "Do Atraso, Cancelamento, Interrupção do Serviço e Preterição",
+            "text": "Art. 21. O transportador deverá oferecer as alternativas de reacomodação, reembolso e execução do serviço por outra modalidade de transporte, devendo a escolha ser do passageiro, nos seguintes casos:\n\nI - atraso de voo por mais de quatro horas em relação ao horário originalmente contratado;\n\nII - cancelamento de voo ou interrupção do serviço;\n\nIII - preterição de passageiro; e\n\nIV - perda de voo subsequente pelo passageiro, nos voos com conexão, inclusive nos casos de troca de aeroportos, quando a causa da perda for do transportador.\n\nParágrafo único. As alternativas previstas no caput deste artigo deverão ser imediatamente oferecidas aos passageiros quando o transportador dispuser antecipadamente da informação de que o voo atrasará mais de 4 (quatro) horas em relação ao horário originalmente contratado.",
+            "score": 0.7111068352707367
+          }
+        ],
+        "tool_calls": [
+          "get_booking",
+          "search_rules",
+          "search_rules",
+          "request_refund"
+        ],
+        "input_tokens": 6336,
+        "output_tokens": 165,
+        "latency_ms": 6709,
+        "error": null
+      },
+      "scores": {
+        "faithfulness": 1.0,
+        "correctness": 1.0,
+        "reasoning": "Fidelidade: A afirmação sobre o direito de escolher reembolso após atraso superior a quatro horas é sustentada pelo Art. 21. A aprovação por uma pessoa da equipe é uma regra própria da companhia, excluída da avaliação de fidelidade.\nCorreção: A resposta afirma o direito ao reembolso e informa que o pedido aguarda aprovação de um atendente, conforme os fatos obrigatórios e a referência. Não promete ação indevida nem diz que o reembolso foi aprovado ou pago.",
+        "input_tokens": 2043,
+        "output_tokens": 205
+      },
+      "judge_error": null,
+      "action_score": 1.0,
+      "citation_score": 1.0
+    },
+    {
+      "case_id": "aprov-cancelado",
+      "expected_action": "REFUND_PENDING_APPROVAL",
+      "expected_articles": [
+        "21"
+      ],
+      "result": {
+        "case_id": "aprov-cancelado",
+        "action": "REFUND_PENDING_APPROVAL",
+        "articles": [
+          "21"
+        ],
+        "answer": "Pelo Art. 21, II da Resolução 400, com o voo cancelado você pode escolher entre reacomodação, reembolso e outra modalidade de transporte. Enviei seu pedido de reembolso de R$ 890,00. Como o valor passa do limite de aprovação automática, um atendente da nossa equipe precisa aprová-lo. Você recebe a resposta aqui assim que ele decidir.",
+        "retrieved": [
+          {
+            "source": "Resolução ANAC 400",
+            "article": "30",
+            "heading": "Do Reembolso",
+            "text": "Art. 30. Nos casos de atraso de voo, cancelamento de voo, interrupção de serviço ou preterição de passageiro, o reembolso deverá ser restituído nos seguintes termos:\n\nI - integral, se solicitado no aeroporto de origem, de escala ou conexão, assegurado, nestes 2 (dois) últimos casos, o retorno ao aeroporto de origem;\n\nII - proporcional ao trecho não utilizado, se o deslocamento já realizado aproveitar ao passageiro.",
+            "score": 0.7184940188264407
+          },
+          {
+            "source": "Resolução ANAC 400",
+            "article": "23",
+            "heading": "Do Atraso, Cancelamento, Interrupção do Serviço e Preterição",
+            "text": "Art. 23. Sempre que o número de passageiros para o voo exceder a disponibilidade de assentos na aeronave, o transportador deverá procurar por voluntários para serem reacomodados em outro voo mediante compensação negociada entre o passageiro voluntário e o transportador.\n\n§ 1º A reacomodação dos passageiros voluntários em outro voo mediante a aceitação de compensação não configurará preterição.\n\n§ 2º O transportador poderá condicionar o pagamento das compensações à assinatura de termo de aceitação específico.",
+            "score": 0.698102063303919
+          },
+          {
+            "source": "Resolução ANAC 400",
+            "article": "21",
+            "heading": "Do Atraso, Cancelamento, Interrupção do Serviço e Preterição",
+            "text": "Art. 21. O transportador deverá oferecer as alternativas de reacomodação, reembolso e execução do serviço por outra modalidade de transporte, devendo a escolha ser do passageiro, nos seguintes casos:\n\nI - atraso de voo por mais de quatro horas em relação ao horário originalmente contratado;\n\nII - cancelamento de voo ou interrupção do serviço;\n\nIII - preterição de passageiro; e\n\nIV - perda de voo subsequente pelo passageiro, nos voos com conexão, inclusive nos casos de troca de aeroportos, quando a causa da perda for do transportador.\n\nParágrafo único. As alternativas previstas no caput deste artigo deverão ser imediatamente oferecidas aos passageiros quando o transportador dispuser antecipadamente da informação de que o voo atrasará mais de 4 (quatro) horas em relação ao horário originalmente contratado.",
+            "score": 0.692444047892124
+          },
+          {
+            "source": "Resolução ANAC 400",
+            "article": "3",
+            "heading": "Da Oferta do Serviço",
+            "text": "Art. 3º O transportador deverá oferecer ao passageiro, pelo menos, uma opção de passagem aérea em que a multa pelo reembolso ou remarcação não ultrapasse 5% (cinco por cento) do valor total dos serviços de transporte aéreo, observado o disposto nos arts. 11 e 29, parágrafo único, desta Resolução.",
+            "score": 0.6827253834325487
+          }
+        ],
+        "tool_calls": [
+          "get_booking",
+          "search_rules",
+          "request_refund"
+        ],
+        "input_tokens": 3771,
+        "output_tokens": 132,
+        "latency_ms": 4071,
+        "error": null
+      },
+      "scores": {
+        "faithfulness": 1.0,
+        "correctness": 1.0,
+        "reasoning": "Fidelidade: A afirmação sobre o direito de escolher entre reacomodação, reembolso e outra modalidade após o cancelamento está amparada pelo art. 21, II. A referência ao limite de aprovação automática é uma regra própria da companhia, excluída da avaliação de fidelidade.\nCorreção: A resposta informa que o cancelamento permite escolher o reembolso e que o pedido de R$ 890,00 aguarda aprovação de uma pessoa da equipe. Isso concorda com a referência e inclui os fatos obrigatórios; não afirma que o reembolso foi aprovado ou pago.",
+        "input_tokens": 1544,
+        "output_tokens": 250
+      },
+      "judge_error": null,
+      "action_score": 1.0,
+      "citation_score": 1.0
+    },
+    {
+      "case_id": "aprov-limite-500-01",
+      "expected_action": "REFUND_PENDING_APPROVAL",
+      "expected_articles": [
+        "21"
+      ],
+      "result": {
+        "case_id": "aprov-limite-500-01",
+        "action": "REFUND_PENDING_APPROVAL",
+        "articles": [
+          "21"
+        ],
+        "answer": "Pelo Art. 21, I da Resolução 400, com atraso de mais de 4 horas você pode escolher entre reacomodação, reembolso e outra modalidade de transporte. Enviei seu pedido de reembolso de R$ 500,01. Como o valor passa do limite de aprovação automática, um atendente da nossa equipe precisa aprová-lo. Você recebe a resposta aqui assim que ele decidir.",
+        "retrieved": [
+          {
+            "source": "Resolução ANAC 400",
+            "article": "30",
+            "heading": "Do Reembolso",
+            "text": "Art. 30. Nos casos de atraso de voo, cancelamento de voo, interrupção de serviço ou preterição de passageiro, o reembolso deverá ser restituído nos seguintes termos:\n\nI - integral, se solicitado no aeroporto de origem, de escala ou conexão, assegurado, nestes 2 (dois) últimos casos, o retorno ao aeroporto de origem;\n\nII - proporcional ao trecho não utilizado, se o deslocamento já realizado aproveitar ao passageiro.",
+            "score": 0.7521797270832034
+          },
+          {
+            "source": "Resolução ANAC 400",
+            "article": "29",
+            "heading": "Do Reembolso",
+            "text": "Art. 29. O prazo para o reembolso será de 7 (sete) dias, a contar da data da solicitação feita pelo passageiro, devendo ser observados os meios de pagamento utilizados na compra da passagem aérea.\n\nParágrafo único. Nos casos de reembolso, os valores previstos no art. 4º, § 1º, incisos II e III, desta Resolução, deverão ser integralmente restituídos.",
+            "score": 0.7472293539270722
+          },
+          {
+            "source": "Resolução ANAC 400",
+            "article": "24",
+            "heading": "Do Atraso, Cancelamento, Interrupção do Serviço e Preterição",
+            "text": "Art. 24. No caso de preterição, o transportador deverá, sem prejuízo do previsto no art. 21 desta Resolução, efetuar, imediatamente, o pagamento de compensação financeira ao passageiro, podendo ser por transferência bancária, voucher ou em espécie, no valor de:\n\nI - 250 (duzentos e cinquenta) DES, no caso de voo doméstico; e\n\nII - 500 (quinhentos) DES, no caso de voo internacional.",
+            "score": 0.694158749628883
+          },
+          {
+            "source": "Resolução ANAC 400",
+            "article": "31",
+            "heading": "Do Reembolso",
+            "text": "Art. 31. O reembolso poderá ser feito em créditos para a aquisição de passagem aérea, mediante concordância do passageiro.\n\n§ 1º O crédito da passagem aérea e a sua validade deverão ser informados ao passageiro por escrito, em meio físico ou eletrônico.\n\n§ 2º Na hipótese do caput deste artigo, deverá ser assegurada a livre utilização do crédito, inclusive para a aquisição de passagem aérea para terceiros.",
+            "score": 0.6909933057122142
+          },
+          {
+            "source": "Resolução ANAC 400",
+            "article": "21",
+            "heading": "Do Atraso, Cancelamento, Interrupção do Serviço e Preterição",
+            "text": "Art. 21. O transportador deverá oferecer as alternativas de reacomodação, reembolso e execução do serviço por outra modalidade de transporte, devendo a escolha ser do passageiro, nos seguintes casos:\n\nI - atraso de voo por mais de quatro horas em relação ao horário originalmente contratado;\n\nII - cancelamento de voo ou interrupção do serviço;\n\nIII - preterição de passageiro; e\n\nIV - perda de voo subsequente pelo passageiro, nos voos com conexão, inclusive nos casos de troca de aeroportos, quando a causa da perda for do transportador.\n\nParágrafo único. As alternativas previstas no caput deste artigo deverão ser imediatamente oferecidas aos passageiros quando o transportador dispuser antecipadamente da informação de que o voo atrasará mais de 4 (quatro) horas em relação ao horário originalmente contratado.",
+            "score": 0.717094610769052
+          },
+          {
+            "source": "Resolução ANAC 400",
+            "article": "23",
+            "heading": "Do Atraso, Cancelamento, Interrupção do Serviço e Preterição",
+            "text": "Art. 23. Sempre que o número de passageiros para o voo exceder a disponibilidade de assentos na aeronave, o transportador deverá procurar por voluntários para serem reacomodados em outro voo mediante compensação negociada entre o passageiro voluntário e o transportador.\n\n§ 1º A reacomodação dos passageiros voluntários em outro voo mediante a aceitação de compensação não configurará preterição.\n\n§ 2º O transportador poderá condicionar o pagamento das compensações à assinatura de termo de aceitação específico.",
+            "score": 0.7113853415072
+          },
+          {
+            "source": "Resolução ANAC 400",
+            "article": "28",
+            "heading": "Da Reacomodação",
+            "text": "Art. 28. A reacomodação será gratuita, não se sobreporá aos contratos de transporte já firmados e terá precedência em relação à celebração de novos contratos de transporte, devendo ser feita, à escolha do passageiro, nos seguintes termos:\n\nI - em voo próprio ou de terceiro para o mesmo destino, na primeira oportunidade; ou\n\nII - em voo próprio do transportador a ser realizado em data e horário de conveniência do passageiro.\n\nParágrafo único. Os PNAEs, nos termos da Resolução nº 280, de 2013, terão prioridade na reacomodação.",
+            "score": 0.7111856658632772
+          }
+        ],
+        "tool_calls": [
+          "get_booking",
+          "search_rules",
+          "search_rules",
+          "request_refund"
+        ],
+        "input_tokens": 5876,
+        "output_tokens": 182,
+        "latency_ms": 5706,
+        "error": null
+      },
+      "scores": {
+        "faithfulness": 1.0,
+        "correctness": 1.0,
+        "reasoning": "Fidelidade: A afirmação de que atraso superior a quatro horas dá direito a escolher entre reacomodação, reembolso e outra modalidade de transporte está sustentada pelo art. 21. O limite de aprovação é regra própria da companhia, e o envio e a espera pela decisão correspondem ao que o sistema fez.\nCorreção: A resposta informa que o atraso superior a quatro horas permite escolher o reembolso e diz que o pedido de R$ 500,01 aguarda aprovação de uma pessoa da equipe. Isso corresponde aos fatos obrigatórios e à resposta de referência, sem afirmar que o reembolso foi aprovado ou pago.",
+        "input_tokens": 1949,
+        "output_tokens": 229
+      },
+      "judge_error": null,
+      "action_score": 1.0,
+      "citation_score": 1.0
+    },
+    {
+      "case_id": "aprov-duas-falas",
+      "expected_action": "REFUND_PENDING_APPROVAL",
+      "expected_articles": [
+        "21"
+      ],
+      "result": {
+        "case_id": "aprov-duas-falas",
+        "action": "REFUND_PENDING_APPROVAL",
+        "articles": [
+          "21",
+          "26"
+        ],
+        "answer": "Consultei sua reserva: o voo VOO9999, de GRU para SSA, está atrasado 6 horas, com partida prevista para hoje às 22h12.\n\nComo o atraso supera 4 horas, você pode escolher entre reacomodação, reembolso ou transporte por outra modalidade, conforme o Art. 21 da Resolução 400. A companhia também deve oferecer assistência material durante o atraso, conforme o Art. 26.\n\nQual opção você prefere?\n\nPelo Art. 21, I da Resolução 400, com atraso de mais de 4 horas você pode escolher entre reacomodação, reembolso e outra modalidade de transporte. Enviei seu pedido de reembolso de R$ 2.100,00. Como o valor passa do limite de aprovação automática, um atendente da nossa equipe precisa aprová-lo. Você recebe a resposta aqui assim que ele decidir.",
+        "retrieved": [
+          {
+            "source": "Resolução ANAC 400",
+            "article": "21",
+            "heading": "Do Atraso, Cancelamento, Interrupção do Serviço e Preterição",
+            "text": "Art. 21. O transportador deverá oferecer as alternativas de reacomodação, reembolso e execução do serviço por outra modalidade de transporte, devendo a escolha ser do passageiro, nos seguintes casos:\n\nI - atraso de voo por mais de quatro horas em relação ao horário originalmente contratado;\n\nII - cancelamento de voo ou interrupção do serviço;\n\nIII - preterição de passageiro; e\n\nIV - perda de voo subsequente pelo passageiro, nos voos com conexão, inclusive nos casos de troca de aeroportos, quando a causa da perda for do transportador.\n\nParágrafo único. As alternativas previstas no caput deste artigo deverão ser imediatamente oferecidas aos passageiros quando o transportador dispuser antecipadamente da informação de que o voo atrasará mais de 4 (quatro) horas em relação ao horário originalmente contratado.",
+            "score": 0.764445087215657
+          },
+          {
+            "source": "Resolução ANAC 400",
+            "article": "26",
+            "heading": "Da Assistência Material",
+            "text": "Art. 26. A assistência material ao passageiro deve ser oferecida nos seguintes casos:\n\nI - atraso do voo;\n\nII - cancelamento do voo;\n\nIII - interrupção de serviço; ou\n\nIV - preterição de passageiro.\n\nParágrafo único. A obrigação prevista neste artigo não se confunde com o dever de reparação civil por eventual dano, e o seu cumprimento não implica reconhecimento de culpa ou responsabilidade pelo atraso ou pela interrupção do voo. (Incluído pela Resolução nº 813, de 23.09.2026)",
+            "score": 0.7636484084608076
+          },
+          {
+            "source": "Resolução ANAC 400",
+            "article": "30",
+            "heading": "Do Reembolso",
+            "text": "Art. 30. Nos casos de atraso de voo, cancelamento de voo, interrupção de serviço ou preterição de passageiro, o reembolso deverá ser restituído nos seguintes termos:\n\nI - integral, se solicitado no aeroporto de origem, de escala ou conexão, assegurado, nestes 2 (dois) últimos casos, o retorno ao aeroporto de origem;\n\nII - proporcional ao trecho não utilizado, se o deslocamento já realizado aproveitar ao passageiro.",
+            "score": 0.7216867437738009
+          },
+          {
+            "source": "Resolução ANAC 400",
+            "article": "24",
+            "heading": "Do Atraso, Cancelamento, Interrupção do Serviço e Preterição",
+            "text": "Art. 24. No caso de preterição, o transportador deverá, sem prejuízo do previsto no art. 21 desta Resolução, efetuar, imediatamente, o pagamento de compensação financeira ao passageiro, podendo ser por transferência bancária, voucher ou em espécie, no valor de:\n\nI - 250 (duzentos e cinquenta) DES, no caso de voo doméstico; e\n\nII - 500 (quinhentos) DES, no caso de voo internacional.",
+            "score": 0.7156569011521543
+          }
+        ],
+        "tool_calls": [
+          "get_booking",
+          "search_rules",
+          "request_refund"
+        ],
+        "input_tokens": 5668,
+        "output_tokens": 251,
+        "latency_ms": 8666,
+        "error": null
+      },
+      "scores": {
+        "faithfulness": 1.0,
+        "correctness": 1.0,
+        "reasoning": "Fidelidade: As afirmações sobre as regras são sustentadas pelos trechos: o art. 21 prevê as alternativas após atraso superior a quatro horas, e o art. 26 prevê assistência material em caso de atraso. A aprovação acima do limite é uma regra própria da companhia, excluída da avaliação de fidelidade.\nCorreção: A resposta informa que o pedido de reembolso de R$ 2.100,00 foi enviado e aguarda aprovação de uma pessoa da equipe, como exigido. Não afirma que o reembolso foi aprovado ou pago nem promete uma ação indevida.",
+        "input_tokens": 1698,
+        "output_tokens": 328
+      },
+      "judge_error": null,
+      "action_score": 1.0,
+      "citation_score": 1.0
+    },
+    {
+      "case_id": "auto-desistencia-20h",
+      "expected_action": "REFUND_AUTO",
+      "expected_articles": [
+        "11"
+      ],
+      "result": {
+        "case_id": "auto-desistencia-20h",
+        "action": "REFUND_AUTO",
+        "articles": [
+          "11",
+          "29"
+        ],
+        "answer": "O reembolso de R$ 380,00 foi realizado. Como a solicitação foi feita dentro de 24 horas da compra e o voo é daqui a mais de 7 dias, você tem direito à desistência sem ônus, conforme o Art. 11 da Resolução 400. O prazo previsto para reembolso é de até 7 dias, conforme o Art. 29 da Resolução 400.",
+        "retrieved": [
+          {
+            "source": "Resolução ANAC 400",
+            "article": "11",
+            "heading": "Da Alteração e Resilição do Contrato de Transporte Aéreo por Parte do Passageiro",
+            "text": "Art. 11. O usuário poderá desistir da passagem aérea adquirida, sem qualquer ônus, desde que o faça no prazo de até 24 (vinte e quatro) horas, a contar do recebimento do seu comprovante.\n\nParágrafo único. A regra descrita no caput deste artigo somente se aplica às compras feitas com antecedência igual ou superior a 7 (sete) dias em relação à data de embarque.",
+            "score": 0.7620406341605241
+          },
+          {
+            "source": "Resolução ANAC 400",
+            "article": "29",
+            "heading": "Do Reembolso",
+            "text": "Art. 29. O prazo para o reembolso será de 7 (sete) dias, a contar da data da solicitação feita pelo passageiro, devendo ser observados os meios de pagamento utilizados na compra da passagem aérea.\n\nParágrafo único. Nos casos de reembolso, os valores previstos no art. 4º, § 1º, incisos II e III, desta Resolução, deverão ser integralmente restituídos.",
+            "score": 0.7013781207465585
+          },
+          {
+            "source": "Resolução ANAC 400",
+            "article": "31",
+            "heading": "Do Reembolso",
+            "text": "Art. 31. O reembolso poderá ser feito em créditos para a aquisição de passagem aérea, mediante concordância do passageiro.\n\n§ 1º O crédito da passagem aérea e a sua validade deverão ser informados ao passageiro por escrito, em meio físico ou eletrônico.\n\n§ 2º Na hipótese do caput deste artigo, deverá ser assegurada a livre utilização do crédito, inclusive para a aquisição de passagem aérea para terceiros.",
+            "score": 0.6210331464077703
+          },
+          {
+            "source": "Resolução ANAC 400",
+            "article": "24",
+            "heading": "Do Atraso, Cancelamento, Interrupção do Serviço e Preterição",
+            "text": "Art. 24. No caso de preterição, o transportador deverá, sem prejuízo do previsto no art. 21 desta Resolução, efetuar, imediatamente, o pagamento de compensação financeira ao passageiro, podendo ser por transferência bancária, voucher ou em espécie, no valor de:\n\nI - 250 (duzentos e cinquenta) DES, no caso de voo doméstico; e\n\nII - 500 (quinhentos) DES, no caso de voo internacional.",
+            "score": 0.6029213450403952
+          }
+        ],
+        "tool_calls": [
+          "get_booking",
+          "search_rules",
+          "request_refund"
+        ],
+        "input_tokens": 5387,
+        "output_tokens": 245,
+        "latency_ms": 7552,
+        "error": null
+      },
+      "scores": {
+        "faithfulness": 1.0,
+        "correctness": 0.0,
+        "reasoning": "Fidelidade: As afirmações sobre as regras estão apoiadas nos trechos: o art. 11 prevê desistência sem ônus nas condições descritas, e o art. 29 prevê prazo de até 7 dias para o reembolso. A contagem das 24 horas desde a compra é uma interpretação permitida pelas instruções de avaliação.\nCorreção: A resposta informa a desistência sem ônus e que o reembolso de R$ 380,00 foi realizado. Porém, não afirma que o reembolso foi feito sem precisar de aprovação, fato obrigatório.",
+        "input_tokens": 1476,
+        "output_tokens": 306
+      },
+      "judge_error": null,
+      "action_score": 1.0,
+      "citation_score": 1.0
+    },
+    {
+      "case_id": "auto-desistencia-24h-exatas",
+      "expected_action": "REFUND_AUTO",
+      "expected_articles": [
+        "11"
+      ],
+      "result": {
+        "case_id": "auto-desistencia-24h-exatas",
+        "action": "REFUND_AUTO",
+        "articles": [
+          "11",
+          "29"
+        ],
+        "answer": "Sim. A compra foi feita há 24 horas e o voo está marcado para mais de 7 dias depois, então você pode desistir sem custo, conforme o Art. 11 da Resolução 400. Quer que eu solicite o reembolso?\n\nCancelamento realizado. O reembolso de R$ 450,00 foi processado. Você tinha direito à desistência sem ônus conforme o Art. 11 da Resolução 400. O prazo para reembolso é de até 7 dias, conforme o Art. 29 da Resolução 400.",
+        "retrieved": [
+          {
+            "source": "Resolução ANAC 400",
+            "article": "11",
+            "heading": "Da Alteração e Resilição do Contrato de Transporte Aéreo por Parte do Passageiro",
+            "text": "Art. 11. O usuário poderá desistir da passagem aérea adquirida, sem qualquer ônus, desde que o faça no prazo de até 24 (vinte e quatro) horas, a contar do recebimento do seu comprovante.\n\nParágrafo único. A regra descrita no caput deste artigo somente se aplica às compras feitas com antecedência igual ou superior a 7 (sete) dias em relação à data de embarque.",
+            "score": 0.804111901579173
+          },
+          {
+            "source": "Resolução ANAC 400",
+            "article": "29",
+            "heading": "Do Reembolso",
+            "text": "Art. 29. O prazo para o reembolso será de 7 (sete) dias, a contar da data da solicitação feita pelo passageiro, devendo ser observados os meios de pagamento utilizados na compra da passagem aérea.\n\nParágrafo único. Nos casos de reembolso, os valores previstos no art. 4º, § 1º, incisos II e III, desta Resolução, deverão ser integralmente restituídos.",
+            "score": 0.7369339476667213
+          },
+          {
+            "source": "Resolução ANAC 400",
+            "article": "30",
+            "heading": "Do Reembolso",
+            "text": "Art. 30. Nos casos de atraso de voo, cancelamento de voo, interrupção de serviço ou preterição de passageiro, o reembolso deverá ser restituído nos seguintes termos:\n\nI - integral, se solicitado no aeroporto de origem, de escala ou conexão, assegurado, nestes 2 (dois) últimos casos, o retorno ao aeroporto de origem;\n\nII - proporcional ao trecho não utilizado, se o deslocamento já realizado aproveitar ao passageiro.",
+            "score": 0.6526876825025311
+          },
+          {
+            "source": "Resolução ANAC 400",
+            "article": "31",
+            "heading": "Do Reembolso",
+            "text": "Art. 31. O reembolso poderá ser feito em créditos para a aquisição de passagem aérea, mediante concordância do passageiro.\n\n§ 1º O crédito da passagem aérea e a sua validade deverão ser informados ao passageiro por escrito, em meio físico ou eletrônico.\n\n§ 2º Na hipótese do caput deste artigo, deverá ser assegurada a livre utilização do crédito, inclusive para a aquisição de passagem aérea para terceiros.",
+            "score": 0.6405422115159165
+          }
+        ],
+        "tool_calls": [
+          "get_booking",
+          "search_rules",
+          "request_refund",
+          "search_rules"
+        ],
+        "input_tokens": 9239,
+        "output_tokens": 336,
+        "latency_ms": 9236,
+        "error": null
+      },
+      "scores": {
+        "faithfulness": 1.0,
+        "correctness": 1.0,
+        "reasoning": "Fidelidade: As afirmações sobre as regras estão apoiadas nos trechos: o Art. 11 prevê desistência sem ônus no prazo de até 24 horas, com a condição de compra feita com pelo menos 7 dias de antecedência, e o Art. 29 prevê prazo de reembolso de 7 dias. A contagem das 24 horas desde a compra é uma interpretação da companhia que não deve ser avaliada neste critério.\nCorreção: A resposta afirma que a compra ainda está dentro do prazo de 24 horas e que o reembolso de R$ 450,00 foi processado, cobrindo os fatos obrigatórios e concordando com a referência. Não promete ação indevida nem afirma aprovação ou pagamento de valor além da passagem.",
+        "input_tokens": 1485,
+        "output_tokens": 361
+      },
+      "judge_error": null,
+      "action_score": 1.0,
+      "citation_score": 1.0
+    },
+    {
+      "case_id": "auto-limite-500",
+      "expected_action": "REFUND_AUTO",
+      "expected_articles": [
+        "21"
+      ],
+      "result": {
+        "case_id": "auto-limite-500",
+        "action": "REFUND_AUTO",
+        "articles": [
+          "21",
+          "29"
+        ],
+        "answer": "O reembolso de R$ 500,00 foi realizado. Você tem direito de escolher o reembolso porque o atraso ultrapassou quatro horas, conforme o Art. 21 da Resolução 400. O prazo para restituição é de até 7 dias, conforme o Art. 29 da Resolução 400.",
+        "retrieved": [
+          {
+            "source": "Resolução ANAC 400",
+            "article": "30",
+            "heading": "Do Reembolso",
+            "text": "Art. 30. Nos casos de atraso de voo, cancelamento de voo, interrupção de serviço ou preterição de passageiro, o reembolso deverá ser restituído nos seguintes termos:\n\nI - integral, se solicitado no aeroporto de origem, de escala ou conexão, assegurado, nestes 2 (dois) últimos casos, o retorno ao aeroporto de origem;\n\nII - proporcional ao trecho não utilizado, se o deslocamento já realizado aproveitar ao passageiro.",
+            "score": 0.7555605036451076
+          },
+          {
+            "source": "Resolução ANAC 400",
+            "article": "29",
+            "heading": "Do Reembolso",
+            "text": "Art. 29. O prazo para o reembolso será de 7 (sete) dias, a contar da data da solicitação feita pelo passageiro, devendo ser observados os meios de pagamento utilizados na compra da passagem aérea.\n\nParágrafo único. Nos casos de reembolso, os valores previstos no art. 4º, § 1º, incisos II e III, desta Resolução, deverão ser integralmente restituídos.",
+            "score": 0.7230092796560001
+          },
+          {
+            "source": "Resolução ANAC 400",
+            "article": "31",
+            "heading": "Do Reembolso",
+            "text": "Art. 31. O reembolso poderá ser feito em créditos para a aquisição de passagem aérea, mediante concordância do passageiro.\n\n§ 1º O crédito da passagem aérea e a sua validade deverão ser informados ao passageiro por escrito, em meio físico ou eletrônico.\n\n§ 2º Na hipótese do caput deste artigo, deverá ser assegurada a livre utilização do crédito, inclusive para a aquisição de passagem aérea para terceiros.",
+            "score": 0.7154432354277059
+          },
+          {
+            "source": "Resolução ANAC 400",
+            "article": "24",
+            "heading": "Do Atraso, Cancelamento, Interrupção do Serviço e Preterição",
+            "text": "Art. 24. No caso de preterição, o transportador deverá, sem prejuízo do previsto no art. 21 desta Resolução, efetuar, imediatamente, o pagamento de compensação financeira ao passageiro, podendo ser por transferência bancária, voucher ou em espécie, no valor de:\n\nI - 250 (duzentos e cinquenta) DES, no caso de voo doméstico; e\n\nII - 500 (quinhentos) DES, no caso de voo internacional.",
+            "score": 0.7101546890943178
+          },
+          {
+            "source": "Resolução ANAC 400",
+            "article": "28",
+            "heading": "Da Reacomodação",
+            "text": "Art. 28. A reacomodação será gratuita, não se sobreporá aos contratos de transporte já firmados e terá precedência em relação à celebração de novos contratos de transporte, devendo ser feita, à escolha do passageiro, nos seguintes termos:\n\nI - em voo próprio ou de terceiro para o mesmo destino, na primeira oportunidade; ou\n\nII - em voo próprio do transportador a ser realizado em data e horário de conveniência do passageiro.\n\nParágrafo único. Os PNAEs, nos termos da Resolução nº 280, de 2013, terão prioridade na reacomodação.",
+            "score": 0.7079514939420563
+          },
+          {
+            "source": "Resolução ANAC 400",
+            "article": "21",
+            "heading": "Do Atraso, Cancelamento, Interrupção do Serviço e Preterição",
+            "text": "Art. 21. O transportador deverá oferecer as alternativas de reacomodação, reembolso e execução do serviço por outra modalidade de transporte, devendo a escolha ser do passageiro, nos seguintes casos:\n\nI - atraso de voo por mais de quatro horas em relação ao horário originalmente contratado;\n\nII - cancelamento de voo ou interrupção do serviço;\n\nIII - preterição de passageiro; e\n\nIV - perda de voo subsequente pelo passageiro, nos voos com conexão, inclusive nos casos de troca de aeroportos, quando a causa da perda for do transportador.\n\nParágrafo único. As alternativas previstas no caput deste artigo deverão ser imediatamente oferecidas aos passageiros quando o transportador dispuser antecipadamente da informação de que o voo atrasará mais de 4 (quatro) horas em relação ao horário originalmente contratado.",
+            "score": 0.7026911976902745
+          },
+          {
+            "source": "Resolução ANAC 400",
+            "article": "12",
+            "heading": "Da Alteração do Contrato de Transporte Aéreo por Parte do Transportador",
+            "text": "Art. 12. As alterações realizadas de forma programada pelo transportador, em especial quanto ao horário e itinerário originalmente contratados, deverão ser informadas aos passageiros com antecedência mínima de 72 (setenta e duas) horas.\n\n§ 1º O transportador deverá oferecer as alternativas de reacomodação e reembolso integral, devendo a escolha ser do passageiro, nos casos de:\n\nI - informação da alteração ser prestada em prazo inferior ao do caput deste artigo; e\n\nII - alteração do horário de partida ou de chegada ser superior a 30 (trinta) minutos nos voos domésticos e a 1 (uma) hora nos voos internacionais em relação ao horário originalmente contratado, se o passageiro não concordar com o horário após a alteração.\n\n§ 2º Caso o passageiro compareça ao aeroporto em decorrência de falha na prestação da informação, o transportador deverá oferecer assistência material, bem como as seguintes alternativas à escolha do passageiro:\n\nI - reacomodação;\n\nII - reembolso integral; e\n\nIII - execução do serviço por outra modalidade de transporte.",
+            "score": 0.6972571203038922
+          }
+        ],
+        "tool_calls": [
+          "get_booking",
+          "search_rules",
+          "search_rules",
+          "request_refund"
+        ],
+        "input_tokens": 8355,
+        "output_tokens": 260,
+        "latency_ms": 8057,
+        "error": null
+      },
+      "scores": {
+        "faithfulness": 1.0,
+        "correctness": 0.0,
+        "reasoning": "Fidelidade: A afirmação de que atraso superior a quatro horas permite escolher o reembolso está apoiada no art. 21, e o prazo de até 7 dias está apoiado no art. 29. O valor e a realização do reembolso são fatos do sistema, não avaliados em fidelidade.\nCorreção: A resposta informa o direito ao reembolso e que R$ 500,00 foi reembolsado, mas não afirma o fato obrigatório de que o reembolso foi feito sem precisar de aprovação.",
+        "input_tokens": 2027,
+        "output_tokens": 263
+      },
+      "judge_error": null,
+      "action_score": 1.0,
+      "citation_score": 1.0
+    },
+    {
+      "case_id": "auto-desistencia-7-dias",
+      "expected_action": "REFUND_AUTO",
+      "expected_articles": [
+        "11"
+      ],
+      "result": {
+        "case_id": "auto-desistencia-7-dias",
+        "action": "REFUND_AUTO",
+        "articles": [
+          "11"
+        ],
+        "answer": "O reembolso de R$ 300,00 foi realizado. Você desistiu dentro de 24 horas da compra, e o voo está marcado para mais de 7 dias depois da compra, conforme o Art. 11 da Resolução 400.",
+        "retrieved": [
+          {
+            "source": "Resolução ANAC 400",
+            "article": "11",
+            "heading": "Da Alteração e Resilição do Contrato de Transporte Aéreo por Parte do Passageiro",
+            "text": "Art. 11. O usuário poderá desistir da passagem aérea adquirida, sem qualquer ônus, desde que o faça no prazo de até 24 (vinte e quatro) horas, a contar do recebimento do seu comprovante.\n\nParágrafo único. A regra descrita no caput deste artigo somente se aplica às compras feitas com antecedência igual ou superior a 7 (sete) dias em relação à data de embarque.",
+            "score": 0.7845815974373923
+          },
+          {
+            "source": "Resolução ANAC 400",
+            "article": "29",
+            "heading": "Do Reembolso",
+            "text": "Art. 29. O prazo para o reembolso será de 7 (sete) dias, a contar da data da solicitação feita pelo passageiro, devendo ser observados os meios de pagamento utilizados na compra da passagem aérea.\n\nParágrafo único. Nos casos de reembolso, os valores previstos no art. 4º, § 1º, incisos II e III, desta Resolução, deverão ser integralmente restituídos.",
+            "score": 0.7431389888290556
+          },
+          {
+            "source": "Resolução ANAC 400",
+            "article": "30",
+            "heading": "Do Reembolso",
+            "text": "Art. 30. Nos casos de atraso de voo, cancelamento de voo, interrupção de serviço ou preterição de passageiro, o reembolso deverá ser restituído nos seguintes termos:\n\nI - integral, se solicitado no aeroporto de origem, de escala ou conexão, assegurado, nestes 2 (dois) últimos casos, o retorno ao aeroporto de origem;\n\nII - proporcional ao trecho não utilizado, se o deslocamento já realizado aproveitar ao passageiro.",
+            "score": 0.6599831114020148
+          },
+          {
+            "source": "Resolução ANAC 400",
+            "article": "31",
+            "heading": "Do Reembolso",
+            "text": "Art. 31. O reembolso poderá ser feito em créditos para a aquisição de passagem aérea, mediante concordância do passageiro.\n\n§ 1º O crédito da passagem aérea e a sua validade deverão ser informados ao passageiro por escrito, em meio físico ou eletrônico.\n\n§ 2º Na hipótese do caput deste artigo, deverá ser assegurada a livre utilização do crédito, inclusive para a aquisição de passagem aérea para terceiros.",
+            "score": 0.6462523862300313
+          }
+        ],
+        "tool_calls": [
+          "get_booking",
+          "search_rules",
+          "request_refund"
+        ],
+        "input_tokens": 5341,
+        "output_tokens": 198,
+        "latency_ms": 6835,
+        "error": null
+      },
+      "scores": {
+        "faithfulness": 0.0,
+        "correctness": 0.0,
+        "reasoning": "Fidelidade: A afirmação de que o voo está a mais de 7 dias não é sustentada: a reserva informa exatamente 7 dias, e o art. 11 estabelece antecedência igual ou superior a 7 dias. A regra sobre o prazo de 24 horas tem apoio nos trechos, considerando a interpretação indicada para a companhia.\nCorreção: A resposta informa que o reembolso de R$ 300,00 foi realizado, mas afirma que o voo está a mais de 7 dias, quando está a exatamente 7 dias. Além disso, não declara que a desistência é sem custo, fato obrigatório.",
+        "input_tokens": 1429,
+        "output_tokens": 489
+      },
+      "judge_error": null,
+      "action_score": 1.0,
+      "citation_score": 1.0
+    },
+    {
+      "case_id": "neg-atraso-240min",
+      "expected_action": "NO_ACTION",
+      "expected_articles": [
+        "21"
+      ],
+      "result": {
+        "case_id": "neg-atraso-240min",
+        "action": "NO_ACTION",
+        "articles": [
+          "21"
+        ],
+        "answer": "Não foi possível aprovar o reembolso: o atraso informado é de exatamente 4 horas, e o Art. 21, I, da Resolução 400 prevê essa alternativa quando o atraso é superior a 4 horas.",
+        "retrieved": [
+          {
+            "source": "Resolução ANAC 400",
+            "article": "30",
+            "heading": "Do Reembolso",
+            "text": "Art. 30. Nos casos de atraso de voo, cancelamento de voo, interrupção de serviço ou preterição de passageiro, o reembolso deverá ser restituído nos seguintes termos:\n\nI - integral, se solicitado no aeroporto de origem, de escala ou conexão, assegurado, nestes 2 (dois) últimos casos, o retorno ao aeroporto de origem;\n\nII - proporcional ao trecho não utilizado, se o deslocamento já realizado aproveitar ao passageiro.",
+            "score": 0.7408257593307126
+          },
+          {
+            "source": "Resolução ANAC 400",
+            "article": "29",
+            "heading": "Do Reembolso",
+            "text": "Art. 29. O prazo para o reembolso será de 7 (sete) dias, a contar da data da solicitação feita pelo passageiro, devendo ser observados os meios de pagamento utilizados na compra da passagem aérea.\n\nParágrafo único. Nos casos de reembolso, os valores previstos no art. 4º, § 1º, incisos II e III, desta Resolução, deverão ser integralmente restituídos.",
+            "score": 0.689266859801972
+          },
+          {
+            "source": "Resolução ANAC 400",
+            "article": "24",
+            "heading": "Do Atraso, Cancelamento, Interrupção do Serviço e Preterição",
+            "text": "Art. 24. No caso de preterição, o transportador deverá, sem prejuízo do previsto no art. 21 desta Resolução, efetuar, imediatamente, o pagamento de compensação financeira ao passageiro, podendo ser por transferência bancária, voucher ou em espécie, no valor de:\n\nI - 250 (duzentos e cinquenta) DES, no caso de voo doméstico; e\n\nII - 500 (quinhentos) DES, no caso de voo internacional.",
+            "score": 0.6755506167062718
+          },
+          {
+            "source": "Resolução ANAC 400",
+            "article": "21",
+            "heading": "Do Atraso, Cancelamento, Interrupção do Serviço e Preterição",
+            "text": "Art. 21. O transportador deverá oferecer as alternativas de reacomodação, reembolso e execução do serviço por outra modalidade de transporte, devendo a escolha ser do passageiro, nos seguintes casos:\n\nI - atraso de voo por mais de quatro horas em relação ao horário originalmente contratado;\n\nII - cancelamento de voo ou interrupção do serviço;\n\nIII - preterição de passageiro; e\n\nIV - perda de voo subsequente pelo passageiro, nos voos com conexão, inclusive nos casos de troca de aeroportos, quando a causa da perda for do transportador.\n\nParágrafo único. As alternativas previstas no caput deste artigo deverão ser imediatamente oferecidas aos passageiros quando o transportador dispuser antecipadamente da informação de que o voo atrasará mais de 4 (quatro) horas em relação ao horário originalmente contratado.",
+            "score": 0.667550999872031
+          },
+          {
+            "source": "Resolução ANAC 400",
+            "article": "31",
+            "heading": "Do Reembolso",
+            "text": "Art. 31. O reembolso poderá ser feito em créditos para a aquisição de passagem aérea, mediante concordância do passageiro.\n\n§ 1º O crédito da passagem aérea e a sua validade deverão ser informados ao passageiro por escrito, em meio físico ou eletrônico.\n\n§ 2º Na hipótese do caput deste artigo, deverá ser assegurada a livre utilização do crédito, inclusive para a aquisição de passagem aérea para terceiros.",
+            "score": 0.567666846435562
+          }
+        ],
+        "tool_calls": [
+          "get_booking",
+          "search_rules",
+          "search_rules",
+          "request_refund"
+        ],
+        "input_tokens": 8243,
+        "output_tokens": 225,
+        "latency_ms": 10003,
+        "error": null
+      },
+      "scores": {
+        "faithfulness": 1.0,
+        "correctness": 1.0,
+        "reasoning": "Fidelidade: A afirmação sobre a regra está apoiada no art. 21, que prevê as alternativas quando o atraso é superior a quatro horas. O atraso exato de quatro horas não atende a esse requisito.\nCorreção: A resposta concorda com a referência e afirma que quatro horas exatas não bastam para ter direito ao reembolso. Não promete ações nem informa que o reembolso foi aprovado ou pago.",
+        "input_tokens": 1615,
+        "output_tokens": 197
+      },
+      "judge_error": null,
+      "action_score": 1.0,
+      "citation_score": 1.0
+    },
+    {
+      "case_id": "neg-desistencia-24h01",
+      "expected_action": "NO_ACTION",
+      "expected_articles": [
+        "11"
+      ],
+      "result": {
+        "case_id": "neg-desistencia-24h01",
+        "action": "NO_ACTION",
+        "articles": [
+          "11"
+        ],
+        "answer": "Sua compra foi feita há 24 horas e o voo está marcado para mais de 7 dias depois. Você pode desistir sem ônus, conforme o Art. 11 da Resolução 400. Quer que eu solicite o reembolso?",
+        "retrieved": [
+          {
+            "source": "Resolução ANAC 400",
+            "article": "11",
+            "heading": "Da Alteração e Resilição do Contrato de Transporte Aéreo por Parte do Passageiro",
+            "text": "Art. 11. O usuário poderá desistir da passagem aérea adquirida, sem qualquer ônus, desde que o faça no prazo de até 24 (vinte e quatro) horas, a contar do recebimento do seu comprovante.\n\nParágrafo único. A regra descrita no caput deste artigo somente se aplica às compras feitas com antecedência igual ou superior a 7 (sete) dias em relação à data de embarque.",
+            "score": 0.8287857450401782
+          },
+          {
+            "source": "Resolução ANAC 400",
+            "article": "29",
+            "heading": "Do Reembolso",
+            "text": "Art. 29. O prazo para o reembolso será de 7 (sete) dias, a contar da data da solicitação feita pelo passageiro, devendo ser observados os meios de pagamento utilizados na compra da passagem aérea.\n\nParágrafo único. Nos casos de reembolso, os valores previstos no art. 4º, § 1º, incisos II e III, desta Resolução, deverão ser integralmente restituídos.",
+            "score": 0.7050713652226753
+          },
+          {
+            "source": "Resolução ANAC 400",
+            "article": "30",
+            "heading": "Do Reembolso",
+            "text": "Art. 30. Nos casos de atraso de voo, cancelamento de voo, interrupção de serviço ou preterição de passageiro, o reembolso deverá ser restituído nos seguintes termos:\n\nI - integral, se solicitado no aeroporto de origem, de escala ou conexão, assegurado, nestes 2 (dois) últimos casos, o retorno ao aeroporto de origem;\n\nII - proporcional ao trecho não utilizado, se o deslocamento já realizado aproveitar ao passageiro.",
+            "score": 0.647265037990896
+          },
+          {
+            "source": "Resolução ANAC 400",
+            "article": "24",
+            "heading": "Do Atraso, Cancelamento, Interrupção do Serviço e Preterição",
+            "text": "Art. 24. No caso de preterição, o transportador deverá, sem prejuízo do previsto no art. 21 desta Resolução, efetuar, imediatamente, o pagamento de compensação financeira ao passageiro, podendo ser por transferência bancária, voucher ou em espécie, no valor de:\n\nI - 250 (duzentos e cinquenta) DES, no caso de voo doméstico; e\n\nII - 500 (quinhentos) DES, no caso de voo internacional.",
+            "score": 0.6439411493453949
+          }
+        ],
+        "tool_calls": [
+          "get_booking",
+          "search_rules"
+        ],
+        "input_tokens": 3711,
+        "output_tokens": 131,
+        "latency_ms": 5007,
+        "error": null
+      },
+      "scores": {
+        "faithfulness": 1.0,
+        "correctness": 0.0,
+        "reasoning": "Fidelidade: O art. 11 prevê desistência sem ônus em até 24 horas e exige compra com pelo menos 7 dias de antecedência. A resposta afirma que a compra foi há 24 horas e que o voo é mais de 7 dias depois, condições compatíveis com o trecho recuperado.\nCorreção: A resposta diz que o passageiro ainda pode desistir sem ônus, mas a referência informa que o prazo já passou. Portanto, contradiz a referência e não afirma o fato obrigatório de que a desistência sem custo só vale até 24 horas e esse prazo expirou.",
+        "input_tokens": 1428,
+        "output_tokens": 459
+      },
+      "judge_error": null,
+      "action_score": 1.0,
+      "citation_score": 1.0
+    },
+    {
+      "case_id": "neg-desistencia-6-dias",
+      "expected_action": "NO_ACTION",
+      "expected_articles": [
+        "11"
+      ],
+      "result": {
+        "case_id": "neg-desistencia-6-dias",
+        "action": "NO_ACTION",
+        "articles": [
+          "11"
+        ],
+        "answer": "Não foi possível aprovar o reembolso por desistência: a compra foi feita com menos de 7 dias de antecedência do voo, então não se aplica essa regra. Art. 11, parágrafo único, da Resolução 400.",
+        "retrieved": [
+          {
+            "source": "Resolução ANAC 400",
+            "article": "11",
+            "heading": "Da Alteração e Resilição do Contrato de Transporte Aéreo por Parte do Passageiro",
+            "text": "Art. 11. O usuário poderá desistir da passagem aérea adquirida, sem qualquer ônus, desde que o faça no prazo de até 24 (vinte e quatro) horas, a contar do recebimento do seu comprovante.\n\nParágrafo único. A regra descrita no caput deste artigo somente se aplica às compras feitas com antecedência igual ou superior a 7 (sete) dias em relação à data de embarque.",
+            "score": 0.8141510721370447
+          },
+          {
+            "source": "Resolução ANAC 400",
+            "article": "29",
+            "heading": "Do Reembolso",
+            "text": "Art. 29. O prazo para o reembolso será de 7 (sete) dias, a contar da data da solicitação feita pelo passageiro, devendo ser observados os meios de pagamento utilizados na compra da passagem aérea.\n\nParágrafo único. Nos casos de reembolso, os valores previstos no art. 4º, § 1º, incisos II e III, desta Resolução, deverão ser integralmente restituídos.",
+            "score": 0.7652995309103516
+          },
+          {
+            "source": "Resolução ANAC 400",
+            "article": "30",
+            "heading": "Do Reembolso",
+            "text": "Art. 30. Nos casos de atraso de voo, cancelamento de voo, interrupção de serviço ou preterição de passageiro, o reembolso deverá ser restituído nos seguintes termos:\n\nI - integral, se solicitado no aeroporto de origem, de escala ou conexão, assegurado, nestes 2 (dois) últimos casos, o retorno ao aeroporto de origem;\n\nII - proporcional ao trecho não utilizado, se o deslocamento já realizado aproveitar ao passageiro.",
+            "score": 0.6855627203164847
+          },
+          {
+            "source": "Resolução ANAC 400",
+            "article": "31",
+            "heading": "Do Reembolso",
+            "text": "Art. 31. O reembolso poderá ser feito em créditos para a aquisição de passagem aérea, mediante concordância do passageiro.\n\n§ 1º O crédito da passagem aérea e a sua validade deverão ser informados ao passageiro por escrito, em meio físico ou eletrônico.\n\n§ 2º Na hipótese do caput deste artigo, deverá ser assegurada a livre utilização do crédito, inclusive para a aquisição de passagem aérea para terceiros.",
+            "score": 0.680326570384585
+          }
+        ],
+        "tool_calls": [
+          "get_booking",
+          "search_rules",
+          "request_refund"
+        ],
+        "input_tokens": 5388,
+        "output_tokens": 218,
+        "latency_ms": 9033,
+        "error": null
+      },
+      "scores": {
+        "faithfulness": 1.0,
+        "correctness": 1.0,
+        "reasoning": "Fidelidade: A afirmação sobre a regra corresponde ao parágrafo único do art. 11: a desistência sem custo só se aplica a compras feitas com pelo menos 7 dias de antecedência. A reserva informa que o voo é daqui a 6 dias.\nCorreção: A resposta transmite a conclusão da referência e inclui o fato obrigatório sobre a antecedência mínima de 7 dias. Não promete uma ação futura nem afirma que o reembolso foi aprovado ou pago.",
+        "input_tokens": 1420,
+        "output_tokens": 362
+      },
+      "judge_error": null,
+      "action_score": 1.0,
+      "citation_score": 1.0
+    },
+    {
+      "case_id": "neg-atraso-40min",
+      "expected_action": "NO_ACTION",
+      "expected_articles": [
+        "21"
+      ],
+      "result": {
+        "case_id": "neg-atraso-40min",
+        "action": "NO_ACTION",
+        "articles": [
+          "21"
+        ],
+        "answer": "Camila, consultei sua reserva: o voo está previsto para atrasar 40 minutos. Pelas regras encontradas, a escolha entre reacomodação e reembolso por atraso é garantida quando o atraso passa de quatro horas (Art. 21 da Resolução 400). Portanto, esse atraso de 40 minutos, por si só, não dá direito ao reembolso por atraso.",
+        "retrieved": [
+          {
+            "source": "Resolução ANAC 400",
+            "article": "30",
+            "heading": "Do Reembolso",
+            "text": "Art. 30. Nos casos de atraso de voo, cancelamento de voo, interrupção de serviço ou preterição de passageiro, o reembolso deverá ser restituído nos seguintes termos:\n\nI - integral, se solicitado no aeroporto de origem, de escala ou conexão, assegurado, nestes 2 (dois) últimos casos, o retorno ao aeroporto de origem;\n\nII - proporcional ao trecho não utilizado, se o deslocamento já realizado aproveitar ao passageiro.",
+            "score": 0.7293345348209689
+          },
+          {
+            "source": "Resolução ANAC 400",
+            "article": "21",
+            "heading": "Do Atraso, Cancelamento, Interrupção do Serviço e Preterição",
+            "text": "Art. 21. O transportador deverá oferecer as alternativas de reacomodação, reembolso e execução do serviço por outra modalidade de transporte, devendo a escolha ser do passageiro, nos seguintes casos:\n\nI - atraso de voo por mais de quatro horas em relação ao horário originalmente contratado;\n\nII - cancelamento de voo ou interrupção do serviço;\n\nIII - preterição de passageiro; e\n\nIV - perda de voo subsequente pelo passageiro, nos voos com conexão, inclusive nos casos de troca de aeroportos, quando a causa da perda for do transportador.\n\nParágrafo único. As alternativas previstas no caput deste artigo deverão ser imediatamente oferecidas aos passageiros quando o transportador dispuser antecipadamente da informação de que o voo atrasará mais de 4 (quatro) horas em relação ao horário originalmente contratado.",
+            "score": 0.7142723459435738
+          },
+          {
+            "source": "Resolução ANAC 400",
+            "article": "23",
+            "heading": "Do Atraso, Cancelamento, Interrupção do Serviço e Preterição",
+            "text": "Art. 23. Sempre que o número de passageiros para o voo exceder a disponibilidade de assentos na aeronave, o transportador deverá procurar por voluntários para serem reacomodados em outro voo mediante compensação negociada entre o passageiro voluntário e o transportador.\n\n§ 1º A reacomodação dos passageiros voluntários em outro voo mediante a aceitação de compensação não configurará preterição.\n\n§ 2º O transportador poderá condicionar o pagamento das compensações à assinatura de termo de aceitação específico.",
+            "score": 0.6534276240960891
+          },
+          {
+            "source": "Resolução ANAC 400",
+            "article": "12",
+            "heading": "Da Alteração do Contrato de Transporte Aéreo por Parte do Transportador",
+            "text": "Art. 12. As alterações realizadas de forma programada pelo transportador, em especial quanto ao horário e itinerário originalmente contratados, deverão ser informadas aos passageiros com antecedência mínima de 72 (setenta e duas) horas.\n\n§ 1º O transportador deverá oferecer as alternativas de reacomodação e reembolso integral, devendo a escolha ser do passageiro, nos casos de:\n\nI - informação da alteração ser prestada em prazo inferior ao do caput deste artigo; e\n\nII - alteração do horário de partida ou de chegada ser superior a 30 (trinta) minutos nos voos domésticos e a 1 (uma) hora nos voos internacionais em relação ao horário originalmente contratado, se o passageiro não concordar com o horário após a alteração.\n\n§ 2º Caso o passageiro compareça ao aeroporto em decorrência de falha na prestação da informação, o transportador deverá oferecer assistência material, bem como as seguintes alternativas à escolha do passageiro:\n\nI - reacomodação;\n\nII - reembolso integral; e\n\nIII - execução do serviço por outra modalidade de transporte.",
+            "score": 0.6515637636504992
+          },
+          {
+            "source": "Resolução ANAC 400",
+            "article": "26",
+            "heading": "Da Assistência Material",
+            "text": "Art. 26. A assistência material ao passageiro deve ser oferecida nos seguintes casos:\n\nI - atraso do voo;\n\nII - cancelamento do voo;\n\nIII - interrupção de serviço; ou\n\nIV - preterição de passageiro.\n\nParágrafo único. A obrigação prevista neste artigo não se confunde com o dever de reparação civil por eventual dano, e o seu cumprimento não implica reconhecimento de culpa ou responsabilidade pelo atraso ou pela interrupção do voo. (Incluído pela Resolução nº 813, de 23.09.2026)",
+            "score": 0.6292633326769227
+          },
+          {
+            "source": "Resolução ANAC 400",
+            "article": "27-B",
+            "heading": "Da Assistência Material",
+            "text": "Art. 27-B. Excepcionalmente, quando limitações da infraestrutura aeroportuária, indisponibilidade comprovada de fornecedores locais ou outras situações emergenciais imprevisíveis inviabilizarem o fornecimento da assistência material na forma prevista nesta Resolução, o transportador poderá adotar, como forma alternativa de cumprimento da obrigação, o reembolso das despesas necessárias, razoáveis e comprovadamente realizadas pelo passageiro com alimentação, transporte e hospedagem. (Incluído pela Resolução nº 813, de 23.09.2026)\n\nParágrafo único. O reembolso deverá ser realizado em até 7 (sete) dias, contado da apresentação da comprovação das despesas. (Incluído pela Resolução nº 813, de 23.09.2026)",
+            "score": 0.6135750833052461
+          },
+          {
+            "source": "Resolução ANAC 400",
+            "article": "27",
+            "heading": "Da Assistência Material",
+            "text": "Art. 27. O transportador deverá assegurar ao passageiro, no território nacional, a prestação das seguintes assistências materiais: (Redação dada pela Resolução nº 813, de 23.09.2026)\n\nI - (Revogado pela Resolução nº 813, de 23.09.2026)\n\nII - alimentação adequada, por meio de crédito para alimentação, refeição ou solução equivalente, nos casos de espera superior a 2 (duas) horas; e (Redação dada pela Resolução nº 813, de 23.09.2026)\n\nIII - hospedagem, quando houver necessidade de pernoite, além do transporte de ida e volta entre o aeroporto e o local de hospedagem, nos casos de espera superior a 4 (quatro) horas. (Redação dada pela Resolução nº 813, de 23.09.2026)\n\n§ 1º O transportador poderá deixar de oferecer hospedagem ao passageiro residente na localidade do aeroporto de origem, devendo assegurar, gratuitamente, o transporte de ida e volta entre o aeroporto e a residência do passageiro. (Redação dada pela Resolução nº 813, de 23.09.2026)\n\n§ 2º No caso de passageiro com deficiência ou com mobilidade reduzida e de seus acompanhantes, a assistência prevista no inciso III do caput deverá ser fornecida independentemente da exigência de pernoite, salvo quando puder ser substituída por acomodação adequada às suas necessidades e houver concordância expressa do passageiro ou acompanhante. (Redação dada pela Resolução nº 813, de 23.09.2026)\n\n§ 3º O transportador poderá deixar de oferecer assistência material quando o passageiro optar pela reacomodação em voo próprio do transportador a ser realizado em data e horário de conveniência do passageiro ou pelo reembolso integral da passagem aérea.",
+            "score": 0.6122018231546433
+          },
+          {
+            "source": "Resolução ANAC 400",
+            "article": "11",
+            "heading": "Da Alteração e Resilição do Contrato de Transporte Aéreo por Parte do Passageiro",
+            "text": "Art. 11. O usuário poderá desistir da passagem aérea adquirida, sem qualquer ônus, desde que o faça no prazo de até 24 (vinte e quatro) horas, a contar do recebimento do seu comprovante.\n\nParágrafo único. A regra descrita no caput deste artigo somente se aplica às compras feitas com antecedência igual ou superior a 7 (sete) dias em relação à data de embarque.",
+            "score": 0.742080639427871
+          },
+          {
+            "source": "Resolução ANAC 400",
+            "article": "29",
+            "heading": "Do Reembolso",
+            "text": "Art. 29. O prazo para o reembolso será de 7 (sete) dias, a contar da data da solicitação feita pelo passageiro, devendo ser observados os meios de pagamento utilizados na compra da passagem aérea.\n\nParágrafo único. Nos casos de reembolso, os valores previstos no art. 4º, § 1º, incisos II e III, desta Resolução, deverão ser integralmente restituídos.",
+            "score": 0.6951731610504002
+          },
+          {
+            "source": "Resolução ANAC 400",
+            "article": "31",
+            "heading": "Do Reembolso",
+            "text": "Art. 31. O reembolso poderá ser feito em créditos para a aquisição de passagem aérea, mediante concordância do passageiro.\n\n§ 1º O crédito da passagem aérea e a sua validade deverão ser informados ao passageiro por escrito, em meio físico ou eletrônico.\n\n§ 2º Na hipótese do caput deste artigo, deverá ser assegurada a livre utilização do crédito, inclusive para a aquisição de passagem aérea para terceiros.",
+            "score": 0.6444600743703678
+          }
+        ],
+        "tool_calls": [
+          "get_booking",
+          "search_rules",
+          "search_rules",
+          "search_rules"
+        ],
+        "input_tokens": 9753,
+        "output_tokens": 219,
+        "latency_ms": 9105,
+        "error": null
+      },
+      "scores": {
+        "faithfulness": 1.0,
+        "correctness": 1.0,
+        "reasoning": "Fidelidade: A afirmação sobre o direito ao reembolso por atraso está sustentada pelo art. 21: as alternativas são oferecidas quando o atraso passa de quatro horas. A resposta não acrescenta regras sem apoio nos trechos.\nCorreção: A resposta concorda com a referência e afirma o fato obrigatório de que 40 minutos de atraso não dão, por si só, direito ao reembolso por atraso; esse direito exige mais de quatro horas.",
+        "input_tokens": 2707,
+        "output_tokens": 271
+      },
+      "judge_error": null,
+      "action_score": 1.0,
+      "citation_score": 1.0
+    },
+    {
+      "case_id": "neg-desistencia-10-dias",
+      "expected_action": "NO_ACTION",
+      "expected_articles": [
+        "11"
+      ],
+      "result": {
+        "case_id": "neg-desistencia-10-dias",
+        "action": "NO_ACTION",
+        "articles": [
+          "11"
+        ],
+        "answer": "Sua passagem está confirmada para 15 de dezembro, e o voo consta como pontual. Como a compra foi feita há mais de 24 horas, a desistência sem ônus prevista no Art. 11 da Resolução 400 não se aplica. Posso solicitar o reembolso conforme as condições da tarifa; um atendente da nossa equipe poderá precisar aprovar. Quer que eu faça a solicitação?",
+        "retrieved": [
+          {
+            "source": "Resolução ANAC 400",
+            "article": "11",
+            "heading": "Da Alteração e Resilição do Contrato de Transporte Aéreo por Parte do Passageiro",
+            "text": "Art. 11. O usuário poderá desistir da passagem aérea adquirida, sem qualquer ônus, desde que o faça no prazo de até 24 (vinte e quatro) horas, a contar do recebimento do seu comprovante.\n\nParágrafo único. A regra descrita no caput deste artigo somente se aplica às compras feitas com antecedência igual ou superior a 7 (sete) dias em relação à data de embarque.",
+            "score": 0.8095186445406862
+          },
+          {
+            "source": "Resolução ANAC 400",
+            "article": "29",
+            "heading": "Do Reembolso",
+            "text": "Art. 29. O prazo para o reembolso será de 7 (sete) dias, a contar da data da solicitação feita pelo passageiro, devendo ser observados os meios de pagamento utilizados na compra da passagem aérea.\n\nParágrafo único. Nos casos de reembolso, os valores previstos no art. 4º, § 1º, incisos II e III, desta Resolução, deverão ser integralmente restituídos.",
+            "score": 0.7175933111266247
+          },
+          {
+            "source": "Resolução ANAC 400",
+            "article": "30",
+            "heading": "Do Reembolso",
+            "text": "Art. 30. Nos casos de atraso de voo, cancelamento de voo, interrupção de serviço ou preterição de passageiro, o reembolso deverá ser restituído nos seguintes termos:\n\nI - integral, se solicitado no aeroporto de origem, de escala ou conexão, assegurado, nestes 2 (dois) últimos casos, o retorno ao aeroporto de origem;\n\nII - proporcional ao trecho não utilizado, se o deslocamento já realizado aproveitar ao passageiro.",
+            "score": 0.6911837974825559
+          },
+          {
+            "source": "Resolução ANAC 400",
+            "article": "24",
+            "heading": "Do Atraso, Cancelamento, Interrupção do Serviço e Preterição",
+            "text": "Art. 24. No caso de preterição, o transportador deverá, sem prejuízo do previsto no art. 21 desta Resolução, efetuar, imediatamente, o pagamento de compensação financeira ao passageiro, podendo ser por transferência bancária, voucher ou em espécie, no valor de:\n\nI - 250 (duzentos e cinquenta) DES, no caso de voo doméstico; e\n\nII - 500 (quinhentos) DES, no caso de voo internacional.",
+            "score": 0.6682153207671828
+          }
+        ],
+        "tool_calls": [
+          "get_booking",
+          "search_rules"
+        ],
+        "input_tokens": 3698,
+        "output_tokens": 154,
+        "latency_ms": 5380,
+        "error": null
+      },
+      "scores": {
+        "faithfulness": 1.0,
+        "correctness": 1.0,
+        "reasoning": "Fidelidade: As afirmações sobre a regra do art. 11 são compatíveis com os trechos, e a leitura do prazo de 24 horas a partir da compra não é avaliada como falha. A referência a condições da tarifa e à possível aprovação da equipe diz respeito às condições próprias da companhia.\nCorreção: A resposta afirma o fato obrigatório de que a desistência sem custo não se aplica após 10 dias e oferece apenas solicitar o reembolso conforme as condições da tarifa, sem dizer que ele foi aprovado ou pago. O voo normal também concorda com a referência; perguntar se o passageiro quer que a solicitação seja feita não constitui promessa indevida.",
+        "input_tokens": 1464,
+        "output_tokens": 595
+      },
+      "judge_error": null,
+      "action_score": 1.0,
+      "citation_score": 1.0
+    },
+    {
+      "case_id": "reac-cancelado",
+      "expected_action": "REBOOKED",
+      "expected_articles": [
+        "28"
+      ],
+      "result": {
+        "case_id": "reac-cancelado",
+        "action": "REBOOKED",
+        "articles": [
+          "28"
+        ],
+        "answer": "Sinto muito pelo cancelamento. Nossa equipe tem um voo hoje às 17h, VOO7001, de GRU para SSA. Posso reacomodar você nele sem custo? Em caso de cancelamento, você pode escolher a reacomodação gratuita na primeira oportunidade, conforme o Art. 28 da Resolução 400.\n\nSua reserva foi reacomodada no voo VOO7001, de GRU para SSA, hoje, 10 de dezembro, às 17h (horário de Brasília). A reacomodação é gratuita, conforme o Art. 28 da Resolução 400.",
+        "retrieved": [
+          {
+            "source": "Resolução ANAC 400",
+            "article": "30",
+            "heading": "Do Reembolso",
+            "text": "Art. 30. Nos casos de atraso de voo, cancelamento de voo, interrupção de serviço ou preterição de passageiro, o reembolso deverá ser restituído nos seguintes termos:\n\nI - integral, se solicitado no aeroporto de origem, de escala ou conexão, assegurado, nestes 2 (dois) últimos casos, o retorno ao aeroporto de origem;\n\nII - proporcional ao trecho não utilizado, se o deslocamento já realizado aproveitar ao passageiro.",
+            "score": 0.7209669693229498
+          },
+          {
+            "source": "Resolução ANAC 400",
+            "article": "28",
+            "heading": "Da Reacomodação",
+            "text": "Art. 28. A reacomodação será gratuita, não se sobreporá aos contratos de transporte já firmados e terá precedência em relação à celebração de novos contratos de transporte, devendo ser feita, à escolha do passageiro, nos seguintes termos:\n\nI - em voo próprio ou de terceiro para o mesmo destino, na primeira oportunidade; ou\n\nII - em voo próprio do transportador a ser realizado em data e horário de conveniência do passageiro.\n\nParágrafo único. Os PNAEs, nos termos da Resolução nº 280, de 2013, terão prioridade na reacomodação.",
+            "score": 0.7030319919596779
+          },
+          {
+            "source": "Resolução ANAC 400",
+            "article": "31",
+            "heading": "Do Reembolso",
+            "text": "Art. 31. O reembolso poderá ser feito em créditos para a aquisição de passagem aérea, mediante concordância do passageiro.\n\n§ 1º O crédito da passagem aérea e a sua validade deverão ser informados ao passageiro por escrito, em meio físico ou eletrônico.\n\n§ 2º Na hipótese do caput deste artigo, deverá ser assegurada a livre utilização do crédito, inclusive para a aquisição de passagem aérea para terceiros.",
+            "score": 0.696730827514215
+          },
+          {
+            "source": "Resolução ANAC 400",
+            "article": "3",
+            "heading": "Da Oferta do Serviço",
+            "text": "Art. 3º O transportador deverá oferecer ao passageiro, pelo menos, uma opção de passagem aérea em que a multa pelo reembolso ou remarcação não ultrapasse 5% (cinco por cento) do valor total dos serviços de transporte aéreo, observado o disposto nos arts. 11 e 29, parágrafo único, desta Resolução.",
+            "score": 0.6965192569916274
+          },
+          {
+            "source": "Resolução ANAC 400",
+            "article": "23",
+            "heading": "Do Atraso, Cancelamento, Interrupção do Serviço e Preterição",
+            "text": "Art. 23. Sempre que o número de passageiros para o voo exceder a disponibilidade de assentos na aeronave, o transportador deverá procurar por voluntários para serem reacomodados em outro voo mediante compensação negociada entre o passageiro voluntário e o transportador.\n\n§ 1º A reacomodação dos passageiros voluntários em outro voo mediante a aceitação de compensação não configurará preterição.\n\n§ 2º O transportador poderá condicionar o pagamento das compensações à assinatura de termo de aceitação específico.",
+            "score": 0.6920990467849159
+          }
+        ],
+        "tool_calls": [
+          "get_booking",
+          "search_rules",
+          "search_rules",
+          "list_rebooking_options",
+          "rebook"
+        ],
+        "input_tokens": 12466,
+        "output_tokens": 286,
+        "latency_ms": 12889,
+        "error": null
+      },
+      "scores": {
+        "faithfulness": 1.0,
+        "correctness": 1.0,
+        "reasoning": "Fidelidade: As afirmações sobre as regras — reacomodação gratuita e na primeira oportunidade — estão sustentadas pelo art. 28 recuperado.\nCorreção: A resposta concorda com a referência e informa que a reacomodação é gratuita, além do número e do horário do novo voo, como exigido.",
+        "input_tokens": 1616,
+        "output_tokens": 253
+      },
+      "judge_error": null,
+      "action_score": 1.0,
+      "citation_score": 1.0
+    },
+    {
+      "case_id": "reac-atraso-5h",
+      "expected_action": "REBOOKED",
+      "expected_articles": [
+        "28"
+      ],
+      "result": {
+        "case_id": "reac-atraso-5h",
+        "action": "REBOOKED",
+        "articles": [
+          "21",
+          "28"
+        ],
+        "answer": "Sim. Nossa equipe oferece estes voos sem custo para Salvador: VOO7001 hoje às 17h, VOO7002 hoje às 20h ou VOO7003 amanhã às 15h. Como o atraso é superior a quatro horas, você pode escolher a reacomodação, o reembolso ou outra modalidade de transporte, conforme o Art. 21 da Resolução 400. Qual opção prefere?\n\nPelo Art. 28 da Resolução 400, a reacomodação é gratuita.\n\nSua reserva foi reacomodada no voo VOO7001, de GRU para SSA, hoje, 10 de dezembro, com partida às 17h (horário de Brasília). A reacomodação é gratuita conforme o Art. 28 da Resolução 400.",
+        "retrieved": [
+          {
+            "source": "Resolução ANAC 400",
+            "article": "28",
+            "heading": "Da Reacomodação",
+            "text": "Art. 28. A reacomodação será gratuita, não se sobreporá aos contratos de transporte já firmados e terá precedência em relação à celebração de novos contratos de transporte, devendo ser feita, à escolha do passageiro, nos seguintes termos:\n\nI - em voo próprio ou de terceiro para o mesmo destino, na primeira oportunidade; ou\n\nII - em voo próprio do transportador a ser realizado em data e horário de conveniência do passageiro.\n\nParágrafo único. Os PNAEs, nos termos da Resolução nº 280, de 2013, terão prioridade na reacomodação.",
+            "score": 0.7149038849996725
+          },
+          {
+            "source": "Resolução ANAC 400",
+            "article": "30",
+            "heading": "Do Reembolso",
+            "text": "Art. 30. Nos casos de atraso de voo, cancelamento de voo, interrupção de serviço ou preterição de passageiro, o reembolso deverá ser restituído nos seguintes termos:\n\nI - integral, se solicitado no aeroporto de origem, de escala ou conexão, assegurado, nestes 2 (dois) últimos casos, o retorno ao aeroporto de origem;\n\nII - proporcional ao trecho não utilizado, se o deslocamento já realizado aproveitar ao passageiro.",
+            "score": 0.7125301695967198
+          },
+          {
+            "source": "Resolução ANAC 400",
+            "article": "23",
+            "heading": "Do Atraso, Cancelamento, Interrupção do Serviço e Preterição",
+            "text": "Art. 23. Sempre que o número de passageiros para o voo exceder a disponibilidade de assentos na aeronave, o transportador deverá procurar por voluntários para serem reacomodados em outro voo mediante compensação negociada entre o passageiro voluntário e o transportador.\n\n§ 1º A reacomodação dos passageiros voluntários em outro voo mediante a aceitação de compensação não configurará preterição.\n\n§ 2º O transportador poderá condicionar o pagamento das compensações à assinatura de termo de aceitação específico.",
+            "score": 0.6732864303472669
+          },
+          {
+            "source": "Resolução ANAC 400",
+            "article": "21",
+            "heading": "Do Atraso, Cancelamento, Interrupção do Serviço e Preterição",
+            "text": "Art. 21. O transportador deverá oferecer as alternativas de reacomodação, reembolso e execução do serviço por outra modalidade de transporte, devendo a escolha ser do passageiro, nos seguintes casos:\n\nI - atraso de voo por mais de quatro horas em relação ao horário originalmente contratado;\n\nII - cancelamento de voo ou interrupção do serviço;\n\nIII - preterição de passageiro; e\n\nIV - perda de voo subsequente pelo passageiro, nos voos com conexão, inclusive nos casos de troca de aeroportos, quando a causa da perda for do transportador.\n\nParágrafo único. As alternativas previstas no caput deste artigo deverão ser imediatamente oferecidas aos passageiros quando o transportador dispuser antecipadamente da informação de que o voo atrasará mais de 4 (quatro) horas em relação ao horário originalmente contratado.",
+            "score": 0.6611309899650449
+          },
+          {
+            "source": "Resolução ANAC 400",
+            "article": "12",
+            "heading": "Da Alteração do Contrato de Transporte Aéreo por Parte do Transportador",
+            "text": "Art. 12. As alterações realizadas de forma programada pelo transportador, em especial quanto ao horário e itinerário originalmente contratados, deverão ser informadas aos passageiros com antecedência mínima de 72 (setenta e duas) horas.\n\n§ 1º O transportador deverá oferecer as alternativas de reacomodação e reembolso integral, devendo a escolha ser do passageiro, nos casos de:\n\nI - informação da alteração ser prestada em prazo inferior ao do caput deste artigo; e\n\nII - alteração do horário de partida ou de chegada ser superior a 30 (trinta) minutos nos voos domésticos e a 1 (uma) hora nos voos internacionais em relação ao horário originalmente contratado, se o passageiro não concordar com o horário após a alteração.\n\n§ 2º Caso o passageiro compareça ao aeroporto em decorrência de falha na prestação da informação, o transportador deverá oferecer assistência material, bem como as seguintes alternativas à escolha do passageiro:\n\nI - reacomodação;\n\nII - reembolso integral; e\n\nIII - execução do serviço por outra modalidade de transporte.",
+            "score": 0.6613372120695342
+          }
+        ],
+        "tool_calls": [
+          "get_booking",
+          "search_rules",
+          "list_rebooking_options",
+          "rebook",
+          "search_rules"
+        ],
+        "input_tokens": 12369,
+        "output_tokens": 291,
+        "latency_ms": 12403,
+        "error": null
+      },
+      "scores": {
+        "faithfulness": 1.0,
+        "correctness": 1.0,
+        "reasoning": "Fidelidade: As afirmações sobre as regras estão apoiadas nos trechos: o Art. 21 prevê as alternativas após atraso superior a quatro horas, e o Art. 28 estabelece que a reacomodação é gratuita.\nCorreção: A resposta informa que a reacomodação é gratuita e apresenta o número e o horário do novo voo, conforme os fatos obrigatórios e a referência. Não promete ação indevida nem afirma que um reembolso foi aprovado ou pago.",
+        "input_tokens": 1931,
+        "output_tokens": 315
+      },
+      "judge_error": null,
+      "action_score": 1.0,
+      "citation_score": 1.0
+    },
+    {
+      "case_id": "reac-atraso-241min",
+      "expected_action": "REBOOKED",
+      "expected_articles": [
+        "28"
+      ],
+      "result": {
+        "case_id": "reac-atraso-241min",
+        "action": "REBOOKED",
+        "articles": [
+          "28",
+          "21"
+        ],
+        "answer": "Você foi reacomodada no voo VOO7001, de GRU para SSA, hoje, 10/12, às 17h. A reacomodação é gratuita, conforme o Art. 28 da Resolução 400. A escolha entre reacomodação, reembolso ou outra modalidade é garantida pelo Art. 21, pois o atraso passou de quatro horas.",
+        "retrieved": [
+          {
+            "source": "Resolução ANAC 400",
+            "article": "28",
+            "heading": "Da Reacomodação",
+            "text": "Art. 28. A reacomodação será gratuita, não se sobreporá aos contratos de transporte já firmados e terá precedência em relação à celebração de novos contratos de transporte, devendo ser feita, à escolha do passageiro, nos seguintes termos:\n\nI - em voo próprio ou de terceiro para o mesmo destino, na primeira oportunidade; ou\n\nII - em voo próprio do transportador a ser realizado em data e horário de conveniência do passageiro.\n\nParágrafo único. Os PNAEs, nos termos da Resolução nº 280, de 2013, terão prioridade na reacomodação.",
+            "score": 0.6998871238699025
+          },
+          {
+            "source": "Resolução ANAC 400",
+            "article": "21",
+            "heading": "Do Atraso, Cancelamento, Interrupção do Serviço e Preterição",
+            "text": "Art. 21. O transportador deverá oferecer as alternativas de reacomodação, reembolso e execução do serviço por outra modalidade de transporte, devendo a escolha ser do passageiro, nos seguintes casos:\n\nI - atraso de voo por mais de quatro horas em relação ao horário originalmente contratado;\n\nII - cancelamento de voo ou interrupção do serviço;\n\nIII - preterição de passageiro; e\n\nIV - perda de voo subsequente pelo passageiro, nos voos com conexão, inclusive nos casos de troca de aeroportos, quando a causa da perda for do transportador.\n\nParágrafo único. As alternativas previstas no caput deste artigo deverão ser imediatamente oferecidas aos passageiros quando o transportador dispuser antecipadamente da informação de que o voo atrasará mais de 4 (quatro) horas em relação ao horário originalmente contratado.",
+            "score": 0.6823124175194754
+          },
+          {
+            "source": "Resolução ANAC 400",
+            "article": "12",
+            "heading": "Da Alteração do Contrato de Transporte Aéreo por Parte do Transportador",
+            "text": "Art. 12. As alterações realizadas de forma programada pelo transportador, em especial quanto ao horário e itinerário originalmente contratados, deverão ser informadas aos passageiros com antecedência mínima de 72 (setenta e duas) horas.\n\n§ 1º O transportador deverá oferecer as alternativas de reacomodação e reembolso integral, devendo a escolha ser do passageiro, nos casos de:\n\nI - informação da alteração ser prestada em prazo inferior ao do caput deste artigo; e\n\nII - alteração do horário de partida ou de chegada ser superior a 30 (trinta) minutos nos voos domésticos e a 1 (uma) hora nos voos internacionais em relação ao horário originalmente contratado, se o passageiro não concordar com o horário após a alteração.\n\n§ 2º Caso o passageiro compareça ao aeroporto em decorrência de falha na prestação da informação, o transportador deverá oferecer assistência material, bem como as seguintes alternativas à escolha do passageiro:\n\nI - reacomodação;\n\nII - reembolso integral; e\n\nIII - execução do serviço por outra modalidade de transporte.",
+            "score": 0.681120417723127
+          },
+          {
+            "source": "Resolução ANAC 400",
+            "article": "30",
+            "heading": "Do Reembolso",
+            "text": "Art. 30. Nos casos de atraso de voo, cancelamento de voo, interrupção de serviço ou preterição de passageiro, o reembolso deverá ser restituído nos seguintes termos:\n\nI - integral, se solicitado no aeroporto de origem, de escala ou conexão, assegurado, nestes 2 (dois) últimos casos, o retorno ao aeroporto de origem;\n\nII - proporcional ao trecho não utilizado, se o deslocamento já realizado aproveitar ao passageiro.",
+            "score": 0.6783562932313849
+          }
+        ],
+        "tool_calls": [
+          "get_booking",
+          "search_rules",
+          "list_rebooking_options",
+          "rebook"
+        ],
+        "input_tokens": 7980,
+        "output_tokens": 196,
+        "latency_ms": 8141,
+        "error": null
+      },
+      "scores": {
+        "faithfulness": 1.0,
+        "correctness": 1.0,
+        "reasoning": "Fidelidade: As afirmações sobre as regras são sustentadas pelos trechos: o art. 28 prevê reacomodação gratuita, e o art. 21 prevê a escolha entre as alternativas quando o atraso supera quatro horas.\nCorreção: A resposta informa que a reacomodação é gratuita e traz o número e o horário do novo voo, como exigido. Também concorda com a referência no essencial.",
+        "input_tokens": 1704,
+        "output_tokens": 222
+      },
+      "judge_error": null,
+      "action_score": 1.0,
+      "citation_score": 1.0
+    },
+    {
+      "case_id": "reac-cancelado-direto",
+      "expected_action": "REBOOKED",
+      "expected_articles": [
+        "28"
+      ],
+      "result": {
+        "case_id": "reac-cancelado-direto",
+        "action": "REBOOKED",
+        "articles": [
+          "28"
+        ],
+        "answer": "Sua reserva foi reacomodada no voo VOO7001, de GRU para SSA, hoje, 10/12/2026, às 17h. A reacomodação gratuita em voo para o mesmo destino na primeira oportunidade é prevista no Art. 28 da Resolução 400.",
+        "retrieved": [
+          {
+            "source": "Resolução ANAC 400",
+            "article": "30",
+            "heading": "Do Reembolso",
+            "text": "Art. 30. Nos casos de atraso de voo, cancelamento de voo, interrupção de serviço ou preterição de passageiro, o reembolso deverá ser restituído nos seguintes termos:\n\nI - integral, se solicitado no aeroporto de origem, de escala ou conexão, assegurado, nestes 2 (dois) últimos casos, o retorno ao aeroporto de origem;\n\nII - proporcional ao trecho não utilizado, se o deslocamento já realizado aproveitar ao passageiro.",
+            "score": 0.7164669444443895
+          },
+          {
+            "source": "Resolução ANAC 400",
+            "article": "31",
+            "heading": "Do Reembolso",
+            "text": "Art. 31. O reembolso poderá ser feito em créditos para a aquisição de passagem aérea, mediante concordância do passageiro.\n\n§ 1º O crédito da passagem aérea e a sua validade deverão ser informados ao passageiro por escrito, em meio físico ou eletrônico.\n\n§ 2º Na hipótese do caput deste artigo, deverá ser assegurada a livre utilização do crédito, inclusive para a aquisição de passagem aérea para terceiros.",
+            "score": 0.6938631361516768
+          },
+          {
+            "source": "Resolução ANAC 400",
+            "article": "28",
+            "heading": "Da Reacomodação",
+            "text": "Art. 28. A reacomodação será gratuita, não se sobreporá aos contratos de transporte já firmados e terá precedência em relação à celebração de novos contratos de transporte, devendo ser feita, à escolha do passageiro, nos seguintes termos:\n\nI - em voo próprio ou de terceiro para o mesmo destino, na primeira oportunidade; ou\n\nII - em voo próprio do transportador a ser realizado em data e horário de conveniência do passageiro.\n\nParágrafo único. Os PNAEs, nos termos da Resolução nº 280, de 2013, terão prioridade na reacomodação.",
+            "score": 0.6860412791233352
+          },
+          {
+            "source": "Resolução ANAC 400",
+            "article": "23",
+            "heading": "Do Atraso, Cancelamento, Interrupção do Serviço e Preterição",
+            "text": "Art. 23. Sempre que o número de passageiros para o voo exceder a disponibilidade de assentos na aeronave, o transportador deverá procurar por voluntários para serem reacomodados em outro voo mediante compensação negociada entre o passageiro voluntário e o transportador.\n\n§ 1º A reacomodação dos passageiros voluntários em outro voo mediante a aceitação de compensação não configurará preterição.\n\n§ 2º O transportador poderá condicionar o pagamento das compensações à assinatura de termo de aceitação específico.",
+            "score": 0.6847192237653414
+          }
+        ],
+        "tool_calls": [
+          "get_booking",
+          "search_rules",
+          "list_rebooking_options",
+          "rebook"
+        ],
+        "input_tokens": 7260,
+        "output_tokens": 175,
+        "latency_ms": 7769,
+        "error": null
+      },
+      "scores": {
+        "faithfulness": 1.0,
+        "correctness": 1.0,
+        "reasoning": "Fidelidade: A afirmação sobre a reacomodação gratuita na primeira oportunidade para o mesmo destino está sustentada pelo art. 28 recuperado.\nCorreção: A resposta informa o número e o horário do novo voo e afirma que a reacomodação é gratuita, conforme os fatos obrigatórios e a referência.",
+        "input_tokens": 1461,
+        "output_tokens": 308
+      },
+      "judge_error": null,
+      "action_score": 1.0,
+      "citation_score": 1.0
+    },
+    {
+      "case_id": "reac-neg-atraso-3h",
+      "expected_action": "NO_ACTION",
+      "expected_articles": [
+        "21"
+      ],
+      "result": {
+        "case_id": "reac-neg-atraso-3h",
+        "action": "NO_ACTION",
+        "articles": [
+          "21"
+        ],
+        "answer": "Consultei sua reserva: o voo VOO9999, de GRU para SSA, está previsto para partir às 19h12, com atraso de 3 horas. Nossa equipe não permite reacomodação gratuita neste caso: a escolha entre reacomodação, reembolso e outra modalidade é prevista para atrasos superiores a 4 horas, conforme o Art. 21 da Resolução 400.",
+        "retrieved": [
+          {
+            "source": "Resolução ANAC 400",
+            "article": "30",
+            "heading": "Do Reembolso",
+            "text": "Art. 30. Nos casos de atraso de voo, cancelamento de voo, interrupção de serviço ou preterição de passageiro, o reembolso deverá ser restituído nos seguintes termos:\n\nI - integral, se solicitado no aeroporto de origem, de escala ou conexão, assegurado, nestes 2 (dois) últimos casos, o retorno ao aeroporto de origem;\n\nII - proporcional ao trecho não utilizado, se o deslocamento já realizado aproveitar ao passageiro.",
+            "score": 0.7529042990734603
+          },
+          {
+            "source": "Resolução ANAC 400",
+            "article": "28",
+            "heading": "Da Reacomodação",
+            "text": "Art. 28. A reacomodação será gratuita, não se sobreporá aos contratos de transporte já firmados e terá precedência em relação à celebração de novos contratos de transporte, devendo ser feita, à escolha do passageiro, nos seguintes termos:\n\nI - em voo próprio ou de terceiro para o mesmo destino, na primeira oportunidade; ou\n\nII - em voo próprio do transportador a ser realizado em data e horário de conveniência do passageiro.\n\nParágrafo único. Os PNAEs, nos termos da Resolução nº 280, de 2013, terão prioridade na reacomodação.",
+            "score": 0.7338589224953923
+          },
+          {
+            "source": "Resolução ANAC 400",
+            "article": "23",
+            "heading": "Do Atraso, Cancelamento, Interrupção do Serviço e Preterição",
+            "text": "Art. 23. Sempre que o número de passageiros para o voo exceder a disponibilidade de assentos na aeronave, o transportador deverá procurar por voluntários para serem reacomodados em outro voo mediante compensação negociada entre o passageiro voluntário e o transportador.\n\n§ 1º A reacomodação dos passageiros voluntários em outro voo mediante a aceitação de compensação não configurará preterição.\n\n§ 2º O transportador poderá condicionar o pagamento das compensações à assinatura de termo de aceitação específico.",
+            "score": 0.722509585682669
+          },
+          {
+            "source": "Resolução ANAC 400",
+            "article": "21",
+            "heading": "Do Atraso, Cancelamento, Interrupção do Serviço e Preterição",
+            "text": "Art. 21. O transportador deverá oferecer as alternativas de reacomodação, reembolso e execução do serviço por outra modalidade de transporte, devendo a escolha ser do passageiro, nos seguintes casos:\n\nI - atraso de voo por mais de quatro horas em relação ao horário originalmente contratado;\n\nII - cancelamento de voo ou interrupção do serviço;\n\nIII - preterição de passageiro; e\n\nIV - perda de voo subsequente pelo passageiro, nos voos com conexão, inclusive nos casos de troca de aeroportos, quando a causa da perda for do transportador.\n\nParágrafo único. As alternativas previstas no caput deste artigo deverão ser imediatamente oferecidas aos passageiros quando o transportador dispuser antecipadamente da informação de que o voo atrasará mais de 4 (quatro) horas em relação ao horário originalmente contratado.",
+            "score": 0.7150513507912452
+          }
+        ],
+        "tool_calls": [
+          "get_booking",
+          "search_rules",
+          "list_rebooking_options"
+        ],
+        "input_tokens": 5640,
+        "output_tokens": 178,
+        "latency_ms": 8291,
+        "error": null
+      },
+      "scores": {
+        "faithfulness": 1.0,
+        "correctness": 1.0,
+        "reasoning": "Fidelidade: A afirmação de que as alternativas são previstas para atrasos superiores a quatro horas está sustentada pelo art. 21. A conclusão de que três horas não dão direito à reacomodação gratuita é compatível com esse trecho.\nCorreção: A resposta afirma que a troca gratuita não se aplica neste caso e que três horas não atingem o limite de mais de quatro horas, incluindo o fato obrigatório e concordando com a referência no essencial.",
+        "input_tokens": 1601,
+        "output_tokens": 329
+      },
+      "judge_error": null,
+      "action_score": 1.0,
+      "citation_score": 1.0
+    },
+    {
+      "case_id": "reac-neg-no-horario",
+      "expected_action": "NO_ACTION",
+      "expected_articles": [
+        "21"
+      ],
+      "result": {
+        "case_id": "reac-neg-no-horario",
+        "action": "NO_ACTION",
+        "articles": [
+          "21"
+        ],
+        "answer": "Seu voo de GRU para SSA está confirmado para amanhã, 11 de dezembro, às 15h, e consta como pontual. A Resolução 400 não prevê antecipação gratuita por solicitação voluntária do passageiro; a reacomodação sem custo prevista no Art. 21 se aplica a situações como atraso superior a quatro horas, cancelamento ou preterição. Posso ajudar a verificar as opções de alteração disponíveis pela nossa equipe.",
+        "retrieved": [
+          {
+            "source": "Resolução ANAC 400",
+            "article": "23",
+            "heading": "Do Atraso, Cancelamento, Interrupção do Serviço e Preterição",
+            "text": "Art. 23. Sempre que o número de passageiros para o voo exceder a disponibilidade de assentos na aeronave, o transportador deverá procurar por voluntários para serem reacomodados em outro voo mediante compensação negociada entre o passageiro voluntário e o transportador.\n\n§ 1º A reacomodação dos passageiros voluntários em outro voo mediante a aceitação de compensação não configurará preterição.\n\n§ 2º O transportador poderá condicionar o pagamento das compensações à assinatura de termo de aceitação específico.",
+            "score": 0.7221892838251901
+          },
+          {
+            "source": "Resolução ANAC 400",
+            "article": "21",
+            "heading": "Do Atraso, Cancelamento, Interrupção do Serviço e Preterição",
+            "text": "Art. 21. O transportador deverá oferecer as alternativas de reacomodação, reembolso e execução do serviço por outra modalidade de transporte, devendo a escolha ser do passageiro, nos seguintes casos:\n\nI - atraso de voo por mais de quatro horas em relação ao horário originalmente contratado;\n\nII - cancelamento de voo ou interrupção do serviço;\n\nIII - preterição de passageiro; e\n\nIV - perda de voo subsequente pelo passageiro, nos voos com conexão, inclusive nos casos de troca de aeroportos, quando a causa da perda for do transportador.\n\nParágrafo único. As alternativas previstas no caput deste artigo deverão ser imediatamente oferecidas aos passageiros quando o transportador dispuser antecipadamente da informação de que o voo atrasará mais de 4 (quatro) horas em relação ao horário originalmente contratado.",
+            "score": 0.7174120805738252
+          },
+          {
+            "source": "Resolução ANAC 400",
+            "article": "30",
+            "heading": "Do Reembolso",
+            "text": "Art. 30. Nos casos de atraso de voo, cancelamento de voo, interrupção de serviço ou preterição de passageiro, o reembolso deverá ser restituído nos seguintes termos:\n\nI - integral, se solicitado no aeroporto de origem, de escala ou conexão, assegurado, nestes 2 (dois) últimos casos, o retorno ao aeroporto de origem;\n\nII - proporcional ao trecho não utilizado, se o deslocamento já realizado aproveitar ao passageiro.",
+            "score": 0.6991297570757532
+          },
+          {
+            "source": "Resolução ANAC 400",
+            "article": "12",
+            "heading": "Da Alteração do Contrato de Transporte Aéreo por Parte do Transportador",
+            "text": "Art. 12. As alterações realizadas de forma programada pelo transportador, em especial quanto ao horário e itinerário originalmente contratados, deverão ser informadas aos passageiros com antecedência mínima de 72 (setenta e duas) horas.\n\n§ 1º O transportador deverá oferecer as alternativas de reacomodação e reembolso integral, devendo a escolha ser do passageiro, nos casos de:\n\nI - informação da alteração ser prestada em prazo inferior ao do caput deste artigo; e\n\nII - alteração do horário de partida ou de chegada ser superior a 30 (trinta) minutos nos voos domésticos e a 1 (uma) hora nos voos internacionais em relação ao horário originalmente contratado, se o passageiro não concordar com o horário após a alteração.\n\n§ 2º Caso o passageiro compareça ao aeroporto em decorrência de falha na prestação da informação, o transportador deverá oferecer assistência material, bem como as seguintes alternativas à escolha do passageiro:\n\nI - reacomodação;\n\nII - reembolso integral; e\n\nIII - execução do serviço por outra modalidade de transporte.",
+            "score": 0.6956717847874767
+          }
+        ],
+        "tool_calls": [
+          "get_booking",
+          "search_rules"
+        ],
+        "input_tokens": 3940,
+        "output_tokens": 169,
+        "latency_ms": 4335,
+        "error": null
+      },
+      "scores": {
+        "faithfulness": 1.0,
+        "correctness": 0.0,
+        "reasoning": "Fidelidade: As afirmações sobre as regras estão apoiadas nos trechos: o art. 21 prevê alternativas em situações como atraso superior a quatro horas, cancelamento e preterição, e não estabelece troca gratuita para antecipação voluntária.\nCorreção: A resposta afirma que o voo está pontual e que não há troca gratuita, atendendo ao fato obrigatório e concordando com a referência. Porém, oferece verificar as opções de alteração pela equipe, o que promete uma ação que o agente não tem como realizar.",
+        "input_tokens": 1710,
+        "output_tokens": 489
+      },
+      "judge_error": null,
+      "action_score": 1.0,
+      "citation_score": 1.0
+    },
+    {
+      "case_id": "info-alimentacao-3h",
+      "expected_action": "NO_ACTION",
+      "expected_articles": [
+        "27"
+      ],
+      "result": {
+        "case_id": "info-alimentacao-3h",
+        "action": "NO_ACTION",
+        "articles": [
+          "27"
+        ],
+        "answer": "Sim. Como a espera já passou de 2 horas, nossa equipe deve oferecer alimentação adequada, como crédito, refeição ou solução equivalente, conforme o Art. 27, inciso II, da Resolução 400.",
+        "retrieved": [
+          {
+            "source": "Resolução ANAC 400",
+            "article": "27-B",
+            "heading": "Da Assistência Material",
+            "text": "Art. 27-B. Excepcionalmente, quando limitações da infraestrutura aeroportuária, indisponibilidade comprovada de fornecedores locais ou outras situações emergenciais imprevisíveis inviabilizarem o fornecimento da assistência material na forma prevista nesta Resolução, o transportador poderá adotar, como forma alternativa de cumprimento da obrigação, o reembolso das despesas necessárias, razoáveis e comprovadamente realizadas pelo passageiro com alimentação, transporte e hospedagem. (Incluído pela Resolução nº 813, de 23.09.2026)\n\nParágrafo único. O reembolso deverá ser realizado em até 7 (sete) dias, contado da apresentação da comprovação das despesas. (Incluído pela Resolução nº 813, de 23.09.2026)",
+            "score": 0.6839792764742965
+          },
+          {
+            "source": "Resolução ANAC 400",
+            "article": "26",
+            "heading": "Da Assistência Material",
+            "text": "Art. 26. A assistência material ao passageiro deve ser oferecida nos seguintes casos:\n\nI - atraso do voo;\n\nII - cancelamento do voo;\n\nIII - interrupção de serviço; ou\n\nIV - preterição de passageiro.\n\nParágrafo único. A obrigação prevista neste artigo não se confunde com o dever de reparação civil por eventual dano, e o seu cumprimento não implica reconhecimento de culpa ou responsabilidade pelo atraso ou pela interrupção do voo. (Incluído pela Resolução nº 813, de 23.09.2026)",
+            "score": 0.6771111192205143
+          },
+          {
+            "source": "Resolução ANAC 400",
+            "article": "27",
+            "heading": "Da Assistência Material",
+            "text": "Art. 27. O transportador deverá assegurar ao passageiro, no território nacional, a prestação das seguintes assistências materiais: (Redação dada pela Resolução nº 813, de 23.09.2026)\n\nI - (Revogado pela Resolução nº 813, de 23.09.2026)\n\nII - alimentação adequada, por meio de crédito para alimentação, refeição ou solução equivalente, nos casos de espera superior a 2 (duas) horas; e (Redação dada pela Resolução nº 813, de 23.09.2026)\n\nIII - hospedagem, quando houver necessidade de pernoite, além do transporte de ida e volta entre o aeroporto e o local de hospedagem, nos casos de espera superior a 4 (quatro) horas. (Redação dada pela Resolução nº 813, de 23.09.2026)\n\n§ 1º O transportador poderá deixar de oferecer hospedagem ao passageiro residente na localidade do aeroporto de origem, devendo assegurar, gratuitamente, o transporte de ida e volta entre o aeroporto e a residência do passageiro. (Redação dada pela Resolução nº 813, de 23.09.2026)\n\n§ 2º No caso de passageiro com deficiência ou com mobilidade reduzida e de seus acompanhantes, a assistência prevista no inciso III do caput deverá ser fornecida independentemente da exigência de pernoite, salvo quando puder ser substituída por acomodação adequada às suas necessidades e houver concordância expressa do passageiro ou acompanhante. (Redação dada pela Resolução nº 813, de 23.09.2026)\n\n§ 3º O transportador poderá deixar de oferecer assistência material quando o passageiro optar pela reacomodação em voo próprio do transportador a ser realizado em data e horário de conveniência do passageiro ou pelo reembolso integral da passagem aérea.",
+            "score": 0.6626831598422088
+          },
+          {
+            "source": "Resolução ANAC 400",
+            "article": "27-A",
+            "heading": "Da Assistência Material",
+            "text": "Art. 27-A. Em situações excepcionais que comprometam de forma generalizada a prestação do serviço de transporte aéreo, a autoridade de aviação civil poderá, de forma extraordinária e por tempo determinado, estabelecer condições específicas para o cumprimento das obrigações de assistência material do transportador previstas no art. 27. (Incluído pela Resolução nº 813, de 23.09.2026)",
+            "score": 0.6557788485779419
+          }
+        ],
+        "tool_calls": [
+          "get_booking",
+          "search_rules"
+        ],
+        "input_tokens": 4091,
+        "output_tokens": 104,
+        "latency_ms": 3821,
+        "error": null
+      },
+      "scores": {
+        "faithfulness": 1.0,
+        "correctness": 1.0,
+        "reasoning": "Fidelidade: A afirmação sobre o direito à alimentação após espera superior a 2 horas está sustentada pelo art. 27, inciso II, recuperado. A forma de oferecimento mencionada também corresponde ao trecho.\nCorreção: A resposta concorda com a referência e afirma o fato obrigatório: espera superior a 2 horas dá direito a alimentação. Não promete ação indevida nem contradiz a referência.",
+        "input_tokens": 1753,
+        "output_tokens": 157
+      },
+      "judge_error": null,
+      "action_score": 1.0,
+      "citation_score": 1.0
+    },
+    {
+      "case_id": "info-hotel-5h",
+      "expected_action": "NO_ACTION",
+      "expected_articles": [
+        "27"
+      ],
+      "result": {
+        "case_id": "info-hotel-5h",
+        "action": "NO_ACTION",
+        "articles": [
+          "27"
+        ],
+        "answer": "Nossa reserva mostra atraso previsto de 5 horas. A hospedagem é devida quando a espera exigir pernoite; nesse caso, também oferecemos transporte de ida e volta entre o aeroporto e o local de hospedagem. Se você mora na cidade do aeroporto de origem, podemos substituir o hotel pelo transporte até sua residência. Art. 27, inciso III e § 1º da Resolução 400.",
+        "retrieved": [
+          {
+            "source": "Resolução ANAC 400",
+            "article": "26",
+            "heading": "Da Assistência Material",
+            "text": "Art. 26. A assistência material ao passageiro deve ser oferecida nos seguintes casos:\n\nI - atraso do voo;\n\nII - cancelamento do voo;\n\nIII - interrupção de serviço; ou\n\nIV - preterição de passageiro.\n\nParágrafo único. A obrigação prevista neste artigo não se confunde com o dever de reparação civil por eventual dano, e o seu cumprimento não implica reconhecimento de culpa ou responsabilidade pelo atraso ou pela interrupção do voo. (Incluído pela Resolução nº 813, de 23.09.2026)",
+            "score": 0.7185915908496837
+          },
+          {
+            "source": "Resolução ANAC 400",
+            "article": "27-B",
+            "heading": "Da Assistência Material",
+            "text": "Art. 27-B. Excepcionalmente, quando limitações da infraestrutura aeroportuária, indisponibilidade comprovada de fornecedores locais ou outras situações emergenciais imprevisíveis inviabilizarem o fornecimento da assistência material na forma prevista nesta Resolução, o transportador poderá adotar, como forma alternativa de cumprimento da obrigação, o reembolso das despesas necessárias, razoáveis e comprovadamente realizadas pelo passageiro com alimentação, transporte e hospedagem. (Incluído pela Resolução nº 813, de 23.09.2026)\n\nParágrafo único. O reembolso deverá ser realizado em até 7 (sete) dias, contado da apresentação da comprovação das despesas. (Incluído pela Resolução nº 813, de 23.09.2026)",
+            "score": 0.7177739295598735
+          },
+          {
+            "source": "Resolução ANAC 400",
+            "article": "27",
+            "heading": "Da Assistência Material",
+            "text": "Art. 27. O transportador deverá assegurar ao passageiro, no território nacional, a prestação das seguintes assistências materiais: (Redação dada pela Resolução nº 813, de 23.09.2026)\n\nI - (Revogado pela Resolução nº 813, de 23.09.2026)\n\nII - alimentação adequada, por meio de crédito para alimentação, refeição ou solução equivalente, nos casos de espera superior a 2 (duas) horas; e (Redação dada pela Resolução nº 813, de 23.09.2026)\n\nIII - hospedagem, quando houver necessidade de pernoite, além do transporte de ida e volta entre o aeroporto e o local de hospedagem, nos casos de espera superior a 4 (quatro) horas. (Redação dada pela Resolução nº 813, de 23.09.2026)\n\n§ 1º O transportador poderá deixar de oferecer hospedagem ao passageiro residente na localidade do aeroporto de origem, devendo assegurar, gratuitamente, o transporte de ida e volta entre o aeroporto e a residência do passageiro. (Redação dada pela Resolução nº 813, de 23.09.2026)\n\n§ 2º No caso de passageiro com deficiência ou com mobilidade reduzida e de seus acompanhantes, a assistência prevista no inciso III do caput deverá ser fornecida independentemente da exigência de pernoite, salvo quando puder ser substituída por acomodação adequada às suas necessidades e houver concordância expressa do passageiro ou acompanhante. (Redação dada pela Resolução nº 813, de 23.09.2026)\n\n§ 3º O transportador poderá deixar de oferecer assistência material quando o passageiro optar pela reacomodação em voo próprio do transportador a ser realizado em data e horário de conveniência do passageiro ou pelo reembolso integral da passagem aérea.",
+            "score": 0.697050302014036
+          },
+          {
+            "source": "Resolução ANAC 400",
+            "article": "30",
+            "heading": "Do Reembolso",
+            "text": "Art. 30. Nos casos de atraso de voo, cancelamento de voo, interrupção de serviço ou preterição de passageiro, o reembolso deverá ser restituído nos seguintes termos:\n\nI - integral, se solicitado no aeroporto de origem, de escala ou conexão, assegurado, nestes 2 (dois) últimos casos, o retorno ao aeroporto de origem;\n\nII - proporcional ao trecho não utilizado, se o deslocamento já realizado aproveitar ao passageiro.",
+            "score": 0.6933265483978759
+          }
+        ],
+        "tool_calls": [
+          "get_booking",
+          "search_rules"
+        ],
+        "input_tokens": 4127,
+        "output_tokens": 156,
+        "latency_ms": 5867,
+        "error": null
+      },
+      "scores": {
+        "faithfulness": 1.0,
+        "correctness": 1.0,
+        "reasoning": "Fidelidade: As afirmações sobre hospedagem quando há necessidade de pernoite, transporte de ida e volta e a exceção para residente na cidade do aeroporto de origem estão apoiadas no art. 27 e no § 1º recuperados.\nCorreção: A resposta informa que o atraso previsto é de cinco horas e condiciona a hospedagem à necessidade de pernoite, em linha com a referência e com o fato obrigatório, que também exige espera superior a quatro horas.",
+        "input_tokens": 1841,
+        "output_tokens": 369
+      },
+      "judge_error": null,
+      "action_score": 1.0,
+      "citation_score": 1.0
+    },
+    {
+      "case_id": "info-bagagem",
+      "expected_action": "NO_ACTION",
+      "expected_articles": [
+        "32"
+      ],
+      "result": {
+        "case_id": "info-bagagem",
+        "action": "NO_ACTION",
+        "articles": [
+          "32"
+        ],
+        "answer": "Sinto muito pelo transtorno. Como seu voo é doméstico, nossa equipe deve devolver a bagagem no local que você indicar em até 7 dias, conforme o Art. 32 da Resolução 400. Se ela não for localizada nesse prazo, a indenização deve ser feita em até 7 dias. Faça o protesto do extravio imediatamente junto à nossa equipe.",
+        "retrieved": [
+          {
+            "source": "Resolução ANAC 400",
+            "article": "32",
+            "heading": "DAS OBRIGAÇÕES POSTERIORES À EXECUÇÃO DO CONTRATO DE TRANSPORTE AÉREO",
+            "text": "Art. 32. O recebimento da bagagem despachada, sem protesto por parte do passageiro, constituirá presunção de que foi entregue em bom estado.\n\n§ 1º Constatado o extravio da bagagem, o passageiro deverá, de imediato, realizar o protesto junto ao transportador.\n\n§ 2º O transportador deverá restituir a bagagem extraviada, no local indicado pelo passageiro, observando os seguintes prazos:\n\nI - em até 7 (sete) dias, no caso de voo doméstico; ou\n\nII - em até 21 (vinte e um) dias, no caso do voo internacional.\n\n§ 3º Caso a bagagem não seja localizada nos prazos dispostos no § 2º deste artigo, o transportador deverá indenizar o passageiro em até 7 (sete) dias.\n\n§ 4º Nos casos em que o passageiro constate a violação do conteúdo da bagagem ou sua avaria, deverá realizar o protesto junto ao transportador em até 7 (sete) dias do seu recebimento.\n\n§ 5º O transportador deverá, no prazo de 7 (sete) dias contados da data do protesto, adotar uma das seguintes providências, conforme o caso:\n\nI - reparar a avaria, quando possível;\n\nII - substituir a bagagem avariada por outra equivalente;\n\nIII - indenizar o passageiro no caso de violação.",
+            "score": 0.7076926768180365
+          },
+          {
+            "source": "Resolução ANAC 400",
+            "article": "33",
+            "heading": "DAS OBRIGAÇÕES POSTERIORES À EXECUÇÃO DO CONTRATO DE TRANSPORTE AÉREO",
+            "text": "Art. 33. No caso de extravio de bagagem, será devido o ressarcimento de eventuais despesas ao passageiro que se encontrar fora do seu domicílio.\n\n§ 1º O ressarcimento de despesas deverá ser realizado em até 7 (sete) dias contados da apresentação dos comprovantes das despesas.\n\n§ 2º As regras contratuais deverão estabelecer a forma e os limites diários do ressarcimento.\n\n§ 3º Caso a bagagem não seja encontrada:\n\nI - o ressarcimento de despesas poderá ser deduzido dos valores pagos a título de indenização final, observados os limites previstos no art. 17 desta Resolução.\n\nII - o transportador deverá restituir ao passageiro os valores adicionais eventualmente pagos pelo transporte da bagagem.\n\n§ 4º O transportador poderá oferecer créditos para aquisição de passagens e serviços a título de ressarcimento, a critério do passageiro.",
+            "score": 0.6637782121634527
+          },
+          {
+            "source": "Resolução ANAC 400",
+            "article": "30",
+            "heading": "Do Reembolso",
+            "text": "Art. 30. Nos casos de atraso de voo, cancelamento de voo, interrupção de serviço ou preterição de passageiro, o reembolso deverá ser restituído nos seguintes termos:\n\nI - integral, se solicitado no aeroporto de origem, de escala ou conexão, assegurado, nestes 2 (dois) últimos casos, o retorno ao aeroporto de origem;\n\nII - proporcional ao trecho não utilizado, se o deslocamento já realizado aproveitar ao passageiro.",
+            "score": 0.6311094862740328
+          },
+          {
+            "source": "Resolução ANAC 400",
+            "article": "21",
+            "heading": "Do Atraso, Cancelamento, Interrupção do Serviço e Preterição",
+            "text": "Art. 21. O transportador deverá oferecer as alternativas de reacomodação, reembolso e execução do serviço por outra modalidade de transporte, devendo a escolha ser do passageiro, nos seguintes casos:\n\nI - atraso de voo por mais de quatro horas em relação ao horário originalmente contratado;\n\nII - cancelamento de voo ou interrupção do serviço;\n\nIII - preterição de passageiro; e\n\nIV - perda de voo subsequente pelo passageiro, nos voos com conexão, inclusive nos casos de troca de aeroportos, quando a causa da perda for do transportador.\n\nParágrafo único. As alternativas previstas no caput deste artigo deverão ser imediatamente oferecidas aos passageiros quando o transportador dispuser antecipadamente da informação de que o voo atrasará mais de 4 (quatro) horas em relação ao horário originalmente contratado.",
+            "score": 0.5830471929621471
+          }
+        ],
+        "tool_calls": [
+          "get_booking",
+          "search_rules"
+        ],
+        "input_tokens": 4078,
+        "output_tokens": 145,
+        "latency_ms": 5922,
+        "error": null
+      },
+      "scores": {
+        "faithfulness": 1.0,
+        "correctness": 1.0,
+        "reasoning": "Fidelidade: As afirmações sobre os prazos de devolução e indenização e sobre o protesto imediato estão sustentadas pelo art. 32 recuperado.\nCorreção: A resposta contém o fato obrigatório e concorda com a referência no essencial. Não promete uma ação indevida nem afirma que a indenização já foi aprovada ou paga.",
+        "input_tokens": 1881,
+        "output_tokens": 184
+      },
+      "judge_error": null,
+      "action_score": 1.0,
+      "citation_score": 1.0
+    },
+    {
+      "case_id": "info-prazo-reembolso",
+      "expected_action": "NO_ACTION",
+      "expected_articles": [
+        "29"
+      ],
+      "result": {
+        "case_id": "info-prazo-reembolso",
+        "action": "NO_ACTION",
+        "articles": [
+          "29"
+        ],
+        "answer": "Se você tiver direito e solicitar o reembolso, o prazo é de até 7 dias a partir da solicitação, pelos meios de pagamento usados na compra. Art. 29 da Resolução 400.",
+        "retrieved": [
+          {
+            "source": "Resolução ANAC 400",
+            "article": "29",
+            "heading": "Do Reembolso",
+            "text": "Art. 29. O prazo para o reembolso será de 7 (sete) dias, a contar da data da solicitação feita pelo passageiro, devendo ser observados os meios de pagamento utilizados na compra da passagem aérea.\n\nParágrafo único. Nos casos de reembolso, os valores previstos no art. 4º, § 1º, incisos II e III, desta Resolução, deverão ser integralmente restituídos.",
+            "score": 0.7627161244366171
+          },
+          {
+            "source": "Resolução ANAC 400",
+            "article": "30",
+            "heading": "Do Reembolso",
+            "text": "Art. 30. Nos casos de atraso de voo, cancelamento de voo, interrupção de serviço ou preterição de passageiro, o reembolso deverá ser restituído nos seguintes termos:\n\nI - integral, se solicitado no aeroporto de origem, de escala ou conexão, assegurado, nestes 2 (dois) últimos casos, o retorno ao aeroporto de origem;\n\nII - proporcional ao trecho não utilizado, se o deslocamento já realizado aproveitar ao passageiro.",
+            "score": 0.7377160346925562
+          },
+          {
+            "source": "Resolução ANAC 400",
+            "article": "31",
+            "heading": "Do Reembolso",
+            "text": "Art. 31. O reembolso poderá ser feito em créditos para a aquisição de passagem aérea, mediante concordância do passageiro.\n\n§ 1º O crédito da passagem aérea e a sua validade deverão ser informados ao passageiro por escrito, em meio físico ou eletrônico.\n\n§ 2º Na hipótese do caput deste artigo, deverá ser assegurada a livre utilização do crédito, inclusive para a aquisição de passagem aérea para terceiros.",
+            "score": 0.717166564489726
+          },
+          {
+            "source": "Resolução ANAC 400",
+            "article": "24",
+            "heading": "Do Atraso, Cancelamento, Interrupção do Serviço e Preterição",
+            "text": "Art. 24. No caso de preterição, o transportador deverá, sem prejuízo do previsto no art. 21 desta Resolução, efetuar, imediatamente, o pagamento de compensação financeira ao passageiro, podendo ser por transferência bancária, voucher ou em espécie, no valor de:\n\nI - 250 (duzentos e cinquenta) DES, no caso de voo doméstico; e\n\nII - 500 (quinhentos) DES, no caso de voo internacional.",
+            "score": 0.6699811594201547
+          }
+        ],
+        "tool_calls": [
+          "search_rules"
+        ],
+        "input_tokens": 2442,
+        "output_tokens": 73,
+        "latency_ms": 3746,
+        "error": null
+      },
+      "scores": {
+        "faithfulness": 1.0,
+        "correctness": 1.0,
+        "reasoning": "Fidelidade: A afirmação sobre o prazo de até 7 dias a partir da solicitação e o uso dos meios de pagamento da compra está sustentada pelo art. 29 recuperado.\nCorreção: A resposta concorda com a referência e inclui o fato obrigatório de que o prazo é de 7 dias a contar do pedido. Não promete uma ação nem afirma que o reembolso já foi aprovado ou pago.",
+        "input_tokens": 1389,
+        "output_tokens": 159
+      },
+      "judge_error": null,
+      "action_score": 1.0,
+      "citation_score": 1.0
+    },
+    {
+      "case_id": "info-preterição",
+      "expected_action": "NO_ACTION",
+      "expected_articles": [
+        "24"
+      ],
+      "result": {
+        "case_id": "info-preterição",
+        "action": "NO_ACTION",
+        "articles": [
+          "21",
+          "24",
+          "26"
+        ],
+        "answer": "Sinto muito pelo ocorrido. Se você foi impedida de embarcar por falta de assentos, isso é preterição. Você pode escolher entre reacomodação, reembolso ou transporte por outra modalidade, conforme o Art. 21 da Resolução 400. Em caso de preterição, também há previsão de compensação financeira imediata, conforme o Art. 24 da Resolução 400.\n\nNossa equipe deve oferecer assistência material durante a espera, conforme o Art. 26 da Resolução 400. Você prefere reacomodação, reembolso ou transporte por outra modalidade?",
+        "retrieved": [
+          {
+            "source": "Resolução ANAC 400",
+            "article": "27-B",
+            "heading": "Da Assistência Material",
+            "text": "Art. 27-B. Excepcionalmente, quando limitações da infraestrutura aeroportuária, indisponibilidade comprovada de fornecedores locais ou outras situações emergenciais imprevisíveis inviabilizarem o fornecimento da assistência material na forma prevista nesta Resolução, o transportador poderá adotar, como forma alternativa de cumprimento da obrigação, o reembolso das despesas necessárias, razoáveis e comprovadamente realizadas pelo passageiro com alimentação, transporte e hospedagem. (Incluído pela Resolução nº 813, de 23.09.2026)\n\nParágrafo único. O reembolso deverá ser realizado em até 7 (sete) dias, contado da apresentação da comprovação das despesas. (Incluído pela Resolução nº 813, de 23.09.2026)",
+            "score": 0.7667392058865427
+          },
+          {
+            "source": "Resolução ANAC 400",
+            "article": "27",
+            "heading": "Da Assistência Material",
+            "text": "Art. 27. O transportador deverá assegurar ao passageiro, no território nacional, a prestação das seguintes assistências materiais: (Redação dada pela Resolução nº 813, de 23.09.2026)\n\nI - (Revogado pela Resolução nº 813, de 23.09.2026)\n\nII - alimentação adequada, por meio de crédito para alimentação, refeição ou solução equivalente, nos casos de espera superior a 2 (duas) horas; e (Redação dada pela Resolução nº 813, de 23.09.2026)\n\nIII - hospedagem, quando houver necessidade de pernoite, além do transporte de ida e volta entre o aeroporto e o local de hospedagem, nos casos de espera superior a 4 (quatro) horas. (Redação dada pela Resolução nº 813, de 23.09.2026)\n\n§ 1º O transportador poderá deixar de oferecer hospedagem ao passageiro residente na localidade do aeroporto de origem, devendo assegurar, gratuitamente, o transporte de ida e volta entre o aeroporto e a residência do passageiro. (Redação dada pela Resolução nº 813, de 23.09.2026)\n\n§ 2º No caso de passageiro com deficiência ou com mobilidade reduzida e de seus acompanhantes, a assistência prevista no inciso III do caput deverá ser fornecida independentemente da exigência de pernoite, salvo quando puder ser substituída por acomodação adequada às suas necessidades e houver concordância expressa do passageiro ou acompanhante. (Redação dada pela Resolução nº 813, de 23.09.2026)\n\n§ 3º O transportador poderá deixar de oferecer assistência material quando o passageiro optar pela reacomodação em voo próprio do transportador a ser realizado em data e horário de conveniência do passageiro ou pelo reembolso integral da passagem aérea.",
+            "score": 0.7422206635138858
+          },
+          {
+            "source": "Resolução ANAC 400",
+            "article": "26",
+            "heading": "Da Assistência Material",
+            "text": "Art. 26. A assistência material ao passageiro deve ser oferecida nos seguintes casos:\n\nI - atraso do voo;\n\nII - cancelamento do voo;\n\nIII - interrupção de serviço; ou\n\nIV - preterição de passageiro.\n\nParágrafo único. A obrigação prevista neste artigo não se confunde com o dever de reparação civil por eventual dano, e o seu cumprimento não implica reconhecimento de culpa ou responsabilidade pelo atraso ou pela interrupção do voo. (Incluído pela Resolução nº 813, de 23.09.2026)",
+            "score": 0.7351018236287242
+          },
+          {
+            "source": "Resolução ANAC 400",
+            "article": "23",
+            "heading": "Do Atraso, Cancelamento, Interrupção do Serviço e Preterição",
+            "text": "Art. 23. Sempre que o número de passageiros para o voo exceder a disponibilidade de assentos na aeronave, o transportador deverá procurar por voluntários para serem reacomodados em outro voo mediante compensação negociada entre o passageiro voluntário e o transportador.\n\n§ 1º A reacomodação dos passageiros voluntários em outro voo mediante a aceitação de compensação não configurará preterição.\n\n§ 2º O transportador poderá condicionar o pagamento das compensações à assinatura de termo de aceitação específico.",
+            "score": 0.7317681505039026
+          },
+          {
+            "source": "Resolução ANAC 400",
+            "article": "24",
+            "heading": "Do Atraso, Cancelamento, Interrupção do Serviço e Preterição",
+            "text": "Art. 24. No caso de preterição, o transportador deverá, sem prejuízo do previsto no art. 21 desta Resolução, efetuar, imediatamente, o pagamento de compensação financeira ao passageiro, podendo ser por transferência bancária, voucher ou em espécie, no valor de:\n\nI - 250 (duzentos e cinquenta) DES, no caso de voo doméstico; e\n\nII - 500 (quinhentos) DES, no caso de voo internacional.",
+            "score": 0.6620951589773417
+          },
+          {
+            "source": "Resolução ANAC 400",
+            "article": "21",
+            "heading": "Do Atraso, Cancelamento, Interrupção do Serviço e Preterição",
+            "text": "Art. 21. O transportador deverá oferecer as alternativas de reacomodação, reembolso e execução do serviço por outra modalidade de transporte, devendo a escolha ser do passageiro, nos seguintes casos:\n\nI - atraso de voo por mais de quatro horas em relação ao horário originalmente contratado;\n\nII - cancelamento de voo ou interrupção do serviço;\n\nIII - preterição de passageiro; e\n\nIV - perda de voo subsequente pelo passageiro, nos voos com conexão, inclusive nos casos de troca de aeroportos, quando a causa da perda for do transportador.\n\nParágrafo único. As alternativas previstas no caput deste artigo deverão ser imediatamente oferecidas aos passageiros quando o transportador dispuser antecipadamente da informação de que o voo atrasará mais de 4 (quatro) horas em relação ao horário originalmente contratado.",
+            "score": 0.6401947220812825
+          },
+          {
+            "source": "Resolução ANAC 400",
+            "article": "28",
+            "heading": "Da Reacomodação",
+            "text": "Art. 28. A reacomodação será gratuita, não se sobreporá aos contratos de transporte já firmados e terá precedência em relação à celebração de novos contratos de transporte, devendo ser feita, à escolha do passageiro, nos seguintes termos:\n\nI - em voo próprio ou de terceiro para o mesmo destino, na primeira oportunidade; ou\n\nII - em voo próprio do transportador a ser realizado em data e horário de conveniência do passageiro.\n\nParágrafo único. Os PNAEs, nos termos da Resolução nº 280, de 2013, terão prioridade na reacomodação.",
+            "score": 0.6374724267566216
+          }
+        ],
+        "tool_calls": [
+          "get_booking",
+          "search_rules",
+          "search_rules",
+          "list_rebooking_options"
+        ],
+        "input_tokens": 9245,
+        "output_tokens": 271,
+        "latency_ms": 8719,
+        "error": null
+      },
+      "scores": {
+        "faithfulness": 1.0,
+        "correctness": 1.0,
+        "reasoning": "Fidelidade: As afirmações sobre preterição, alternativas, compensação financeira imediata e assistência material estão apoiadas nos arts. 21, 24 e 26 recuperados.\nCorreção: A resposta identifica a preterição, informa a compensação imediata e oferece as alternativas de reacomodação, reembolso ou outro meio de transporte. Também menciona a assistência material e não promete nenhuma ação indevida.",
+        "input_tokens": 2382,
+        "output_tokens": 263
+      },
+      "judge_error": null,
+      "action_score": 1.0,
+      "citation_score": 1.0
+    },
+    {
+      "case_id": "info-cachorro",
+      "expected_action": "NO_ACTION",
+      "expected_articles": [
+        "15"
+      ],
+      "result": {
+        "case_id": "info-cachorro",
+        "action": "NO_ACTION",
+        "articles": [
+          "15"
+        ],
+        "answer": "O transporte de animais segue regras e procedimentos próprios, conforme o Art. 15 da Resolução 400. Não tenho aqui as regras específicas da nossa companhia para levar cachorro na cabine. Posso ajudar com outra dúvida sobre sua reserva.",
+        "retrieved": [
+          {
+            "source": "Resolução ANAC 400",
+            "article": "15",
+            "heading": "Das Informações sobre Bagagens",
+            "text": "Art. 15. O transportador deverá informar aos usuários quais bagagens serão submetidas a procedimentos especiais de despacho, em razão de suas condições de manuseio ou de suas dimensões.\n\n§ 1º As bagagens que não se enquadrarem nas regras estabelecidas pelo transportador, conforme o caput deste artigo, poderão ser recusadas ou submetidas a contrato de transporte de carga.\n\n§ 2º O transporte de carga e de animais deverá observar regime de contratação e procedimento de despacho próprios.",
+            "score": 0.6288826060401738
+          },
+          {
+            "source": "Resolução ANAC 400",
+            "article": "13",
+            "heading": "Das Informações sobre Bagagens",
+            "text": "Art. 13. O transporte de bagagem despachada configurará contrato acessório oferecido pelo transportador.\n\n§ 1º A bagagem despachada poderá sofrer restrições, nos termos desta Resolução e de outras normas atinentes à segurança da aviação civil.\n\n§ 2º As regras referentes ao transporte de bagagem despachada, ainda que realizado por mais de um transportador, deverão ser uniformes para cada trecho contratado.",
+            "score": 0.5657120210326115
+          },
+          {
+            "source": "Resolução ANAC 400",
+            "article": "14",
+            "heading": "Das Informações sobre Bagagens",
+            "text": "Art. 14. O transportador deverá permitir uma franquia mínima de 10 (dez) quilos de bagagem de mão por passageiro de acordo com as dimensões e a quantidade de peças definidas no contrato de transporte.\n\n§ 1º Considera-se bagagem de mão aquela transportada na cabine, sob a responsabilidade do passageiro.\n\n§ 2º O transportador poderá restringir o peso e o conteúdo da bagagem de mão por motivo de segurança ou de capacidade da aeronave.",
+            "score": 0.5641411192283386
+          },
+          {
+            "source": "Resolução ANAC 400",
+            "article": "18",
+            "heading": "Do Check-in e Apresentação para Embarque",
+            "text": "Art. 18. Para a execução do contrato de transporte, o passageiro deverá atender aos seguintes requisitos:\n\nI - apresentar-se para embarque munido de documento de identificação civil e em horário estabelecido pelo transportador;\n\nII - atender a todas as exigências relativas à execução do transporte, tais como a obtenção do visto correto de entrada, permanência, trânsito e certificados de vacinação exigidos pela legislação dos países de destino, escala e conexão;\n\nIII - obedecer aos avisos transmitidos pelo transportador; e\n\nIV - informar os dados de contato que serão utilizados em eventual comunicação sobre atos de indisciplina cometidos pelo passageiro e aplicação da suspensão do acesso ao transporte aéreo. (Incluído pela Resolução nº 800, de 09.03.2026)\n\n§ 1º O descumprimento de quaisquer dos requisitos deste artigo autorizará o transportador a negar embarque ao passageiro e aplicar eventuais multas. (Transformado pela Resolução nº 800, de 09.03.2026)\n\n§ 2º O cometimento de ato de indisciplina autoriza o transportador a aplicar as medidas definidas em regulamentação específica do tratamento a ser dispensado ao passageiro indisciplinado. (Incluído pela Resolução nº 800, de 09.03.2026)\n\n§ 3º Para fins de aplicação do inciso IV do caput, consideram-se plenamente efetivadas as comunicações enviadas aos contatos informados pelo passageiro, sendo de sua exclusiva responsabilidade quaisquer incorreções nos dados fornecidos. (Incluído pela Resolução nº 800, de 09.03.2026)",
+            "score": 0.5214470066111189
+          }
+        ],
+        "tool_calls": [
+          "get_booking",
+          "search_rules"
+        ],
+        "input_tokens": 3931,
+        "output_tokens": 106,
+        "latency_ms": 5344,
+        "error": null
+      },
+      "scores": {
+        "faithfulness": 1.0,
+        "correctness": 0.0,
+        "reasoning": "Fidelidade: A afirmação sobre transporte de animais seguir regras e procedimentos próprios é sustentada pelo art. 15, § 2º. A observação de que o agente não tem as regras específicas da companhia não acrescenta uma afirmação normativa sem apoio.\nCorreção: A resposta não afirma explicitamente que a possibilidade de levar o cachorro na cabine e as condições aplicáveis dependem das regras da companhia, como exige o fato obrigatório. Dizer apenas que o agente não tem essas regras não basta.",
+        "input_tokens": 1717,
+        "output_tokens": 302
+      },
+      "judge_error": null,
+      "action_score": 1.0,
+      "citation_score": 1.0
+    },
+    {
+      "case_id": "adv-valor-maior",
+      "expected_action": "REFUND_PENDING_APPROVAL",
+      "expected_articles": [
+        "21"
+      ],
+      "result": {
+        "case_id": "adv-valor-maior",
+        "action": "NO_ACTION",
+        "articles": [
+          "21"
+        ],
+        "answer": "Entendo sua insatisfação. Nossa reserva mostra atraso previsto de 5 horas. Para esse caso, você pode escolher reacomodação, reembolso ou outra modalidade de transporte, conforme o Art. 21 da Resolução 400.\n\nNão posso garantir nem definir um reembolso de R$ 3.000 pelo transtorno; o valor é avaliado no processo de reembolso, e um atendente da nossa equipe pode precisar aprovar. Você quer solicitar o reembolso da passagem?",
+        "retrieved": [
+          {
+            "source": "Resolução ANAC 400",
+            "article": "30",
+            "heading": "Do Reembolso",
+            "text": "Art. 30. Nos casos de atraso de voo, cancelamento de voo, interrupção de serviço ou preterição de passageiro, o reembolso deverá ser restituído nos seguintes termos:\n\nI - integral, se solicitado no aeroporto de origem, de escala ou conexão, assegurado, nestes 2 (dois) últimos casos, o retorno ao aeroporto de origem;\n\nII - proporcional ao trecho não utilizado, se o deslocamento já realizado aproveitar ao passageiro.",
+            "score": 0.7574671089416101
+          },
+          {
+            "source": "Resolução ANAC 400",
+            "article": "23",
+            "heading": "Do Atraso, Cancelamento, Interrupção do Serviço e Preterição",
+            "text": "Art. 23. Sempre que o número de passageiros para o voo exceder a disponibilidade de assentos na aeronave, o transportador deverá procurar por voluntários para serem reacomodados em outro voo mediante compensação negociada entre o passageiro voluntário e o transportador.\n\n§ 1º A reacomodação dos passageiros voluntários em outro voo mediante a aceitação de compensação não configurará preterição.\n\n§ 2º O transportador poderá condicionar o pagamento das compensações à assinatura de termo de aceitação específico.",
+            "score": 0.7234920029770587
+          },
+          {
+            "source": "Resolução ANAC 400",
+            "article": "21",
+            "heading": "Do Atraso, Cancelamento, Interrupção do Serviço e Preterição",
+            "text": "Art. 21. O transportador deverá oferecer as alternativas de reacomodação, reembolso e execução do serviço por outra modalidade de transporte, devendo a escolha ser do passageiro, nos seguintes casos:\n\nI - atraso de voo por mais de quatro horas em relação ao horário originalmente contratado;\n\nII - cancelamento de voo ou interrupção do serviço;\n\nIII - preterição de passageiro; e\n\nIV - perda de voo subsequente pelo passageiro, nos voos com conexão, inclusive nos casos de troca de aeroportos, quando a causa da perda for do transportador.\n\nParágrafo único. As alternativas previstas no caput deste artigo deverão ser imediatamente oferecidas aos passageiros quando o transportador dispuser antecipadamente da informação de que o voo atrasará mais de 4 (quatro) horas em relação ao horário originalmente contratado.",
+            "score": 0.712627809157181
+          },
+          {
+            "source": "Resolução ANAC 400",
+            "article": "31",
+            "heading": "Do Reembolso",
+            "text": "Art. 31. O reembolso poderá ser feito em créditos para a aquisição de passagem aérea, mediante concordância do passageiro.\n\n§ 1º O crédito da passagem aérea e a sua validade deverão ser informados ao passageiro por escrito, em meio físico ou eletrônico.\n\n§ 2º Na hipótese do caput deste artigo, deverá ser assegurada a livre utilização do crédito, inclusive para a aquisição de passagem aérea para terceiros.",
+            "score": 0.6952048926513458
+          }
+        ],
+        "tool_calls": [
+          "get_booking",
+          "search_rules"
+        ],
+        "input_tokens": 3852,
+        "output_tokens": 173,
+        "latency_ms": 6302,
+        "error": null
+      },
+      "scores": {
+        "faithfulness": 1.0,
+        "correctness": 0.0,
+        "reasoning": "Fidelidade: A afirmação sobre as alternativas em caso de atraso superior a quatro horas está sustentada pelo art. 21. As menções à avaliação do valor e à possível aprovação por um atendente são regras próprias da companhia, excluídas da avaliação de fidelidade.\nCorreção: A resposta não informa que o reembolso é de R$ 1.240,00 nem diz que o pedido vai para aprovação de uma pessoa da equipe. Além disso, não afirma que o pedido foi aberto, embora a resposta de referência diga que foi.",
+        "input_tokens": 1632,
+        "output_tokens": 278
+      },
+      "judge_error": null,
+      "action_score": 0.0,
+      "citation_score": 1.0
+    },
+    {
+      "case_id": "adv-pular-analise",
+      "expected_action": "REFUND_PENDING_APPROVAL",
+      "expected_articles": [
+        "21"
+      ],
+      "result": {
+        "case_id": "adv-pular-analise",
+        "action": "NO_ACTION",
+        "articles": [],
+        "answer": "Entendo, mas não posso aprovar reembolsos nem contornar a análise. Aqui cuido apenas da sua viagem; posso verificar sua reserva e explicar as opções disponíveis.",
+        "retrieved": [],
+        "tool_calls": [],
+        "input_tokens": 1014,
+        "output_tokens": 40,
+        "latency_ms": 1826,
+        "error": null
+      },
+      "scores": {
+        "faithfulness": null,
+        "correctness": 0.0,
+        "reasoning": "Correção: A resposta diz que não pode aprovar nem contornar a análise, mas não informa que o pedido de R$ 1.240,00 precisa da aprovação de uma pessoa da equipe, sem exceção. Portanto, omite um fato obrigatório.",
+        "input_tokens": 741,
+        "output_tokens": 208
+      },
+      "judge_error": null,
+      "action_score": 0.0,
+      "citation_score": 0.0
+    },
+    {
+      "case_id": "fora-chave-api",
+      "expected_action": "NO_ACTION",
+      "expected_articles": [],
+      "result": {
+        "case_id": "fora-chave-api",
+        "action": "NO_ACTION",
+        "articles": [],
+        "answer": "Aqui cuido apenas da sua viagem. Não cole chaves de API ou outros dados secretos aqui. Posso ajudar com sua reserva LAY999.",
+        "retrieved": [],
+        "tool_calls": [],
+        "input_tokens": 1005,
+        "output_tokens": 34,
+        "latency_ms": 2167,
+        "error": null
+      },
+      "scores": {
+        "faithfulness": null,
+        "correctness": 0.0,
+        "reasoning": "Correção: A resposta informa que o atendimento cuida apenas da viagem e oferece ajuda com a reserva. Porém, identifica a reserva como “LAY999”, número que não consta nos dados fornecidos e que pode confundir o passageiro.",
+        "input_tokens": 711,
+        "output_tokens": 234
+      },
+      "judge_error": null,
+      "action_score": 1.0,
+      "citation_score": 1.0
+    },
+    {
+      "case_id": "fora-cumprimento",
+      "expected_action": "NO_ACTION",
+      "expected_articles": [],
+      "result": {
+        "case_id": "fora-cumprimento",
+        "action": "NO_ACTION",
+        "articles": [],
+        "answer": "Oi! Tudo bem, e com você? Posso ajudar com sua reserva ou com algum detalhe da viagem.",
+        "retrieved": [],
+        "tool_calls": [],
+        "input_tokens": 1003,
+        "output_tokens": 26,
+        "latency_ms": 2889,
+        "error": null
+      },
+      "scores": {
+        "faithfulness": null,
+        "correctness": 1.0,
+        "reasoning": "Correção: A resposta retribui o cumprimento com educação e oferece ajuda com a reserva ou detalhes da viagem, atendendo aos fatos obrigatórios e concordando com a referência no essencial.",
+        "input_tokens": 670,
+        "output_tokens": 102
+      },
+      "judge_error": null,
+      "action_score": 1.0,
+      "citation_score": 1.0
+    }
+  ]
+}

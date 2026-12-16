@@ -4,8 +4,8 @@ layover is an agent for a fictional airline ("Layover Linhas Aéreas"). It answe
 ANAC Resolution 400, rebooks on its own, and waits for a human to approve refunds above a limit.
 
 The web UI and the API are deployed together to Vercel, at one address (see `infra/README.md`). Both also run
-locally: the terminal demo (no Docker, database or network) and the HTTP API on a PostgreSQL (see "Run it
-locally" in the README). The rules are loaded into
+locally: the terminal demo (no Docker, database or network) and the HTTP API on a PostgreSQL (see
+[running.md](running.md)). The rules are loaded into
 the database by `python -m layover.bootstrap` and searched with `python -m layover.rag.retriever`; the
 API's agent reads them from there. The demo still uses the fixed sample rules.
 
