@@ -120,7 +120,10 @@ what "now" is.
 
 It also states the art. 21 choice, written by the code from `choice_article`: for a still-CONFIRMED
 booking on a cancelled flight or a delay over 4 hours, "the passenger chooses between rebooking, a
-refund and another means of transport"; for a shorter delay, that it gives no choice. The passage of
+refund and another means of transport"; for a shorter delay, that it gives no Art. 21 choice (it
+requires more than 4 hours). Once a human has refused a refund in the conversation, the sentence says
+instead that the refund was refused by our team, not to offer it again, and that rebooking is still
+possible. The passage of
 the article is fetched by number and travels with the tool step (`notice_passages`), so the article
 badge opens it and the evals file it as attached; an article a step already carries is not fetched
 again. A failed lookup is logged and the tool still answers.
@@ -359,7 +362,7 @@ change was checked with `demo --live` on `delay-5h`, three runs in a row.
   offers rebooking, refund and another transport and the passenger chooses, and the agent listed flights on a cancelled flight without
   saying so. When a turn showed flights and the booking is still confirmed, the `agent` node adds `choice_notice` ("Pelo Art. 21, II da
   Resolução 400, a escolha é sua: posso trocar seu voo por um dos voos disponíveis, sem custo (Art. 28), ou pedir o reembolso da passagem ...") with the article from the policy's `choice_article`
-  (II for a cancellation, I for a delay over 4 hours), unless the answer already cites art. 21 and names the refund ("reembols...", "devolução" or "dinheiro de volta"). That sentence carries
+  (II for a cancellation, I for a delay over 4 hours), unless the choice was already given: this answer, or an earlier agent message of the conversation, cites art. 21 and names the refund ("reembols...", "devolução" or "dinheiro de volta"), or an earlier turn already showed flights (a passenger who asks for flights again has chosen; offering the refund again is the repetition the prompt forbids). That sentence carries
   art. 28 too, so there is never a second notice. When the answer already says the choice, or the turn moved the booking, the older rule
   stays: "Pelo Art. 28 da Resolução 400, a reacomodação é gratuita." (`rebooking_notice`) unless the answer cites art. 28. A refused
   rebooking, a turn without flights and a turn that paid a refund get nothing. After a refund that a human refused (in any turn of the

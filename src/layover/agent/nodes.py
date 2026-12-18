@@ -54,6 +54,7 @@ from layover.agent.tools import (
     format_brl,
     not_found,
     notice_passages,
+    refund_was_refused,
 )
 from layover.citations import extract_articles
 from layover.domain.models import Booking, BookingStatus
@@ -314,10 +315,30 @@ def _turn_showed(state: AgentState, turn: int, prefix: str) -> bool:
     )
 
 
-def _refund_was_refused(state: AgentState) -> bool:
-    """Whether a human refused a refund in this conversation, in any turn."""
+def _flights_shown_before(state: AgentState, turn: int) -> bool:
+    """Whether a tool step of an earlier turn listed alternative flights."""
     return any(
-        step["kind"] == "approval" and not step["approved"] for step in state.get("steps", [])
+        step["kind"] == "tool"
+        and step["turn"] < turn
+        and step["result"].startswith(FLIGHTS_OFFERED)
+        for step in state.get("steps", [])
+    )
+
+
+def _choice_already_given(reply: AIMessage, state: AgentState, turn: int) -> bool:
+    """Whether the passenger was already told the choice: by this reply, an earlier one, or a list.
+
+    An earlier agent message of the conversation that states the choice counts, and so does a
+    list of flights shown in an earlier turn: whoever asks for the flights again has chosen.
+    """
+    return (
+        _states_the_choice(reply.text)
+        or any(
+            _states_the_choice(message.text)
+            for message in state["messages"]
+            if isinstance(message, AIMessage)
+        )
+        or _flights_shown_before(state, turn)
     )
 
 
@@ -336,12 +357,15 @@ def _choice_or_rebooking_notice(reply: AIMessage, state: AgentState, turn: int) 
 
     One notice at most. When the turn showed flights and the booking is still CONFIRMED, the
     passenger has a choice (art. 21) that the model often leaves out, so the code writes it,
-    unless the answer already cites art. 21 and the refund. That notice carries art. 28. When the
-    answer says the choice itself, or the booking was moved in the turn, only art. 28 is checked:
-    the model may cite 21 and miss 28 because the search did not bring it back. The same after a
-    refund that a human refused in this conversation: the choice sentence offers the refund again,
-    right after the refusal, so only art. 28 is written. A refunded booking, or a turn that showed
-    nothing, gets nothing.
+    unless the choice was already given: this answer cites art. 21 and the refund, or an earlier
+    agent message of the conversation did, or an earlier turn already showed flights. Without
+    that, the model that asks first (art. 21 in turn 1) and lists the flights in turn 2, as the
+    prompt tells it not to repeat the article, would offer the refund again to a passenger who
+    just chose the rebooking. That notice carries art. 28. When the choice was already given, or
+    the booking was moved in the turn, only art. 28 is checked: the model may cite 21 and miss 28
+    because the search did not bring it back. The same after a refund that a human refused in this
+    conversation: the choice sentence offers the refund again, right after the refusal, so only
+    art. 28 is written. A refunded booking, or a turn that showed nothing, gets nothing.
     """
     stored = state.get("booking")
     if stored is None:
@@ -353,9 +377,9 @@ def _choice_or_rebooking_notice(reply: AIMessage, state: AgentState, turn: int) 
     moved = booking.status == BookingStatus.REBOOKED and _turn_showed(state, turn, REBOOKED)
     if not (offered or moved):
         return None
-    if offered and not _refund_was_refused(state):
+    if offered and not refund_was_refused(state):
         article = choice_article(booking)
-        if article is not None and not _states_the_choice(reply.text):
+        if article is not None and not _choice_already_given(reply, state, turn):
             return choice_notice(article)
     notice = rebooking_notice(ART_REBOOKING)
     if set(extract_articles(notice)) <= set(extract_articles(reply.text)):

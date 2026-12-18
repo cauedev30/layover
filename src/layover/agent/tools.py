@@ -44,6 +44,11 @@ REFUND_FAILED = "REFUND_FAILED"
 # The words that open the result of a rebooking tool that worked; a refusal opens with others.
 FLIGHTS_OFFERED = "Alternative flights at no cost"
 REBOOKED = "REBOOKED"
+# What `get_booking` says when a human refused the refund in this conversation (no article).
+REFUND_REFUSED_SENTENCE = (
+    "A refund for this booking was refused by our team in this conversation: do not offer it "
+    "again. Rebooking is still possible."
+)
 # What follows `REFUND_REJECTED: ` when the human wrote no note.
 NO_REASON_GIVEN = "no reason given"
 
@@ -241,18 +246,29 @@ def notice_passages(deps: Deps, state: AgentState, notice: str) -> list[Passage]
     return found or None
 
 
-def _choice_sentence(booking: Booking) -> str | None:
+def refund_was_refused(state: AgentState) -> bool:
+    """Whether a human refused a refund in this conversation, in any turn."""
+    return any(
+        step["kind"] == "approval" and not step["approved"] for step in state.get("steps", [])
+    )
+
+
+def _choice_sentence(booking: Booking, state: AgentState) -> str | None:
     """The art. 21 choice of a booking that has not used it yet, written from the policy.
 
     A cancelled flight or a delay over 4 hours gives the passenger the choice between rebooking, a
     refund and another means of transport. A shorter delay gives none, and the sentence says so,
     because the model tends to promise a choice there. A rebooked or refunded booking has already
-    used its choice, and a flight on time never had one: nothing to say.
+    used its choice, and a flight on time never had one: nothing to say. A human who refused the
+    refund in this conversation closed that door: the sentence says so and does not state the
+    choice again, or the model would offer the refund a second time.
     """
     if booking.status != BookingStatus.CONFIRMED:
         return None
     article = choice_article(booking)
     if article is not None:
+        if refund_was_refused(state):
+            return REFUND_REFUSED_SENTENCE
         return (
             f"Under {article} of Resolution 400 the passenger chooses between rebooking, "
             "a refund and another means of transport."
@@ -260,8 +276,8 @@ def _choice_sentence(booking: Booking) -> str | None:
     if booking.flight.status == FlightStatus.DELAYED:
         hours = DELAY_RIGHT_THRESHOLD_MINUTES // 60
         return (
-            f"A delay of up to {hours} hours gives no choice of rebooking or refund "
-            f"({ART_DELAY} requires more than {hours} hours)."
+            f"A delay of up to {hours} hours gives no choice under {ART_DELAY} "
+            f"(it requires more than {hours} hours)."
         )
     return None
 
@@ -270,7 +286,7 @@ def get_booking(state: AgentState, args: GetBookingArgs, deps: Deps) -> ToolOutc
     booking = booking_for(state, args.booking_code)
     if booking is None:
         return not_found(args.booking_code)
-    choice = _choice_sentence(booking)
+    choice = _choice_sentence(booking, state)
     passages = None if choice is None else notice_passages(deps, state, choice)
     return ToolOutcome(
         f"Booking {booking.code}, passenger {booking.passenger_name}, status {booking.status}. "

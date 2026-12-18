@@ -10,6 +10,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 from layover.agent.deps import Deps
 from layover.agent.graph import build_graph, run_graph
 from layover.agent.scripted import ScriptedChatModel, call, say
+from layover.agent.steps import ApprovalStep, dump
 from layover.agent.tools import (
     DENIAL_TEXT,
     HANDLERS,
@@ -162,8 +163,8 @@ def test_get_booking_says_a_delay_up_to_4_hours_gives_no_choice(minutes):
     outcome = _lookup(_delayed(minutes))
 
     assert (
-        "A delay of up to 4 hours gives no choice of rebooking or refund "
-        "(Art. 21, I requires more than 4 hours)." in outcome.content
+        "A delay of up to 4 hours gives no choice under Art. 21, I "
+        "(it requires more than 4 hours)." in outcome.content
     )
     assert "the passenger chooses" not in outcome.content
 
@@ -182,6 +183,49 @@ def test_get_booking_says_nothing_about_the_choice_once_it_was_used(booking, sta
 
     assert "Art. 21" not in outcome.content
     assert outcome.detail is None
+
+
+_REFUSED = (
+    "A refund for this booking was refused by our team in this conversation: do not offer it "
+    "again. Rebooking is still possible."
+)
+
+
+def _refused_state(booking: Booking, *, approved: bool = False) -> dict:
+    decision = ApprovalStep(turn=1, duration_ms=1, approved=approved, note=None, waited_seconds=1.0)
+    return {**_booking_state(booking), "steps": dump(decision)}
+
+
+@pytest.mark.parametrize("booking", [_cancelled(), _delayed(300)])
+def test_get_booking_after_a_refused_refund_says_so_and_no_longer_states_the_choice(booking):
+    code = GetBookingArgs(booking_code=booking.code)
+
+    outcome = _run("get_booking", _refused_state(booking), code)
+
+    assert f"{_REFUSED} " in outcome.content
+    assert "Art. 21" not in outcome.content
+    assert "the passenger chooses" not in outcome.content
+    assert outcome.detail is None
+
+
+def test_get_booking_still_states_the_choice_after_an_approved_decision():
+    booking = _cancelled()
+    code = GetBookingArgs(booking_code=booking.code)
+
+    outcome = _run("get_booking", _refused_state(booking, approved=True), code)
+
+    assert f"Under Art. 21, II of Resolution 400 {_CHOICE}" in outcome.content
+    assert _REFUSED not in outcome.content
+
+
+def test_get_booking_after_a_refused_refund_says_nothing_new_for_a_short_delay():
+    booking = _delayed(180)
+    code = GetBookingArgs(booking_code=booking.code)
+
+    outcome = _run("get_booking", _refused_state(booking), code)
+
+    assert _REFUSED not in outcome.content
+    assert "gives no choice under Art. 21, I" in outcome.content
 
 
 class _OneArticle:
@@ -228,7 +272,7 @@ def test_the_passage_of_the_delay_sentence_is_attached_too():
 
 def test_an_article_an_earlier_step_carries_is_not_fetched_again():
     retriever = _OneArticle()
-    earlier = [{"passages": [{"article": "21", "heading": "Art. 21", "text": "x"}]}]
+    earlier = [{"kind": "tool", "passages": [{"article": "21", "heading": "Art. 21", "text": "x"}]}]
     state = {**_booking_state(_cancelled()), "steps": earlier}
     outcome = _run(
         "get_booking",

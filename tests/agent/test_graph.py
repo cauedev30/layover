@@ -14,6 +14,7 @@ from layover.agent.nodes import (
     _RIGHT_BY_BASIS,
     MAX_MODEL_CALLS_PER_TURN,
     TURN_LIMIT_TEXT,
+    _choice_or_rebooking_notice,
     _with_notice,
     approval_notice,
     choice_notice,
@@ -21,7 +22,7 @@ from layover.agent.nodes import (
 )
 from layover.agent.prompts import build_system_prompt
 from layover.agent.scripted import ScriptedChatModel, call, say
-from layover.agent.steps import STEPS, ModelStep, PolicyStep, RefundStep, ToolStep
+from layover.agent.steps import STEPS, ModelStep, PolicyStep, RefundStep, ToolStep, dump
 from layover.agent.tools import (
     FLIGHTS_OFFERED,
     REFUND_DENIED,
@@ -659,6 +660,7 @@ def test_the_system_prompt_names_the_next_right_on_a_short_delay():
     prompt = build_system_prompt("LAY001")
 
     assert "atraso de até 4 horas" in prompt
+    assert "busque o Art. 27 e diga o que vale agora" in prompt
     assert "Art. 27" in prompt
     assert "inciso II" in prompt
     assert "inciso III" in prompt
@@ -1405,6 +1407,77 @@ def test_a_booking_moved_in_a_later_turn_than_the_offer_gets_the_article():
     result = run_graph(graph, {"messages": [HumanMessage("O primeiro")]}, _config())
 
     assert result["messages"][-1].text == f"Pronto.\n\n{REBOOKING_NOTICE}"
+
+
+def test_a_choice_stated_in_an_earlier_turn_is_not_written_again_when_flights_are_listed():
+    """Turn 1 cites art. 21 and the refund and asks; turn 2 lists flights without citing."""
+    asked = "Pelo Art. 21 você escolhe: outro voo ou o reembolso. Qual prefere?"
+    script = [say(asked), _offer("LAY002"), say("Estes são os voos.")]
+    graph = build_graph(_deps(_model(LAY002=script)), InMemorySaver())
+    run_graph(graph, _start("cancelled"), _config())
+
+    result = run_graph(graph, {"messages": [HumanMessage("Quero outro voo")]}, _config())
+
+    assert any(t.startswith(FLIGHTS_OFFERED) for t in _tool_texts(result))
+    # Only the art. 28 rule: the refund is not offered again to a passenger who chose the flight.
+    assert result["messages"][-1].text == f"Estes são os voos.\n\n{REBOOKING_NOTICE}"
+
+
+def test_flights_listed_again_in_a_later_turn_get_no_second_choice_notice():
+    script = [_offer("LAY002"), say("Estes são os voos."), _offer("LAY002"), say("De novo.")]
+    graph = build_graph(_deps(_model(LAY002=script)), InMemorySaver())
+
+    first = run_graph(graph, _start("cancelled"), _config())
+    second = run_graph(graph, {"messages": [HumanMessage("Mostre de novo")]}, _config())
+
+    assert first["messages"][-1].text == f"Estes são os voos.\n\n{CHOICE_NOTICE_CANCELLED}"
+    assert second["messages"][-1].text == f"De novo.\n\n{REBOOKING_NOTICE}"
+
+
+def _flights_in_turn_one_state() -> dict:
+    """Turn 1 listed flights and its answer did not state the choice; turn 2 is running."""
+    booking = build_booking("cancelled", NOW)
+    shown = ToolStep(
+        turn=1,
+        duration_ms=1,
+        tool="list_rebooking_options",
+        args={"booking_code": booking.code},
+        ok=True,
+        result=f"{FLIGHTS_OFFERED} (Brasília time):\n1. VOO7001",
+    )
+    return {
+        "booking": booking.model_dump(mode="json"),
+        "messages": [
+            HumanMessage("Cancelaram meu voo."),
+            AIMessage(content="Estes são os voos."),
+            HumanMessage("Mostre de novo"),
+        ],
+        "steps": dump(shown),
+    }
+
+
+def test_flights_shown_in_an_earlier_turn_skip_the_choice_notice_whatever_was_said():
+    state = _flights_in_turn_one_state()
+    again = ToolStep(
+        turn=2,
+        duration_ms=1,
+        tool="list_rebooking_options",
+        args={},
+        ok=True,
+        result=f"{FLIGHTS_OFFERED} (Brasília time):\n1. VOO7001",
+    )
+    state["steps"] = state["steps"] + dump(again)
+
+    assert _choice_or_rebooking_notice(AIMessage(content="De novo."), state, 2) == REBOOKING_NOTICE
+
+
+def test_flights_shown_only_in_this_turn_still_get_the_choice_notice():
+    state = _flights_in_turn_one_state()
+    state["steps"][0]["turn"] = 2
+
+    notice = _choice_or_rebooking_notice(AIMessage(content="Estes são os voos."), state, 2)
+
+    assert notice == CHOICE_NOTICE_CANCELLED
 
 
 def test_the_notice_never_goes_before_the_text_or_the_reasoning_of_a_reply():
