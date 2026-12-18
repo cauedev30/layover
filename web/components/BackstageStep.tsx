@@ -173,6 +173,9 @@ function Details({
       </>
     );
   }
+  if (step?.kind === "refund") {
+    return <WrittenPassages passages={step.passages ?? []} cited={cited} focus={focus} />;
+  }
   if (row.kind === "answer" && step?.kind === "model") {
     return (
       <>

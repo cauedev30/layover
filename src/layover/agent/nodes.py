@@ -154,23 +154,32 @@ def _broken_call_answers(reply: AIMessage) -> list[ToolMessage]:
 
 
 def _refund_sent_text(
-    amount_cents: int, code: str, requested_at: datetime, *, already: bool
+    amount_cents: int, code: str, requested_at: datetime, now: datetime, *, already: bool
 ) -> str:
     """What the model reads once a refund is paid: approved and sent, with the dates of Art. 29.
 
     The fake airline moves no money: the refund is approved and sent for payment, and the money
-    reaches the passenger within `REFUND_DEADLINE_DAYS` days of the request. Dates are the
-    calendar ones in Brasília time, `DD/MM/YYYY`.
+    reaches the passenger within `REFUND_DEADLINE_DAYS` days of the request. The date of the
+    request is named as that, never as the date of the approval (a human may have decided days
+    later). When `now`, the moment of payment, is already past the due date, the text tells the
+    model to apologise and promise no new date. Dates are the calendar ones in Brasília time,
+    `DD/MM/YYYY`.
     """
     asked = requested_at.astimezone(BOARDING_DATE_TZ)
     due = asked + timedelta(days=REFUND_DEADLINE_DAYS)
-    return (
+    text = (
         f"{REFUND_EXECUTED}: {format_brl(amount_cents)} "
-        f"{'was already ' if already else ''}approved and sent for payment for booking {code} "
-        f"on {asked:%d/%m/%Y}. Per Art. 29 the money reaches the passenger by {due:%d/%m/%Y}, "
-        f"{REFUND_DEADLINE_DAYS} days from the request, by the means of payment of the purchase. "
-        "Do not say it was already received."
+        f"{'was already ' if already else ''}approved and sent for payment for booking {code}. "
+        f"The passenger asked for it on {asked:%d/%m/%Y}; per Art. 29 the money reaches the "
+        f"passenger by {due:%d/%m/%Y}, {REFUND_DEADLINE_DAYS} days from the request, by the means "
+        "of payment of the purchase. Do not say it was already received."
     )
+    if now.astimezone(BOARDING_DATE_TZ).date() > due.date():
+        text += (
+            f" The {REFUND_DEADLINE_DAYS} days have passed: apologise for the delay and do not "
+            "promise a new date."
+        )
+    return text
 
 
 def _requested_at(deps: Deps, pending: dict[str, Any]) -> datetime:
@@ -290,7 +299,7 @@ def choice_notice(article: str) -> str:
     so the text sends it to the airport desk instead of promising it.
     """
     return (
-        f"Pelo {article} da Resolução 400, a escolha é sua: posso trocar seu voo por um destes, "
+        f"Pelo {article} da Resolução 400, a escolha é sua: posso trocar seu voo por um dos voos disponíveis, "
         f"sem custo ({ART_REBOOKING}), ou pedir o reembolso da passagem. Outro meio de transporte "
         "é combinado no nosso balcão no aeroporto."
     )
@@ -311,9 +320,14 @@ def _refund_was_refused(state: AgentState) -> bool:
     )
 
 
+# Words for the refund in an answer: "reembolso", "reembolsar", "reembolsado" ... all share the stem.
+_REFUND_WORDS = ("reembols", "devolução", "devolucao", "dinheiro de volta")
+
+
 def _states_the_choice(text: str) -> bool:
     """Whether the answer already says the passenger may choose: cites art. 21 and the refund."""
-    return "21" in extract_articles(text) and "reembolso" in text.lower()
+    lowered = text.lower()
+    return "21" in extract_articles(text) and any(word in lowered for word in _REFUND_WORDS)
 
 
 def _choice_or_rebooking_notice(reply: AIMessage, state: AgentState, turn: int) -> str | None:
@@ -631,11 +645,11 @@ def make_nodes(deps: Deps) -> dict[str, Node]:
                 basis=args.basis,
                 amount_cents=paid.amount_cents,
             )
-            return answer(
-                _refund_sent_text(paid.amount_cents, booking.code, paid.created_at, already=True),
-                step,
-                booking=real.model_dump(mode="json"),
+            text = _refund_sent_text(
+                paid.amount_cents, booking.code, paid.created_at, deps.clock(), already=True
             )
+            step.passages = _notice_passages(deps, state, text)
+            return answer(text, step, booking=real.model_dump(mode="json"))
         now = deps.clock()
         assessment = assess_refund(booking, args.basis, now, deps.approval_limit_cents)
         if not assessment.eligible:
@@ -723,7 +737,11 @@ def make_nodes(deps: Deps) -> dict[str, Node]:
         pending = state["pending_refund"]
 
         def answer(
-            content: str, amount_cents: int, outcome: RefundOutcome, **extra: Any
+            content: str,
+            amount_cents: int,
+            outcome: RefundOutcome,
+            passages: list[Passage] | None = None,
+            **extra: Any,
         ) -> dict[str, Any]:
             message = ToolMessage(
                 content=content, tool_call_id=pending["tool_call_id"], name=REQUEST_REFUND
@@ -733,6 +751,7 @@ def make_nodes(deps: Deps) -> dict[str, Node]:
                 duration_ms=elapsed_ms(started),
                 amount_cents=amount_cents,
                 outcome=outcome,
+                passages=passages,
             )
             return {
                 "messages": [message],
@@ -768,10 +787,15 @@ def make_nodes(deps: Deps) -> dict[str, Node]:
             paid_cents = paid.amount_cents
             requested_at = paid.created_at
             outcome = "replayed"
+        text = _refund_sent_text(
+            paid_cents, booking.code, requested_at, deps.clock(), already=False
+        )
+        # The text cites Art. 29, which the turn's searches often did not bring: attach the passage.
         return answer(
-            _refund_sent_text(paid_cents, booking.code, requested_at, already=False),
+            text,
             paid_cents,
             outcome,
+            _notice_passages(deps, state, text),
             booking=_refunded(booking),
         )
 

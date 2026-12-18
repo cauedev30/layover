@@ -447,6 +447,24 @@ describe("Backstage passages the code wrote", () => {
     expect(within(row).getByText("Art. 28. A reacomodação será gratuita…")).toBeTruthy();
   });
 
+  it("shows the Art. 29 passage on the payment row of a paid refund", () => {
+    const art29 = { article: "29", heading: "Art. 29", text: "Art. 29. O reembolso será feito em até sete dias…" };
+    const paid = {
+      kind: "refund",
+      node: "execute_refund",
+      turn: 1,
+      duration_ms: 20,
+      amount_cents: 124_000,
+      outcome: "executed",
+      passages: [art29],
+    } as Step;
+    show(conversation({ messages, steps: [model(1), paid] }));
+    const row = screen.getByText(/^Pagou /).closest("li") as HTMLElement;
+    fireEvent.click(within(row).getByRole("button", { name: "Ver o trecho" }));
+    expect(within(row).getByText(WRITTEN)).toBeTruthy();
+    expect(within(row).getByText("Art. 29. O reembolso será feito em até sete dias…")).toBeTruthy();
+  });
+
   it("has no passage button on a step that has none", () => {
     show(conversation({ messages, steps: [model(2, ["request_refund"]), policy] }));
     expect(screen.queryByRole("button", { name: /Ver o trecho|Ver os \d+ trechos/ })).toBeNull();

@@ -785,6 +785,11 @@ describe("findPassage", () => {
     expect(findPassage(steps, 1, "21")).toEqual({ turn: 1, step: 1, passage: 0 });
   });
 
+  it("finds a passage the code attached to a refund step", () => {
+    const steps = [model({ turn: 1 }), refund({ turn: 1, passages: [passage("29")] })];
+    expect(findPassage(steps, 1, "29")).toEqual({ turn: 1, step: 1, passage: 0 });
+  });
+
   it("keeps the order rules across kinds: the message's turn first, then the newest earlier one", () => {
     const steps = [
       policy({ turn: 1, passages: [passage("21")] }),

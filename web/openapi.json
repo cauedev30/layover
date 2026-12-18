@@ -582,7 +582,7 @@
         "type": "object"
       },
       "Passage": {
-        "description": "A passage of the Resolution the rule search brought back.",
+        "description": "A passage of the Resolution: one the rule search brought back, or one the code fetched.\n\nThe code fetches by article number the passage of each article it writes into a sentence of\nits own (a notice, the text of a paid refund), because the model did not search for it.",
         "properties": {
           "article": {
             "anyOf": [
@@ -785,7 +785,7 @@
         "type": "string"
       },
       "RefundStep": {
-        "description": "The payment: `executed`, `replayed` (it had already been paid) or `failed` (nothing paid).",
+        "description": "The payment: `executed`, `replayed` (it had already been paid) or `failed` (nothing paid).\n\n`passages` are those of the articles in the text the code gave the model for a paid refund\n(Art. 29, the deadline), fetched by number: the turn may never have searched for it.",
         "properties": {
           "amount_cents": {
             "title": "Amount Cents",
@@ -815,6 +815,20 @@
             ],
             "title": "Outcome",
             "type": "string"
+          },
+          "passages": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/Passage"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Passages"
           },
           "turn": {
             "title": "Turn",

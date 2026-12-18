@@ -1,7 +1,7 @@
 import re
 import time
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
@@ -21,7 +21,7 @@ from layover.agent.nodes import (
 )
 from layover.agent.prompts import build_system_prompt
 from layover.agent.scripted import ScriptedChatModel, call, say
-from layover.agent.steps import STEPS, ModelStep, PolicyStep, ToolStep
+from layover.agent.steps import STEPS, ModelStep, PolicyStep, RefundStep, ToolStep
 from layover.agent.tools import (
     FLIGHTS_OFFERED,
     REFUND_DENIED,
@@ -656,11 +656,102 @@ def test_an_executed_refund_says_approved_and_sent_for_payment_with_the_dates():
     result = _decide_and_resume(graph, ledger, request, APPROVE)
 
     text = _tool_texts(result)[-1]
-    assert text.startswith(
-        f"{REFUND_EXECUTED}: R$ 1.240,00 approved and sent for payment for booking LAY001 on "
+    assert text == (
+        f"{REFUND_EXECUTED}: R$ 1.240,00 approved and sent for payment for booking LAY001. "
+        "The passenger asked for it on 03/12/2026; per Art. 29 the money reaches the passenger "
+        "by 10/12/2026, 7 days from the request, by the means of payment of the purchase. "
+        "Do not say it was already received."
     )
     _assert_request_and_deadline_dates(text, "03/12/2026")
-    assert "10/12/2026" in text
+
+
+def _approve_days_later(days: int, ledger=None):
+    """Pause on delay-5h at NOW, then approve with the clock `days` days later: the paid text."""
+    ledger = ledger if ledger is not None else InMemoryRefundLedger()
+    clock = [NOW]
+    deps = replace(
+        _deps(_model(LAY001=_refund_script("LAY001", "DELAY")), ledger), clock=lambda: clock[0]
+    )
+    graph = build_graph(deps, InMemorySaver())
+    request = _pause_on_delay_5h(graph, ledger)
+    clock[0] = NOW + timedelta(days=days)
+    return _tool_texts(_decide_and_resume(graph, ledger, request, APPROVE))[-1]
+
+
+def test_the_paid_text_names_the_request_date_not_the_approval_date():
+    text = _approve_days_later(2)
+
+    assert "asked for it on 03/12/2026" in text
+    assert "05/12/2026" not in text
+    assert "have passed" not in text
+
+
+def test_a_refund_approved_on_the_due_day_is_not_late():
+    assert "have passed" not in _approve_days_later(7)
+
+
+def test_a_refund_approved_after_the_due_date_tells_the_model_to_apologise():
+    text = _approve_days_later(8)
+
+    assert text.endswith(
+        " The 7 days have passed: apologise for the delay and do not promise a new date."
+    )
+    _assert_request_and_deadline_dates(text, "03/12/2026")
+    assert "by 10/12/2026" in text
+
+
+class _LostRequestLedger(InMemoryRefundLedger):
+    """A ledger that pays but cannot read a request back (`get` finds nothing)."""
+
+    def get(self, request_id: str):
+        return None
+
+
+def _without_requested_at(graph, config: dict) -> None:
+    """Rewrite the paused checkpoint as the one an older deploy saved: no `requested_at`."""
+    pending = graph.get_state(config).values["pending_refund"]
+    assert "requested_at" in pending
+    older = {key: value for key, value in pending.items() if key != "requested_at"}
+    graph.update_state(config, {"pending_refund": older})
+    assert "requested_at" not in graph.get_state(config).values["pending_refund"]
+
+
+def test_a_checkpoint_saved_before_requested_existed_uses_the_ledgers_request_date():
+    ledger = InMemoryRefundLedger()
+    clock = [NOW]
+    deps = replace(
+        _deps(_model(LAY001=_refund_script("LAY001", "DELAY")), ledger), clock=lambda: clock[0]
+    )
+    graph = build_graph(deps, InMemorySaver())
+    request = _pause_on_delay_5h(graph, ledger)
+    _without_requested_at(graph, _config())
+    clock[0] = NOW + timedelta(days=3)  # the approver clicks "Aprovar" days after the request
+
+    result = _decide_and_resume(graph, ledger, request, APPROVE)
+
+    text = _tool_texts(result)[-1]
+    assert text.startswith(f"{REFUND_EXECUTED}: R$ 1.240,00 approved and sent")
+    assert "asked for it on 03/12/2026" in text  # the ledger's date, not the clock's (06/12)
+    assert "by 10/12/2026" in text
+    assert "06/12/2026" not in text
+
+
+def test_a_checkpoint_without_requested_at_and_no_request_in_the_ledger_uses_the_clock():
+    ledger = _LostRequestLedger()
+    clock = [NOW]
+    deps = replace(
+        _deps(_model(LAY001=_refund_script("LAY001", "DELAY")), ledger), clock=lambda: clock[0]
+    )
+    graph = build_graph(deps, InMemorySaver())
+    request = _pause_on_delay_5h(graph, ledger)
+    _without_requested_at(graph, _config())
+    clock[0] = NOW + timedelta(days=3)
+
+    result = _decide_and_resume(graph, ledger, request, APPROVE)
+
+    text = _tool_texts(result)[-1]
+    assert "asked for it on 06/12/2026" in text
+    assert "by 13/12/2026" in text
 
 
 def test_the_request_date_is_the_one_in_brasilia_not_in_utc():
@@ -692,8 +783,10 @@ def test_an_auto_refund_below_the_limit_carries_the_same_facts():
 
     text = _tool_texts(result)[-1]
     assert text.startswith(
-        f"{REFUND_EXECUTED}: R$ 380,00 approved and sent for payment for booking LAY003 on "
+        f"{REFUND_EXECUTED}: R$ 380,00 approved and sent for payment for booking LAY003. "
+        "The passenger asked for it on 03/12/2026; "
     )
+    assert "7 days have passed" not in text
     _assert_request_and_deadline_dates(text, "03/12/2026")
 
 
@@ -733,7 +826,8 @@ def test_the_already_paid_answer_carries_the_same_facts():
 
     text = _tool_texts(result)[-1]
     assert text.startswith(
-        f"{REFUND_EXECUTED}: R$ 380,00 was already approved and sent for payment"
+        f"{REFUND_EXECUTED}: R$ 380,00 was already approved and sent for payment for booking "
+        "LAY003. The passenger asked for it on 03/12/2026; "
     )
     _assert_request_and_deadline_dates(text, "03/12/2026")
 
@@ -1028,7 +1122,8 @@ CHOICE_NOTICE_DELAY = choice_notice(ART_DELAY)
 
 def test_the_choice_notice_says_the_passenger_chooses_and_cites_both_articles():
     assert CHOICE_NOTICE_CANCELLED == (
-        "Pelo Art. 21, II da Resolução 400, a escolha é sua: posso trocar seu voo por um destes, "
+        "Pelo Art. 21, II da Resolução 400, a escolha é sua: posso trocar seu voo por um dos "
+        "voos disponíveis, "
         "sem custo (Art. 28), ou pedir o reembolso da passagem. Outro meio de transporte é "
         "combinado no nosso balcão no aeroporto."
     )
@@ -1070,6 +1165,23 @@ def test_an_answer_that_already_gives_the_choice_gets_no_choice_notice():
     answer = _answer_after("cancelled", "LAY002", [_offer("LAY002"), say(text)])
 
     # The choice is said, so no choice notice; art. 28 is missing, so the short rule adds it.
+    assert answer == f"{text}\n\n{REBOOKING_NOTICE}"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Pelo Art. 21, você escolhe: outro voo ou reembolsar a passagem.",
+        "Pelo Art. 21, você pode ser reembolsado ou trocar de voo.",
+        "Pelo Art. 21, você escolhe entre outro voo e a devolução do valor.",
+        "Pelo Art. 21, você escolhe entre outro voo e o dinheiro de volta.",
+    ],
+    ids=["reembolsar", "reembolsado", "devolução", "dinheiro de volta"],
+)
+def test_other_words_for_the_refund_also_count_as_stating_the_choice(text: str):
+    answer = _answer_after("cancelled", "LAY002", [_offer("LAY002"), say(text)])
+
+    # The choice is said in other words: no choice notice, only the missing art. 28.
     assert answer == f"{text}\n\n{REBOOKING_NOTICE}"
 
 
@@ -1426,3 +1538,94 @@ def test_an_article_the_store_does_not_have_is_skipped():
     state = run_graph(graph, _start("cancelled"), _config())
 
     assert _articles_of(_final_model_step(state).passages) == ["28"]
+
+
+# -- the passage of Art. 29 on a paid refund ------------------------------------------------------
+
+
+def test_an_executed_refund_puts_the_passage_of_art_29_on_the_refund_step():
+    ledger = InMemoryRefundLedger()
+    graph = build_graph(
+        _deps(_model(LAY001=_refund_script("LAY001", "DELAY")), ledger), InMemorySaver()
+    )
+    request = _pause_on_delay_5h(graph, ledger)
+
+    state = _decide_and_resume(graph, ledger, request, APPROVE)
+
+    (refund,) = [step for step in _steps_in(state) if isinstance(step, RefundStep)]
+    assert refund.outcome == "executed"
+    assert _articles_of(refund.passages) == ["29"]
+    assert refund.passages is not None
+    assert refund.passages[0].text.startswith("Art. 29")
+
+
+def test_an_automatic_refund_puts_art_29_on_the_refund_step():
+    graph = build_graph(
+        _deps(_model(LAY003=_refund_script("LAY003", "WITHDRAWAL"))), InMemorySaver()
+    )
+
+    state = run_graph(graph, _start("withdrawal-24h"), _config())
+
+    (refund,) = [step for step in _steps_in(state) if isinstance(step, RefundStep)]
+    assert _articles_of(refund.passages) == ["29"]
+
+
+def test_art_29_is_not_attached_again_when_a_search_already_brought_it():
+    script = [
+        call("search_rules", query="prazo para receber o reembolso em até 7 dias"),
+        *_refund_script("LAY003", "WITHDRAWAL"),
+    ]
+    graph = build_graph(_deps(_model(LAY003=script)), InMemorySaver())
+
+    state = run_graph(graph, _start("withdrawal-24h"), _config())
+
+    search = next(step for step in _steps_in(state) if isinstance(step, ToolStep))
+    assert "29" in _articles_of(search.passages)
+    (refund,) = [step for step in _steps_in(state) if isinstance(step, RefundStep)]
+    assert refund.passages is None
+
+
+def test_a_failed_refund_has_no_passages():
+    ledger = InMemoryRefundLedger()
+    graph = build_graph(
+        _deps(_model(LAY001=_refund_script("LAY001", "DELAY")), ledger), InMemorySaver()
+    )
+    request = _pause_on_delay_5h(graph, ledger)
+
+    state = _decide_and_resume(graph, ledger, request, {"approved": False, "note": "no"})
+
+    assert not [step for step in _steps_in(state) if isinstance(step, RefundStep)]
+
+
+def test_a_lookup_that_fails_does_not_break_the_payment(caplog):
+    ledger = InMemoryRefundLedger()
+    deps = replace(
+        _deps(_model(LAY003=_refund_script("LAY003", "WITHDRAWAL")), ledger),
+        retriever=_NoByArticle(SAMPLE_RULES),
+    )
+    graph = build_graph(deps, InMemorySaver())
+
+    with caplog.at_level("ERROR", logger="layover.agent.nodes"):
+        state = run_graph(graph, _start("withdrawal-24h"), _config())
+
+    (refund,) = [step for step in _steps_in(state) if isinstance(step, RefundStep)]
+    assert refund.outcome == "executed"
+    assert refund.passages is None
+    assert len(ledger.list(RefundStatus.EXECUTED)) == 1
+
+
+def test_an_already_paid_answer_puts_the_passage_of_art_29_on_the_policy_step():
+    ledger = PayThenCrashLedger()
+    script = _refund_twice_script("LAY003", "WITHDRAWAL")
+    graph = build_graph(_deps(_model(LAY003=script), ledger), InMemorySaver())
+    with pytest.raises(RuntimeError, match="died after paying"):
+        run_graph(graph, _start("withdrawal-24h"), _config())
+
+    state = run_graph(graph, {"messages": [HumanMessage(content="E o meu reembolso?")]}, _config())
+
+    already = [
+        step
+        for step in _steps_in(state)
+        if isinstance(step, PolicyStep) and step.outcome == "already_paid"
+    ]
+    assert [_articles_of(step.passages) for step in already] == [["29"]]

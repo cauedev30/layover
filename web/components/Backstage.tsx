@@ -25,7 +25,8 @@ const SCROLL_MARGIN = 12;
  * The "Bastidores" panel: the agent's graph with the chosen turn's path lit, each turn's steps as rows, and a
  * footer with what the conversation has cost. It reads the conversation the page already polls. On a computer it
  * is a card that the visitor can close (`open` and `onToggle`); on a phone it is a button that opens it full
- * screen. `focus` asks it to show one passage of a rule search (a click on an article under an answer).
+ * screen. `focus` asks it to show one passage of a rule (a click on an article under an answer): one a search brought back, or one the code
+ * fetched by number for a sentence it wrote.
  */
 export function Backstage({
   conversation,

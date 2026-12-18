@@ -346,8 +346,8 @@ change was checked with `demo --live` on `delay-5h`, three runs in a row.
   come back it cites only art. 21: the same code scored 0.96 and 0.79 on citation on the same day (2026-12-15). Art. 21 says the airline
   offers rebooking, refund and another transport and the passenger chooses, and the agent listed flights on a cancelled flight without
   saying so. When a turn showed flights and the booking is still confirmed, the `agent` node adds `choice_notice` ("Pelo Art. 21, II da
-  Resolução 400, a escolha é sua: ... (Art. 28), ou pedir o reembolso da passagem ...") with the article from the policy's `choice_article`
-  (II for a cancellation, I for a delay over 4 hours), unless the answer already cites art. 21 and says "reembolso". That sentence carries
+  Resolução 400, a escolha é sua: posso trocar seu voo por um dos voos disponíveis, sem custo (Art. 28), ou pedir o reembolso da passagem ...") with the article from the policy's `choice_article`
+  (II for a cancellation, I for a delay over 4 hours), unless the answer already cites art. 21 and names the refund ("reembols...", "devolução" or "dinheiro de volta"). That sentence carries
   art. 28 too, so there is never a second notice. When the answer already says the choice, or the turn moved the booking, the older rule
   stays: "Pelo Art. 28 da Resolução 400, a reacomodação é gratuita." (`rebooking_notice`) unless the answer cites art. 28. A refused
   rebooking, a turn without flights and a turn that paid a refund get nothing. After a refund that a human refused (in any turn of the
@@ -358,7 +358,10 @@ change was checked with `demo --live` on `delay-5h`, three runs in a row.
   One rule in the prompt, not a second model that filters each message: that would add a call to every turn.
 - **The paid answer says amount, article and deadline.** "Diga apenas o que o sistema respondeu" made it one
   bare line with no article. It now names the amount the system confirmed, the article and, if found, the
-  deadline with its article (Art. 29).
+  deadline with its article (Art. 29). The tool result (`_refund_sent_text`) names the date of the *request* (never as the
+  approval date: a human may decide days later) and the due date, and tells the model to apologise, with no new date, when the
+  7 days have already passed at payment time. The code fetches the Art. 29 passage by number and attaches it to the `RefundStep`
+  (or to the `PolicyStep` of an already-paid answer), so its badge opens a passage.
 - **Cite the article that grants the right.** In 2 of 3 runs the model cited the article on how a refund is
   paid (Art. 30) as the basis. The prompt describes which article to cite instead of naming it, so "never cite
   an article the search did not return" still holds.

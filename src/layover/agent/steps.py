@@ -40,7 +40,11 @@ def elapsed_ms(started: float) -> int:
 
 
 class Passage(BaseModel):
-    """A passage of the Resolution the rule search brought back."""
+    """A passage of the Resolution: one the rule search brought back, or one the code fetched.
+
+    The code fetches by article number the passage of each article it writes into a sentence of
+    its own (a notice, the text of a paid refund), because the model did not search for it.
+    """
 
     article: str | None
     heading: str
@@ -130,7 +134,11 @@ RefundOutcome = Literal["executed", "replayed", "failed"]
 
 
 class RefundStep(BaseModel):
-    """The payment: `executed`, `replayed` (it had already been paid) or `failed` (nothing paid)."""
+    """The payment: `executed`, `replayed` (it had already been paid) or `failed` (nothing paid).
+
+    `passages` are those of the articles in the text the code gave the model for a paid refund
+    (Art. 29, the deadline), fetched by number: the turn may never have searched for it.
+    """
 
     kind: Literal["refund"] = "refund"
     turn: int
@@ -138,6 +146,7 @@ class RefundStep(BaseModel):
     duration_ms: int
     amount_cents: int
     outcome: RefundOutcome
+    passages: list[Passage] | None = None
 
 
 Step = Annotated[
