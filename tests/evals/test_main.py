@@ -291,7 +291,7 @@ def test_gate_refuses_a_partial_run_even_when_the_numbers_are_perfect(tmp_path, 
 
     out = capsys.readouterr().out
     assert code == 1
-    assert "Gate failed" in out and "partial run" in out and "10 of 30" in out
+    assert "Gate failed" in out and "partial run" in out and "10 of 33" in out
     assert "Gate passed" not in out
 
 
