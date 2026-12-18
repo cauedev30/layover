@@ -93,7 +93,10 @@ _SPECS: tuple[_Spec, ...] = (
         scenario=Scenario(
             id="cancelled",
             title="Voo cancelado",
-            description="O agente encontra outro voo e troca a passagem sozinho.",
+            description=(
+                "Escolha entre outro voo e o reembolso. "
+                "A troca de passagem o agente faz sem chamar ninguém."
+            ),
             booking_code="LAY002",
             origin="CNF",
             destination="POA",

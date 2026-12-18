@@ -141,7 +141,11 @@ def test_the_delay_40min_second_line_shows_right_after_the_first():
             "delay-5h",
             "Peça o dinheiro de volta. O agente para e espera uma pessoa aprovar: você.",
         ),
-        ("cancelled", "O agente encontra outro voo e troca a passagem sozinho."),
+        (
+            "cancelled",
+            "Escolha entre outro voo e o reembolso. "
+            "A troca de passagem o agente faz sem chamar ninguém.",
+        ),
         (
             "withdrawal-24h",
             "Valor baixo e direito claro: o agente devolve o dinheiro sem chamar ninguém.",
