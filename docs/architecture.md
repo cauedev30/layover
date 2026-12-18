@@ -350,8 +350,9 @@ change was checked with `demo --live` on `delay-5h`, three runs in a row.
   (II for a cancellation, I for a delay over 4 hours), unless the answer already cites art. 21 and says "reembolso". That sentence carries
   art. 28 too, so there is never a second notice. When the answer already says the choice, or the turn moved the booking, the older rule
   stays: "Pelo Art. 28 da Resolução 400, a reacomodação é gratuita." (`rebooking_notice`) unless the answer cites art. 28. A refused
-  rebooking, a turn without flights and a turn that paid a refund get nothing; after a refund that was refused the booking can still
-  be moved, so the choice sentence stays. The cost: when the search did not bring art. 28, the panel has no passage to open for it.
+  rebooking, a turn without flights and a turn that paid a refund get nothing. After a refund that a human refused (in any turn of the
+  conversation) the booking can still be moved, but the choice sentence would offer the refund again right after the refusal, so only
+  the art. 28 sentence is written. The cost: when the search did not bring art. 28, the panel has no passage to open for it.
 - **Another subject gets one line.** The prompt said how to answer and never about what, so the agent gave advice on API
   keys. It now says that the subject is the trip, and that a greeting, a thank-you or a complaint is not another subject.
   One rule in the prompt, not a second model that filters each message: that would add a call to every turn.

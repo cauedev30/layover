@@ -1051,13 +1051,34 @@ def test_a_turn_that_ends_in_a_refund_gets_no_notice():
     assert result["messages"][-1].text == text
 
 
-def test_a_refused_refund_leaves_the_choice_open_so_the_notice_stays():
+def test_a_refused_refund_leaves_the_rebooking_open_so_the_art_28_notice_stays():
     text = "A equipe não aprovou o reembolso."
     graph, ledger, request = _offer_then_ask_for_the_refund(text)
 
     result = _decide_and_resume(graph, ledger, request, REJECT)
 
-    assert result["messages"][-1].text == f"{text}\n\n{CHOICE_NOTICE_DELAY}"
+    assert result["messages"][-1].text == f"{text}\n\n{REBOOKING_NOTICE}"
+    assert CHOICE_NOTICE_DELAY not in result["messages"][-1].text
+
+
+def test_flights_offered_after_a_refused_refund_get_only_the_art_28_notice():
+    """The choice sentence offers the refund again, right after a human refused it."""
+    refund = call(
+        "request_refund",
+        booking_code="LAY001",
+        basis="DELAY",
+        justification="O passageiro pediu o reembolso.",
+    )
+    ledger = InMemoryRefundLedger()
+    script = [refund, say("A equipe não aprovou."), _offer("LAY001"), say("Estes são os voos.")]
+    graph = build_graph(_deps(_model(LAY001=script), ledger), InMemorySaver())
+    request = _pause_on_delay_5h(graph, ledger)
+    _decide_and_resume(graph, ledger, request, REJECT)
+
+    result = run_graph(graph, {"messages": [HumanMessage("Quais voos?")]}, _config())
+
+    assert any(t.startswith(FLIGHTS_OFFERED) for t in _tool_texts(result))
+    assert result["messages"][-1].text == f"Estes são os voos.\n\n{REBOOKING_NOTICE}"
 
 
 def test_a_booking_moved_in_a_later_turn_than_the_offer_gets_the_article():

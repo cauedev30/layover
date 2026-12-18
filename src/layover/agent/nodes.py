@@ -267,6 +267,13 @@ def _turn_showed(state: AgentState, turn: int, prefix: str) -> bool:
     )
 
 
+def _refund_was_refused(state: AgentState) -> bool:
+    """Whether a human refused a refund in this conversation, in any turn."""
+    return any(
+        step["kind"] == "approval" and not step["approved"] for step in state.get("steps", [])
+    )
+
+
 def _states_the_choice(text: str) -> bool:
     """Whether the answer already says the passenger may choose: cites art. 21 and the refund."""
     return "21" in extract_articles(text) and "reembolso" in text.lower()
@@ -279,8 +286,10 @@ def _with_choice_or_rebooking_notice(reply: AIMessage, state: AgentState, turn: 
     passenger has a choice (art. 21) that the model often leaves out, so the code writes it,
     unless the answer already cites art. 21 and the refund. That notice carries art. 28. When the
     answer says the choice itself, or the booking was moved in the turn, only art. 28 is checked:
-    the model may cite 21 and miss 28 because the search did not bring it back. A refunded
-    booking, or a turn that showed nothing, gets nothing.
+    the model may cite 21 and miss 28 because the search did not bring it back. The same after a
+    refund that a human refused in this conversation: the choice sentence offers the refund again,
+    right after the refusal, so only art. 28 is written. A refunded booking, or a turn that showed
+    nothing, gets nothing.
     """
     stored = state.get("booking")
     if stored is None:
@@ -292,8 +301,9 @@ def _with_choice_or_rebooking_notice(reply: AIMessage, state: AgentState, turn: 
     moved = booking.status == BookingStatus.REBOOKED and _turn_showed(state, turn, REBOOKED)
     if not (offered or moved):
         return reply
-    if offered and (article := choice_article(booking)) is not None:
-        if not _states_the_choice(reply.text):
+    if offered and not _refund_was_refused(state):
+        article = choice_article(booking)
+        if article is not None and not _states_the_choice(reply.text):
             return _with_notice(reply, choice_notice(article))
     notice = rebooking_notice(ART_REBOOKING)
     if set(extract_articles(notice)) <= set(extract_articles(reply.text)):
