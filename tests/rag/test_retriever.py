@@ -35,6 +35,9 @@ class _FakeStore:
         self.searched_with.append((vector, k))
         return self._chunks[:k]
 
+    def by_article(self, article: str) -> RuleChunk | None:
+        return next((chunk for chunk in self._chunks if chunk.article == article), None)
+
 
 class _CountingEmbedder:
     name = "counting-v1"
@@ -116,6 +119,19 @@ def test_a_matching_store_gets_the_embedded_question_and_k() -> None:
     assert store.searched_with == [([1.0, 0.0, 0.0], 2)]
 
 
+def test_by_article_asks_the_store_without_embedding_or_checking_the_embedder() -> None:
+    embedder = _CountingEmbedder()
+    store = _FakeStore("openai:text-embedding-3-small", [_chunk("1"), _chunk("2")])
+    retriever = VectorRetriever(store, embedder)  # type: ignore[arg-type]
+
+    found = retriever.by_article("2")
+
+    assert found is not None and found.article == "2"
+    assert retriever.by_article("9") is None
+    assert embedder.calls == []
+    assert store.searched_with == []
+
+
 def test_the_default_k_is_four() -> None:
     store = _FakeStore("counting-v1", [_chunk(str(n)) for n in range(10)])
 
@@ -180,6 +196,9 @@ class _Spy:
         found = self._inner.search(query, k)
         self.results.append(found)
         return found
+
+    def by_article(self, article: str) -> RuleChunk | None:
+        return self._inner.by_article(article)
 
 
 @pytest.mark.integration

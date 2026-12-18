@@ -196,6 +196,21 @@ def test_live_play_prints_a_denied_refund_with_its_reason_and_article() -> None:
     assert "  <- resultado: REFUND_DENIED: the delay is not over 4 hours (Art. 21, I)." in out
 
 
+def test_live_play_prints_a_status_denial_without_an_article() -> None:
+    denied = _policy(
+        "denied", eligible=False, denial="ALREADY_REBOOKED", amount_cents=None, article=None
+    )
+    service = RefundService([denied], [])
+
+    out = _play(service, lines=["Quero o reembolso."])
+
+    result = next(line for line in out if line.startswith("  <- resultado: REFUND_DENIED"))
+    assert "the booking was already rebooked" in result
+    assert "the booking was already rebooked" in result
+    assert "cite no article" not in result
+    assert "(" not in result
+
+
 def test_live_play_prints_the_steps_of_each_run_only_when_asked() -> None:
     service = FakeService()
     out = _play(service, lines=["Meu voo atrasou."], show_steps=True)

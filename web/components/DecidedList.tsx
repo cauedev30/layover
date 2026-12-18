@@ -1,5 +1,5 @@
 import type { ApprovalView } from "@/lib/api";
-import { decisionLabel } from "@/lib/approvals";
+import { decisionLabel, shortConversationCode } from "@/lib/approvals";
 import { formatBRL, formatDelay } from "@/lib/format";
 import { StatusPill } from "./StatusPill";
 
@@ -21,6 +21,12 @@ export function DecidedList({ requests }: { requests: ApprovalView[] }) {
                 {request.passenger_name}{" "}
                 <span className="font-code text-[13px] font-bold tracking-[0.02em] text-tinta-2">
                   {request.booking_code}
+                </span>{" "}
+                <span className="text-[13px] text-tinta-2">
+                  Conversa{" "}
+                  <span className="font-code font-bold tracking-[0.02em]">
+                    {shortConversationCode(request.conversation_id)}
+                  </span>
                 </span>
               </span>
               <span className="col-start-1 min-[640px]:col-auto">

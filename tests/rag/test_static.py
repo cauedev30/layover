@@ -67,3 +67,29 @@ def test_the_sample_rules_answer_a_refund_question():
     found = StaticRetriever(SAMPLE_RULES).search("reembolso prazo sete dias")
 
     assert found[0].article == "29"
+
+
+def test_by_article_gives_the_first_chunk_of_that_article_with_score_one():
+    retriever = StaticRetriever(
+        [_chunk("a", "um", article="21"), _chunk("b", "dois", article="21"), _chunk("c", "x", "28")]
+    )
+
+    found = retriever.by_article("21")
+
+    assert found is not None
+    assert (found.heading, found.article, found.score) == ("a", "21", 1.0)
+
+
+def test_by_article_is_none_for_an_article_that_is_not_there_and_matches_exactly():
+    retriever = StaticRetriever([_chunk("a", "um", article="25-A"), _chunk("b", "dois")])
+
+    assert retriever.by_article("25") is None
+    assert retriever.by_article("99") is None
+    assert retriever.by_article("25-A") is not None
+
+
+def test_by_article_reads_the_sample_rules():
+    found = StaticRetriever(SAMPLE_RULES).by_article("28")
+
+    assert found is not None
+    assert found.text.startswith("Art. 28.")

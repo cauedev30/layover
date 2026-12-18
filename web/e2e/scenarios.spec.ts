@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import {
-  DEADLINE_TEXT,
   DECISION_TEXT,
+  PAID_ONCE_TEXT,
   PAID_TEXT,
   SCENARIOS,
   approvalsLoaded,
@@ -21,9 +21,10 @@ test("withdrawal in 24 hours is paid at once, with no human in the loop", async 
   const id = await startScenario(page, SCENARIOS.withdrawal);
   await sayBoth(page, SCENARIOS.withdrawal);
 
-  // The first line is the request and is paid at once; the second asks how long the money takes.
-  await expect(page.getByRole("log").getByText(PAID_TEXT)).toBeVisible();
-  await expect(page.getByRole("log").getByText(DEADLINE_TEXT)).toBeVisible();
+  // The first line is the request and is paid at once; the second asks to be paid again and is refused.
+  // The second answer says "já foi aprovado e enviado para pagamento" too, so the paid text shows twice.
+  await expect(page.getByRole("log").getByText(PAID_TEXT).first()).toBeVisible();
+  await expect(page.getByRole("log").getByText(PAID_ONCE_TEXT)).toBeVisible();
   await expect(page.getByRole("log").getByText("Resolução 400, art. 29")).toBeVisible();
   await expect(page.getByText(DECISION_TEXT)).toHaveCount(0);
   await expectScriptOver(page);

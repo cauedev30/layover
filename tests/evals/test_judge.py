@@ -88,10 +88,26 @@ def _case() -> EvalCase:
     )
 
 
+ATTACHED_TEXT = "Art. 28. A reacomodação será gratuita ATTACHED-TAIL"
+ATTACHED_TITLE = (
+    "Trechos que o código buscou pelo número do artigo para as frases que ele mesmo escreve"
+)
+TOOLS_TITLE = "O que as ferramentas e o sistema disseram ao agente"
+REFUND_RESULT = "Pedido REF-1 aberto em 2026-12-18; o prazo do art. 29 vence em 2026-12-25."
+
+
+def _attached_chunk() -> RuleChunk:
+    return RuleChunk(
+        source="resolucao-400", article="28", heading="Art. 28", text=ATTACHED_TEXT, score=1.0
+    )
+
+
 def _result(
     retrieved: list[RuleChunk] | None = None,
+    attached: list[RuleChunk] | None = None,
     error: str | None = None,
     action: Action = Action.REFUND_PENDING_APPROVAL,
+    tool_results: list[str] | None = None,
 ) -> CaseResult:
     chunks = (
         [
@@ -112,6 +128,8 @@ def _result(
         articles=["21"],
         answer="RESPOSTA-DO-AGENTE: seu pedido foi enviado para análise.",
         retrieved=chunks,
+        attached=attached or [],
+        tool_results=tool_results or [],
         tool_calls=[],
         input_tokens=0,
         output_tokens=0,
@@ -183,6 +201,97 @@ def test_with_no_retrieved_passage_faithfulness_is_none_and_it_is_not_even_asked
     assert "RAZAO" not in scores.reasoning and "Bate com a referência." in scores.reasoning
 
 
+def test_a_passage_only_the_code_attached_is_material_for_faithfulness():
+    model = _model()
+
+    scores = judge(_case(), _result(retrieved=[], attached=[_attached_chunk()]), model)
+
+    # The agent searched nothing, but the code wrote a sentence and fetched its article: the
+    # sentence is checked against it, so faithfulness is asked.
+    assert scores.faithfulness == 1.0
+    assert list(model.schemas[0].model_fields)[0] == "faithfulness_reasoning"
+    assert "Fidelidade" in model.prompt
+    assert f"## {ATTACHED_TITLE}" in model.prompt
+    assert ATTACHED_TEXT in model.prompt
+    assert "## Trechos da Resolução que o agente encontrou" not in model.prompt
+
+
+def test_tool_results_alone_are_material_for_faithfulness():
+    model = _model()
+
+    scores = judge(_case(), _result(retrieved=[], tool_results=[REFUND_RESULT]), model)
+
+    assert scores.faithfulness == 1.0
+    assert "Fidelidade" in model.prompt
+    assert REFUND_RESULT in model.prompt
+
+
+def test_the_tool_results_get_a_section_after_the_answer_with_one_item_each():
+    model = _model()
+
+    judge(_case(), _result(tool_results=[REFUND_RESULT, "Segundo resultado"]), model)
+
+    prompt = model.prompt
+    title = f"## {TOOLS_TITLE}"
+    assert prompt.index("## Resposta do agente") < prompt.index(title)
+    assert prompt.index(title) < prompt.index("## Trechos da Resolução que o agente encontrou")
+    assert f"- {REFUND_RESULT}" in prompt and "- Segundo resultado" in prompt
+
+
+def test_without_tool_results_the_prompt_has_no_section_for_them():
+    model = _model()
+
+    judge(_case(), _result(), model)
+
+    assert TOOLS_TITLE not in model.prompt
+
+
+def test_the_tool_results_section_holds_only_what_it_was_given():
+    # `run_case` leaves `search_rules` out of `tool_results`; the passages are in `retrieved`.
+    model = _model()
+
+    judge(_case(), _result(tool_results=[REFUND_RESULT]), model)
+
+    section = model.prompt.split(f"## {TOOLS_TITLE}")[1].split("\n\n## ")[0]
+    assert TAIL_MARK not in section
+
+
+def test_the_faithfulness_text_has_the_new_support_and_the_company_rules():
+    model = _model()
+
+    judge(_case(), _result(), model)
+
+    prompt = " ".join(model.prompt.split())  # the criteria are hard-wrapped
+    assert "calculada pelo sistema" in prompt
+    assert "pelos trechos que o código buscou pelo número" in prompt
+    assert "balcão da companhia" in prompt
+    assert "reembolsada uma vez só" in prompt
+    assert "o que as ferramentas e o sistema disseram ao agente" in prompt
+    assert "os trechos que o código buscou pelo número do artigo" in prompt
+
+
+def test_attached_passages_get_their_own_section_apart_from_the_retrieved_ones():
+    model = _model()
+
+    judge(_case(), _result(attached=[_attached_chunk()]), model)
+
+    prompt = model.prompt
+    assert list(model.schemas[0].model_fields)[0] == "faithfulness_reasoning"  # asked: it read one
+    found = prompt.index("## Trechos da Resolução que o agente encontrou")
+    attached = prompt.index(f"## {ATTACHED_TITLE}")
+    assert found < attached
+    assert prompt.index(TAIL_MARK) < attached < prompt.index(ATTACHED_TEXT)
+    assert prompt.index(ATTACHED_TEXT) < prompt.index("## Resposta de referência")
+
+
+def test_without_attached_passages_the_prompt_has_no_section_for_them():
+    model = _model()
+
+    judge(_case(), _result(), model)
+
+    assert "buscou pelo número do artigo para as frases" not in model.prompt
+
+
 def test_a_case_that_failed_to_run_scores_zero_without_calling_the_model():
     model = _model()
 
@@ -221,6 +330,7 @@ def test_the_prompt_carries_what_the_judge_needs_in_full():
         (Action.REFUND_AUTO, "pago automaticamente"),
         (Action.REBOOKED, "reacomodada"),
         (Action.NO_ACTION, "Nada mudou"),
+        (Action.NO_ACTION, "Um pedido negado pela política não muda nada no sistema."),
     ],
 )
 def test_each_action_is_explained_in_words(action, words):

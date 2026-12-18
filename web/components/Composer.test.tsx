@@ -54,6 +54,14 @@ describe("Composer", () => {
     expect(screen.queryByRole("button", { name: "Outra fala." })).toBeNull();
   });
 
+  it("hides the suggestion while the agent works, and offers it again when it is done", () => {
+    const { view, all } = setup({ suggestion: "Outra fala.", sending: true });
+    expect(screen.queryByRole("button", { name: "Outra fala." })).toBeNull();
+
+    view.rerender(<Composer {...all} sending={false} />);
+    expect(screen.getByRole("button", { name: "Outra fala." })).toBeTruthy();
+  });
+
   it("puts the cursor back in the field once the answer arrives, through waiting and working", () => {
     const { view, all } = setup({ waiting: true });
     view.rerender(<Composer {...all} waiting={false} sending />);

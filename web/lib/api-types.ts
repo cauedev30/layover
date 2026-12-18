@@ -355,6 +355,8 @@ export interface components {
             node: "agent";
             /** Output Tokens */
             output_tokens: number;
+            /** Passages */
+            passages?: components["schemas"]["Passage"][] | null;
             /** Tool Calls */
             tool_calls: string[];
             /** Turn */
@@ -362,7 +364,10 @@ export interface components {
         };
         /**
          * Passage
-         * @description A passage of the Resolution the rule search brought back.
+         * @description A passage of the Resolution: one the rule search brought back, or one the code fetched.
+         *
+         *     The code fetches by article number the passage of each article it writes into a sentence of
+         *     its own (a notice, the text of a paid refund), because the model did not search for it.
          */
         Passage: {
             /** Article */
@@ -414,6 +419,8 @@ export interface components {
              * @enum {string}
              */
             outcome: "denied" | "auto" | "needs_approval" | "already_paid" | "invalid";
+            /** Passages */
+            passages?: components["schemas"]["Passage"][] | null;
             /** Turn */
             turn: number;
         };
@@ -432,6 +439,9 @@ export interface components {
         /**
          * RefundStep
          * @description The payment: `executed`, `replayed` (it had already been paid) or `failed` (nothing paid).
+         *
+         *     `passages` are those of the articles in the text the code gave the model for a paid refund
+         *     (Art. 29, the deadline), fetched by number: the turn may never have searched for it.
          */
         RefundStep: {
             /** Amount Cents */
@@ -454,6 +464,8 @@ export interface components {
              * @enum {string}
              */
             outcome: "executed" | "replayed" | "failed";
+            /** Passages */
+            passages?: components["schemas"]["Passage"][] | null;
             /** Turn */
             turn: number;
         };
@@ -463,8 +475,8 @@ export interface components {
          *
          *     `suggested_messages` is the passenger's side of the conversation, in order: the opening line,
          *     then the line that follows. The real model solves the two refund cases on the opening line
-         *     ("quero meu dinheiro de volta" is already the choice), so there the second line is the question
-         *     that comes after the refund, and the scripts do the same.
+         *     ("quero meu dinheiro de volta" is already the choice), so there the second line comes after the
+         *     refund: the money has not arrived and the passenger asks for it again. The scripts do the same.
          */
         Scenario: {
             /** Booking Code */

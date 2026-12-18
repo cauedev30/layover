@@ -11,12 +11,13 @@ from collections.abc import Callable
 from dataclasses import replace
 
 from langchain_core.callbacks import BaseCallbackHandler
-from langchain_core.messages import AIMessage, HumanMessage
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langgraph.checkpoint.memory import InMemorySaver
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from layover.agent.deps import Deps
 from layover.agent.graph import build_graph, run_graph
+from layover.agent.nodes import SEARCH_RULES
 from layover.agent.steps import STEPS, ModelStep, PolicyStep, ToolStep
 from layover.citations import extract_articles
 from layover.domain.models import BookingStatus
@@ -40,8 +41,18 @@ class CaseResult(BaseModel):
     articles: list[str]
     # Everything the agent said, in order, joined by a blank line: what the passenger read.
     answer: str
-    # Every rule chunk the search returned, in full, without repeats, in the order first seen.
+    # Every rule chunk the search returned, in full, without repeats, in the order first seen: what
+    # the agent read.
     retrieved: list[RuleChunk]
+    # The chunks the code fetched by article number for a sentence it wrote itself (a notice, the
+    # text of a paid refund) and the agent never read, without those it also searched. Kept apart so
+    # faithfulness is asked only about what the agent read. Absent in results written before it.
+    attached: list[RuleChunk] = Field(default_factory=list)
+    # What the model read from each tool call of the conversation, in order (the `ToolMessage`
+    # contents), without `search_rules`: its passages are in `retrieved`. The judge needs them
+    # because the code hands facts to the agent through them (the refund's dates, the booking's
+    # art. 21 choice). Absent in results written before it.
+    tool_results: list[str] = Field(default_factory=list)
     # The tools the agent used, in order, one entry per call.
     tool_calls: list[str]
     input_tokens: int
@@ -50,22 +61,43 @@ class CaseResult(BaseModel):
     error: str | None
 
 
+def _key(chunk: RuleChunk) -> tuple[str, str | None, str, str]:
+    return (chunk.source, chunk.article, chunk.heading, chunk.text)
+
+
 class _RecordingRetriever:
-    """Wraps a retriever and keeps every chunk it returns, in full."""
+    """Wraps a retriever and keeps every chunk it returns, in full.
+
+    The chunks of `search` are what the agent read (`chunks`). The ones `by_article` returns are
+    what the code looked up for its own sentences (`attached`): the judge sees them, but apart,
+    because the agent did not read them.
+    """
 
     def __init__(self, inner: Retriever) -> None:
         self._inner = inner
         self.chunks: list[RuleChunk] = []
-        self._seen: set[tuple[str, str | None, str, str]] = set()
+        self._fetched: list[RuleChunk] = []
 
     def search(self, query: str, k: int = 4) -> list[RuleChunk]:
         found = self._inner.search(query, k)
+        read = {_key(chunk) for chunk in self.chunks}
         for chunk in found:
-            key = (chunk.source, chunk.article, chunk.heading, chunk.text)
-            if key not in self._seen:
-                self._seen.add(key)
+            if _key(chunk) not in read:
+                read.add(_key(chunk))
                 self.chunks.append(chunk)
         return found
+
+    def by_article(self, article: str) -> RuleChunk | None:
+        chunk = self._inner.by_article(article)
+        if chunk is not None and _key(chunk) not in {_key(seen) for seen in self._fetched}:
+            self._fetched.append(chunk)
+        return chunk
+
+    @property
+    def attached(self) -> list[RuleChunk]:
+        """The chunks fetched by number that the agent never searched, in first-fetched order."""
+        read = {_key(chunk) for chunk in self.chunks}
+        return [chunk for chunk in self._fetched if _key(chunk) not in read]
 
 
 def observe_action(state: dict, ledger: RefundLedger) -> Action:
@@ -97,6 +129,15 @@ def _said(state: dict) -> str:
         if isinstance(message, AIMessage) and message.text
     ]
     return "\n\n".join(texts)
+
+
+def _tool_read(state: dict) -> list[str]:
+    """What the model read from its tool calls, in order, without the rule searches."""
+    return [
+        message.text
+        for message in state.get("messages", [])
+        if isinstance(message, ToolMessage) and message.name != SEARCH_RULES
+    ]
 
 
 def _read_steps(state: dict) -> tuple[list[str], int, int]:
@@ -166,6 +207,8 @@ def run_case(
         articles=extract_articles(answer),
         answer=answer,
         retrieved=[] if recorder is None else list(recorder.chunks),
+        attached=[] if recorder is None else recorder.attached,
+        tool_results=_tool_read(state),
         tool_calls=tool_calls,
         input_tokens=input_tokens,
         output_tokens=output_tokens,

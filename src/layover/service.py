@@ -41,12 +41,18 @@ from layover.agent.nodes import RUN_DEADLINE
 from layover.agent.scripted import ScriptedChatModel
 from layover.agent.scripts import SCENARIO_SCRIPTS
 from layover.agent.steps import STEPS, ApprovalStep, ModelStep, PolicyStep, RefundStep, ToolStep
+from layover.agent.tools import flights_were_listed
 from layover.citations import extract_articles
 from layover.config import Mode, Settings
 from layover.domain.models import Booking
 from layover.domain.policy import RefundBasis
 from layover.domain.refunds import RefundLedger, RefundRequest, RefundStatus
-from layover.domain.scenarios import alternative_flights, build_booking, list_scenarios
+from layover.domain.scenarios import (
+    alternative_flights,
+    build_booking,
+    due_suggestions,
+    list_scenarios,
+)
 from layover.limits import DemoLimits, LimitGuard, hash_ip
 from layover.observability.tracing import Tracing, build_tracing
 from layover.rag.embeddings import build_embedder
@@ -527,23 +533,24 @@ class ConversationService:
             elif isinstance(message, AIMessage) and message.text:
                 articles = extract_articles(message.text)
                 messages.append(MessageView(role="agent", text=message.text, articles=articles))
-        said = sum(message.role == "passenger" for message in messages)
+        said = [message.text for message in messages if message.role == "passenger"]
         pending = state.get("pending_refund")
         usage = state.get("usage", {})
         input_tokens = usage.get("input_tokens", 0)
         output_tokens = usage.get("output_tokens", 0)
         booking = state.get("booking")
+        current = (
+            Booking.model_validate(booking)
+            if booking
+            else build_booking(conversation.scenario_id, conversation.created_at)
+        )
         live = conversation.mode is Mode.LIVE
         return ConversationView(
             id=conversation.id,
             scenario_id=conversation.scenario_id,
             mode=conversation.mode,
             status=status,
-            booking=(
-                Booking.model_validate(booking)
-                if booking
-                else build_booking(conversation.scenario_id, conversation.created_at)
-            ),
+            booking=current,
             messages=messages,
             pending_refund=(
                 PendingRefundView(
@@ -552,9 +559,12 @@ class ConversationService:
                 if status == "awaiting_approval" and pending
                 else None
             ),
-            suggested_messages=list(self._scenarios[conversation.scenario_id].suggested_messages)[
-                said:
-            ],
+            suggested_messages=due_suggestions(
+                conversation.scenario_id,
+                said,
+                current.status,
+                flights_listed=flights_were_listed(state.get("messages", [])),
+            ),
             usage=UsageView(
                 input_tokens=input_tokens,
                 output_tokens=output_tokens,

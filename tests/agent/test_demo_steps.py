@@ -42,7 +42,7 @@ def test_steps_prints_each_run_s_steps_one_per_line_after_the_run(
         "refund",
         "model",
         "model",
-        "tool",
+        "policy",
         "model",
     ]
     assert "  [1] tool search_rules ok" in "\n".join(step_lines)

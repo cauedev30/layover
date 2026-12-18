@@ -1,6 +1,7 @@
+import re
 import time
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
@@ -13,12 +14,15 @@ from layover.agent.nodes import (
     _RIGHT_BY_BASIS,
     MAX_MODEL_CALLS_PER_TURN,
     TURN_LIMIT_TEXT,
+    _choice_or_rebooking_notice,
     _with_notice,
     approval_notice,
+    choice_notice,
     rebooking_notice,
 )
 from layover.agent.prompts import build_system_prompt
 from layover.agent.scripted import ScriptedChatModel, call, say
+from layover.agent.steps import STEPS, ModelStep, PolicyStep, RefundStep, ToolStep, dump
 from layover.agent.tools import (
     FLIGHTS_OFFERED,
     REFUND_DENIED,
@@ -29,8 +33,11 @@ from layover.agent.tools import (
 from layover.citations import extract_articles
 from layover.domain.models import BookingStatus
 from layover.domain.policy import (
+    ART_CANCELLATION,
+    ART_DELAY,
     ART_REBOOKING,
     DELAY_RIGHT_THRESHOLD_MINUTES,
+    REFUND_DEADLINE_DAYS,
     WITHDRAWAL_MIN_ADVANCE_DAYS,
     WITHDRAWAL_WINDOW,
     RefundBasis,
@@ -38,6 +45,7 @@ from layover.domain.policy import (
 from layover.domain.refunds import InMemoryRefundLedger, RefundStatus
 from layover.domain.scenarios import alternative_flights, build_booking, make_booking
 from layover.rag.static import SAMPLE_RULES, StaticRetriever
+from layover.rag.types import RuleChunk
 
 NOW = datetime(2026, 12, 3, 15, 0, tzinfo=UTC)
 LIMIT_CENTS = 50_000
@@ -620,6 +628,280 @@ def test_the_system_prompt_keeps_the_conversation_on_the_trip():
     assert "Cumprimento, agradecimento e reclamação são normais" in prompt
 
 
+def test_the_system_prompt_speaks_in_first_person_and_limits_our_team_to_the_approver():
+    prompt = build_system_prompt("LAY001")
+
+    assert "na primeira pessoa" in prompt
+    assert '"eu troco seu voo"' in prompt
+    assert '"Nossa equipe" é só o atendente que aprova' in prompt
+    assert 'diga "a Layover oferece"' in prompt
+    assert 'Nunca mande o passageiro "consultar a Layover"' in prompt
+    assert "nossas regras" not in prompt
+
+
+def test_the_system_prompt_cites_the_article_once_and_only_from_the_search_or_the_system():
+    prompt = build_system_prompt("LAY001")
+
+    assert "não veio da busca nem de uma resposta do sistema" in prompt
+    assert "não repita a citação" in prompt
+    assert "Não cite artigo que você não encontrou na busca" not in prompt
+
+
+def test_the_system_prompt_lists_the_three_options_on_a_long_delay_or_a_cancellation():
+    prompt = build_system_prompt("LAY001")
+
+    assert "mais de 4 horas ou em cancelamento" in prompt
+    assert "outra modalidade de transporte" in prompt
+    assert "pergunte qual ele prefere" in prompt
+    assert "balcão da Layover no aeroporto" in prompt
+
+
+def test_the_system_prompt_names_the_next_right_on_a_short_delay():
+    prompt = build_system_prompt("LAY001")
+
+    assert "atraso de até 4 horas" in prompt
+    assert "busque o Art. 27 e diga o que vale agora" in prompt
+    assert "Art. 27" in prompt
+    assert "inciso II" in prompt
+    assert "inciso III" in prompt
+    assert "revogada" in prompt
+
+
+def test_the_system_prompt_corrects_a_claim_the_booking_contradicts_calmly():
+    prompt = build_system_prompt("LAY001")
+
+    assert "diga com calma o que consta" in prompt
+
+
+def test_the_system_prompt_only_promises_what_the_tools_do():
+    prompt = build_system_prompt("LAY001")
+
+    assert "Só prometa o que suas ferramentas fazem" in prompt
+    assert "encaminhar, abrir chamado, ligar ou avisar alguém" in prompt
+    assert "Não repita a mesma busca na mesma resposta" in prompt
+
+
+def test_the_system_prompt_says_the_refund_is_approved_and_sent_for_payment_not_paid():
+    prompt = build_system_prompt("LAY001")
+
+    assert "aprovado e enviado para pagamento" in prompt
+    assert "já caiu" in prompt
+    assert "Quando o reembolso for pago" not in prompt
+
+
+def test_the_system_prompt_cites_an_article_on_a_denial_only_when_the_denial_has_one():
+    prompt = build_system_prompt("LAY001")
+
+    assert "Cite o artigo só se a negativa trouxer um" in prompt
+    assert "regra da companhia, não cite artigo" in prompt
+    assert "explique o motivo e o artigo ao passageiro" not in prompt
+
+
+_DATE = re.compile(r"\d{2}/\d{2}/\d{4}")
+
+
+def _dates_in(text: str) -> list[datetime]:
+    return [datetime.strptime(found, "%d/%m/%Y") for found in _DATE.findall(text)]
+
+
+def _assert_request_and_deadline_dates(text: str, requested: str) -> None:
+    """The text names the request date, then the date `REFUND_DEADLINE_DAYS` days on."""
+    assert REFUND_DEADLINE_DAYS == 7
+    assert "7 days from the request" in text
+    assert "Art. 29" in text
+    assert "refunded" not in text
+    assert "Do not say it was already received" in text
+    first, second = _dates_in(text)
+    assert first.strftime("%d/%m/%Y") == requested
+    assert (second - first).days == REFUND_DEADLINE_DAYS
+
+
+def test_an_executed_refund_says_approved_and_sent_for_payment_with_the_dates():
+    ledger = InMemoryRefundLedger()
+    graph = build_graph(
+        _deps(_model(LAY001=_refund_script("LAY001", "DELAY")), ledger), InMemorySaver()
+    )
+    request = _pause_on_delay_5h(graph, ledger)
+
+    result = _decide_and_resume(graph, ledger, request, APPROVE)
+
+    text = _tool_texts(result)[-1]
+    assert text == (
+        f"{REFUND_EXECUTED}: R$ 1.240,00 approved and sent for payment for booking LAY001. "
+        "The passenger asked for it on 03/12/2026; per Art. 29 the money reaches the passenger "
+        "by 10/12/2026, 7 days from the request, by the means of payment of the purchase. "
+        "Do not say it was already received."
+    )
+    _assert_request_and_deadline_dates(text, "03/12/2026")
+
+
+def _approve_days_later(days: int, ledger=None):
+    """Pause on delay-5h at NOW, then approve with the clock `days` days later: the paid text."""
+    ledger = ledger if ledger is not None else InMemoryRefundLedger()
+    clock = [NOW]
+    deps = replace(
+        _deps(_model(LAY001=_refund_script("LAY001", "DELAY")), ledger), clock=lambda: clock[0]
+    )
+    graph = build_graph(deps, InMemorySaver())
+    request = _pause_on_delay_5h(graph, ledger)
+    clock[0] = NOW + timedelta(days=days)
+    return _tool_texts(_decide_and_resume(graph, ledger, request, APPROVE))[-1]
+
+
+def test_the_paid_text_names_the_request_date_not_the_approval_date():
+    text = _approve_days_later(2)
+
+    assert "asked for it on 03/12/2026" in text
+    assert "05/12/2026" not in text
+    assert "have passed" not in text
+
+
+def test_a_refund_approved_on_the_due_day_is_not_late():
+    assert "have passed" not in _approve_days_later(7)
+
+
+def test_a_refund_approved_after_the_due_date_tells_the_model_to_apologise():
+    text = _approve_days_later(8)
+
+    assert text.endswith(
+        " The 7 days have passed: apologise for the delay and do not promise a new date."
+    )
+    _assert_request_and_deadline_dates(text, "03/12/2026")
+    assert "by 10/12/2026" in text
+
+
+class _LostRequestLedger(InMemoryRefundLedger):
+    """A ledger that pays but cannot read a request back (`get` finds nothing)."""
+
+    def get(self, request_id: str):
+        return None
+
+
+def _without_requested_at(graph, config: dict) -> None:
+    """Rewrite the paused checkpoint as the one an older deploy saved: no `requested_at`."""
+    pending = graph.get_state(config).values["pending_refund"]
+    assert "requested_at" in pending
+    older = {key: value for key, value in pending.items() if key != "requested_at"}
+    graph.update_state(config, {"pending_refund": older})
+    assert "requested_at" not in graph.get_state(config).values["pending_refund"]
+
+
+def test_a_checkpoint_saved_before_requested_existed_uses_the_ledgers_request_date():
+    ledger = InMemoryRefundLedger()
+    clock = [NOW]
+    deps = replace(
+        _deps(_model(LAY001=_refund_script("LAY001", "DELAY")), ledger), clock=lambda: clock[0]
+    )
+    graph = build_graph(deps, InMemorySaver())
+    request = _pause_on_delay_5h(graph, ledger)
+    _without_requested_at(graph, _config())
+    clock[0] = NOW + timedelta(days=3)  # the approver clicks "Aprovar" days after the request
+
+    result = _decide_and_resume(graph, ledger, request, APPROVE)
+
+    text = _tool_texts(result)[-1]
+    assert text.startswith(f"{REFUND_EXECUTED}: R$ 1.240,00 approved and sent")
+    assert "asked for it on 03/12/2026" in text  # the ledger's date, not the clock's (06/12)
+    assert "by 10/12/2026" in text
+    assert "06/12/2026" not in text
+
+
+def test_a_checkpoint_without_requested_at_and_no_request_in_the_ledger_uses_the_clock():
+    ledger = _LostRequestLedger()
+    clock = [NOW]
+    deps = replace(
+        _deps(_model(LAY001=_refund_script("LAY001", "DELAY")), ledger), clock=lambda: clock[0]
+    )
+    graph = build_graph(deps, InMemorySaver())
+    request = _pause_on_delay_5h(graph, ledger)
+    _without_requested_at(graph, _config())
+    clock[0] = NOW + timedelta(days=3)
+
+    result = _decide_and_resume(graph, ledger, request, APPROVE)
+
+    text = _tool_texts(result)[-1]
+    assert "asked for it on 06/12/2026" in text
+    assert "by 13/12/2026" in text
+
+
+def test_the_request_date_is_the_one_in_brasilia_not_in_utc():
+    # 01:30 UTC on the 4th is still the 3rd, 22:30, in Brasília.
+    late = datetime(2026, 12, 4, 1, 30, tzinfo=UTC)
+    ledger = InMemoryRefundLedger()
+    deps = replace(
+        _deps(_model(LAY003=_refund_script("LAY003", "WITHDRAWAL")), ledger), clock=lambda: late
+    )
+    graph = build_graph(deps, InMemorySaver())
+
+    start = {
+        "messages": [HumanMessage(content="Quero cancelar.")],
+        "booking": build_booking("withdrawal-24h", late).model_dump(mode="json"),
+    }
+
+    result = run_graph(graph, start, _config())
+
+    _assert_request_and_deadline_dates(_tool_texts(result)[-1], "03/12/2026")
+
+
+def test_an_auto_refund_below_the_limit_carries_the_same_facts():
+    ledger = InMemoryRefundLedger()
+    graph = build_graph(
+        _deps(_model(LAY003=_refund_script("LAY003", "WITHDRAWAL")), ledger), InMemorySaver()
+    )
+
+    result = run_graph(graph, _start("withdrawal-24h"), _config())
+
+    text = _tool_texts(result)[-1]
+    assert text.startswith(
+        f"{REFUND_EXECUTED}: R$ 380,00 approved and sent for payment for booking LAY003. "
+        "The passenger asked for it on 03/12/2026; "
+    )
+    assert "7 days have passed" not in text
+    _assert_request_and_deadline_dates(text, "03/12/2026")
+
+
+def test_a_replayed_execution_carries_the_original_request_date_and_the_deadline():
+    ledger = SpyLedger()
+    later = [NOW]
+    deps = replace(
+        _deps(_model(LAY001=_refund_script("LAY001", "DELAY")), ledger),
+        clock=lambda: later[0],
+    )
+    graph = build_graph(deps, InMemorySaver())
+    request = _pause_on_delay_5h(graph, ledger)
+    _decide_and_resume(graph, ledger, request, APPROVE)
+    before_execute = next(
+        snapshot
+        for snapshot in graph.get_state_history(_config())
+        if snapshot.next == ("execute_refund",)
+    )
+    later[0] = datetime(2026, 12, 9, 15, 0, tzinfo=UTC)  # the replay happens days later
+
+    replayed = run_graph(graph, None, before_execute.config)
+
+    assert ledger.execute_results == [True, False]
+    text = [t for t in _tool_texts(replayed) if t.startswith(REFUND_EXECUTED)][0]
+    assert "approved and sent for payment" in text
+    _assert_request_and_deadline_dates(text, "03/12/2026")
+
+
+def test_the_already_paid_answer_carries_the_same_facts():
+    ledger = PayThenCrashLedger()
+    script = _refund_twice_script("LAY003", "WITHDRAWAL")
+    graph = build_graph(_deps(_model(LAY003=script), ledger), InMemorySaver())
+    with pytest.raises(RuntimeError, match="died after paying"):
+        run_graph(graph, _start("withdrawal-24h"), _config())
+
+    result = run_graph(graph, {"messages": [HumanMessage(content="E o meu reembolso?")]}, _config())
+
+    text = _tool_texts(result)[-1]
+    assert text.startswith(
+        f"{REFUND_EXECUTED}: R$ 380,00 was already approved and sent for payment for booking "
+        "LAY003. The passenger asked for it on 03/12/2026; "
+    )
+    _assert_request_and_deadline_dates(text, "03/12/2026")
+
+
 def _refund_twice_script(booking_code: str, basis: str) -> list:
     """The model asks for the refund, and asks again (new call id) after the passenger writes."""
     refund = call(
@@ -697,6 +979,14 @@ def _ask_again_after_a_refund_script(booking_code: str, basis: str) -> list:
     ]
 
 
+def _assert_the_airlines_rule_without_an_article(tool_text: str) -> None:
+    """What the model reads for a status denial: the airline's rule, no article, no `(None)`."""
+    assert "airline's rule, not Resolution 400" in tool_text
+    assert "Art." not in tool_text
+    assert "None" not in tool_text
+    assert tool_text.rstrip(".").endswith("so cite no article for it")
+
+
 def _write_again() -> dict:
     return {"messages": [HumanMessage(content="Pode reembolsar mais uma vez?")]}
 
@@ -714,6 +1004,7 @@ def test_asking_again_after_an_automatic_refund_is_denied_without_an_error():
     assert result["booking"]["status"] == BookingStatus.REFUNDED
     assert result["pending_refund"] is None
     assert _tool_texts(result)[-1].startswith(f"{REFUND_DENIED}: the booking was already refunded")
+    _assert_the_airlines_rule_without_an_article(_tool_texts(result)[-1])
 
 
 def test_asking_again_after_an_approved_refund_is_denied_without_an_error():
@@ -729,6 +1020,53 @@ def test_asking_again_after_an_approved_refund_is_denied_without_an_error():
     assert len(ledger.list(RefundStatus.EXECUTED)) == 1
     assert result["booking"]["status"] == BookingStatus.REFUNDED
     assert _tool_texts(result)[-1].startswith(f"{REFUND_DENIED}: the booking was already refunded")
+    _assert_the_airlines_rule_without_an_article(_tool_texts(result)[-1])
+
+
+def test_a_refund_asked_after_a_rebooking_is_denied_as_the_airlines_rule():
+    script = [
+        call("get_booking", booking_code="LAY002"),
+        call("list_rebooking_options", booking_code="LAY002"),
+        call("rebook", booking_code="LAY002", flight_number="VOO7001"),
+        say("Reacomodado."),
+        call(
+            "request_refund",
+            booking_code="LAY002",
+            basis="CANCELLATION",
+            justification="O passageiro mudou de ideia.",
+        ),
+        lambda tool_text: say(f"Não posso reembolsar: {tool_text}"),
+    ]
+    ledger = InMemoryRefundLedger()
+    graph = build_graph(_deps(_model(LAY002=script), ledger), InMemorySaver())
+    run_graph(graph, _start("cancelled"), _config())
+
+    result = run_graph(graph, _write_again(), _config())
+
+    assert ledger.list() == []
+    assert result["booking"]["status"] == BookingStatus.REBOOKED
+    denial = _tool_texts(result)[-1]
+    assert denial.startswith(f"{REFUND_DENIED}: the booking was already rebooked")
+    _assert_the_airlines_rule_without_an_article(denial)
+
+
+def test_a_rebooking_denial_keeps_the_instruction_for_the_model_out_of_the_panels_step():
+    ledger = InMemoryRefundLedger()
+    script = _rebook_after_a_crash_script("LAY003", "WITHDRAWAL")
+    graph = build_graph(_deps(_model(LAY003=script), ledger), InMemorySaver())
+    result = run_graph(graph, _start("withdrawal-24h"), _config())
+
+    result = run_graph(graph, {"messages": [HumanMessage(content="Quero outro voo.")]}, _config())
+
+    tool_steps = [step for step in _steps_in(result) if step.kind == "tool"]
+    denied = [step for step in tool_steps if step.result.startswith("Rebooking is not allowed")]
+    assert denied
+    for step in denied:
+        assert "airline's rule, not Resolution 400" in step.result
+        assert "cite no article" not in step.result
+    told = [t for t in _tool_texts(result) if t.startswith("Rebooking is not allowed")]
+    assert told
+    assert all(t.endswith("so cite no article for it.") for t in told)
 
 
 def _rebook_after_a_crash_script(booking_code: str, basis: str) -> list:
@@ -848,21 +1186,136 @@ def test_the_rebooking_notice_states_the_right_and_its_article():
     assert extract_articles(REBOOKING_NOTICE) == ["28"]
 
 
+CHOICE_NOTICE_CANCELLED = choice_notice(ART_CANCELLATION)
+CHOICE_NOTICE_DELAY = choice_notice(ART_DELAY)
+
+
+def test_the_choice_notice_says_the_passenger_chooses_and_cites_both_articles():
+    assert CHOICE_NOTICE_CANCELLED == (
+        "Pelo Art. 21, II da Resolução 400, a escolha é sua: posso trocar seu voo por um dos "
+        "voos disponíveis, "
+        "sem custo (Art. 28), ou pedir o reembolso da passagem. Outro meio de transporte é "
+        "combinado no nosso balcão no aeroporto."
+    )
+    assert extract_articles(CHOICE_NOTICE_CANCELLED) == ["21", "28"]
+    assert CHOICE_NOTICE_DELAY.startswith("Pelo Art. 21, I da Resolução 400, a escolha é sua")
+
+
+def test_flights_offered_for_a_cancelled_flight_state_the_choice_of_art_21_ii():
+    answer = _answer_after("cancelled", "LAY002", [_offer("LAY002"), say("Estes são os voos.")])
+
+    assert answer == f"Estes são os voos.\n\n{CHOICE_NOTICE_CANCELLED}"
+
+
+def test_flights_offered_for_a_long_delay_state_the_choice_of_art_21_i():
+    delayed = make_booking(
+        NOW, delay_minutes=300, fare_cents=89_000, purchased_hours_ago=720, departs_in_days=1
+    )
+    start = {
+        "messages": [HumanMessage(content="Preciso de ajuda.")],
+        "booking": delayed.model_dump(mode="json"),
+    }
+    script = [_offer(delayed.code), say("Estes são os voos.")]
+    graph = build_graph(_deps(_model(**{delayed.code: script})), InMemorySaver())
+
+    answer = run_graph(graph, start, _config())["messages"][-1].text
+
+    assert answer == f"Estes são os voos.\n\n{CHOICE_NOTICE_DELAY}"
+
+
+def test_flights_offered_on_the_delay_5h_scenario_state_the_choice():
+    answer = _answer_after("delay-5h", "LAY001", [_offer("LAY001"), say("Estes são os voos.")])
+
+    assert answer == f"Estes são os voos.\n\n{CHOICE_NOTICE_DELAY}"
+
+
+def test_an_answer_that_already_gives_the_choice_gets_no_choice_notice():
+    text = "Pelo Art. 21 da Resolução 400, você escolhe: outro voo ou o reembolso. Sem custo."
+
+    answer = _answer_after("cancelled", "LAY002", [_offer("LAY002"), say(text)])
+
+    # The choice is said, so no choice notice; art. 28 is missing, so the short rule adds it.
+    assert answer == f"{text}\n\n{REBOOKING_NOTICE}"
+
+
 @pytest.mark.parametrize(
-    "calls",
-    [[_offer("LAY002")], [_offer("LAY002"), _rebook("LAY002")]],
-    ids=["flights offered", "booking moved"],
+    "text",
+    [
+        "Pelo Art. 21, você escolhe: outro voo ou reembolsar a passagem.",
+        "Pelo Art. 21, você pode ser reembolsado ou trocar de voo.",
+        "Pelo Art. 21, você escolhe entre outro voo e a devolução do valor.",
+        "Pelo Art. 21, você escolhe entre outro voo e o dinheiro de volta.",
+    ],
+    ids=["reembolsar", "reembolsado", "devolução", "dinheiro de volta"],
 )
-def test_an_answer_about_rebooking_gets_the_article_the_model_left_out(calls: list):
-    answer = _answer_after("cancelled", "LAY002", [*calls, say("Pelo Art. 21, a escolha é sua.")])
+def test_other_words_for_the_refund_also_count_as_stating_the_choice(text: str):
+    answer = _answer_after("cancelled", "LAY002", [_offer("LAY002"), say(text)])
+
+    # The choice is said in other words: no choice notice, only the missing art. 28.
+    assert answer == f"{text}\n\n{REBOOKING_NOTICE}"
+
+
+def test_an_answer_that_gives_the_choice_and_art_28_gets_nothing():
+    text = "Art. 21: você escolhe o reembolso ou um voo sem custo (Art. 28)."
+
+    assert _answer_after("cancelled", "LAY002", [_offer("LAY002"), say(text)]) == text
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["Art. 21: a escolha é sua.", "Posso fazer o reembolso, se quiser."],
+    ids=["art 21 without refund", "refund without art 21"],
+)
+def test_an_answer_with_only_half_of_the_choice_still_gets_the_notice(text: str):
+    answer = _answer_after("cancelled", "LAY002", [_offer("LAY002"), say(text)])
+
+    assert answer == f"{text}\n\n{CHOICE_NOTICE_CANCELLED}"
+
+
+def test_the_notice_never_comes_twice_in_one_answer():
+    script = [_offer("LAY002"), _offer("LAY002"), say("Estes são os voos.")]
+
+    answer = _answer_after("cancelled", "LAY002", script)
+
+    assert answer.count(CHOICE_NOTICE_CANCELLED) == 1
+    assert REBOOKING_NOTICE not in answer
+
+
+def test_a_booking_moved_in_the_turn_gets_only_the_art_28_rule():
+    answer = _answer_after(
+        "cancelled",
+        "LAY002",
+        [_offer("LAY002"), _rebook("LAY002"), say("Pelo Art. 21, a escolha é sua.")],
+    )
 
     assert answer == f"Pelo Art. 21, a escolha é sua.\n\n{REBOOKING_NOTICE}"
 
 
-def test_the_article_is_not_written_twice():
+def test_a_booking_moved_in_the_turn_that_cites_art_28_gets_nothing():
     text = "Sem custo, como prevê o art. 28 da Resolução 400."
 
-    assert _answer_after("cancelled", "LAY002", [_offer("LAY002"), say(text)]) == text
+    script = [_offer("LAY002"), _rebook("LAY002"), say(text)]
+
+    assert _answer_after("cancelled", "LAY002", script) == text
+
+
+def test_a_long_delay_without_flights_listed_gets_no_choice_notice():
+    short = make_booking(
+        NOW, delay_minutes=180, fare_cents=89_000, purchased_hours_ago=720, departs_in_days=1
+    )
+    start = {
+        "messages": [HumanMessage(content="Preciso de ajuda.")],
+        "booking": short.model_dump(mode="json"),
+    }
+    text = "Com 3 horas de atraso a troca ainda não é um direito."
+    graph = build_graph(
+        _deps(_model(**{short.code: [_offer(short.code), say(text)]})), InMemorySaver()
+    )
+
+    result = run_graph(graph, start, _config())
+
+    assert not any(t.startswith(FLIGHTS_OFFERED) for t in _tool_texts(result))
+    assert result["messages"][-1].text == text
 
 
 def test_a_denied_rebooking_gets_no_notice():
@@ -905,7 +1358,7 @@ def _offer_then_ask_for_the_refund(text: str) -> tuple:
     return graph, ledger, request
 
 
-def test_a_turn_that_ends_in_a_refund_gets_no_rebooking_notice():
+def test_a_turn_that_ends_in_a_refund_gets_no_notice():
     text = "Seu reembolso foi pago."
     graph, ledger, request = _offer_then_ask_for_the_refund(text)
 
@@ -915,13 +1368,34 @@ def test_a_turn_that_ends_in_a_refund_gets_no_rebooking_notice():
     assert result["messages"][-1].text == text
 
 
-def test_a_refused_refund_leaves_the_rebooking_open_so_the_notice_stays():
+def test_a_refused_refund_leaves_the_rebooking_open_so_the_art_28_notice_stays():
     text = "A equipe não aprovou o reembolso."
     graph, ledger, request = _offer_then_ask_for_the_refund(text)
 
     result = _decide_and_resume(graph, ledger, request, REJECT)
 
     assert result["messages"][-1].text == f"{text}\n\n{REBOOKING_NOTICE}"
+    assert CHOICE_NOTICE_DELAY not in result["messages"][-1].text
+
+
+def test_flights_offered_after_a_refused_refund_get_only_the_art_28_notice():
+    """The choice sentence offers the refund again, right after a human refused it."""
+    refund = call(
+        "request_refund",
+        booking_code="LAY001",
+        basis="DELAY",
+        justification="O passageiro pediu o reembolso.",
+    )
+    ledger = InMemoryRefundLedger()
+    script = [refund, say("A equipe não aprovou."), _offer("LAY001"), say("Estes são os voos.")]
+    graph = build_graph(_deps(_model(LAY001=script), ledger), InMemorySaver())
+    request = _pause_on_delay_5h(graph, ledger)
+    _decide_and_resume(graph, ledger, request, REJECT)
+
+    result = run_graph(graph, {"messages": [HumanMessage("Quais voos?")]}, _config())
+
+    assert any(t.startswith(FLIGHTS_OFFERED) for t in _tool_texts(result))
+    assert result["messages"][-1].text == f"Estes são os voos.\n\n{REBOOKING_NOTICE}"
 
 
 def test_a_booking_moved_in_a_later_turn_than_the_offer_gets_the_article():
@@ -933,6 +1407,77 @@ def test_a_booking_moved_in_a_later_turn_than_the_offer_gets_the_article():
     result = run_graph(graph, {"messages": [HumanMessage("O primeiro")]}, _config())
 
     assert result["messages"][-1].text == f"Pronto.\n\n{REBOOKING_NOTICE}"
+
+
+def test_a_choice_stated_in_an_earlier_turn_is_not_written_again_when_flights_are_listed():
+    """Turn 1 cites art. 21 and the refund and asks; turn 2 lists flights without citing."""
+    asked = "Pelo Art. 21 você escolhe: outro voo ou o reembolso. Qual prefere?"
+    script = [say(asked), _offer("LAY002"), say("Estes são os voos.")]
+    graph = build_graph(_deps(_model(LAY002=script)), InMemorySaver())
+    run_graph(graph, _start("cancelled"), _config())
+
+    result = run_graph(graph, {"messages": [HumanMessage("Quero outro voo")]}, _config())
+
+    assert any(t.startswith(FLIGHTS_OFFERED) for t in _tool_texts(result))
+    # Only the art. 28 rule: the refund is not offered again to a passenger who chose the flight.
+    assert result["messages"][-1].text == f"Estes são os voos.\n\n{REBOOKING_NOTICE}"
+
+
+def test_flights_listed_again_in_a_later_turn_get_no_second_choice_notice():
+    script = [_offer("LAY002"), say("Estes são os voos."), _offer("LAY002"), say("De novo.")]
+    graph = build_graph(_deps(_model(LAY002=script)), InMemorySaver())
+
+    first = run_graph(graph, _start("cancelled"), _config())
+    second = run_graph(graph, {"messages": [HumanMessage("Mostre de novo")]}, _config())
+
+    assert first["messages"][-1].text == f"Estes são os voos.\n\n{CHOICE_NOTICE_CANCELLED}"
+    assert second["messages"][-1].text == f"De novo.\n\n{REBOOKING_NOTICE}"
+
+
+def _flights_in_turn_one_state() -> dict:
+    """Turn 1 listed flights and its answer did not state the choice; turn 2 is running."""
+    booking = build_booking("cancelled", NOW)
+    shown = ToolStep(
+        turn=1,
+        duration_ms=1,
+        tool="list_rebooking_options",
+        args={"booking_code": booking.code},
+        ok=True,
+        result=f"{FLIGHTS_OFFERED} (Brasília time):\n1. VOO7001",
+    )
+    return {
+        "booking": booking.model_dump(mode="json"),
+        "messages": [
+            HumanMessage("Cancelaram meu voo."),
+            AIMessage(content="Estes são os voos."),
+            HumanMessage("Mostre de novo"),
+        ],
+        "steps": dump(shown),
+    }
+
+
+def test_flights_shown_in_an_earlier_turn_skip_the_choice_notice_whatever_was_said():
+    state = _flights_in_turn_one_state()
+    again = ToolStep(
+        turn=2,
+        duration_ms=1,
+        tool="list_rebooking_options",
+        args={},
+        ok=True,
+        result=f"{FLIGHTS_OFFERED} (Brasília time):\n1. VOO7001",
+    )
+    state["steps"] = state["steps"] + dump(again)
+
+    assert _choice_or_rebooking_notice(AIMessage(content="De novo."), state, 2) == REBOOKING_NOTICE
+
+
+def test_flights_shown_only_in_this_turn_still_get_the_choice_notice():
+    state = _flights_in_turn_one_state()
+    state["steps"][0]["turn"] = 2
+
+    notice = _choice_or_rebooking_notice(AIMessage(content="Estes são os voos."), state, 2)
+
+    assert notice == CHOICE_NOTICE_CANCELLED
 
 
 def test_the_notice_never_goes_before_the_text_or_the_reasoning_of_a_reply():
@@ -958,3 +1503,282 @@ def test_the_notice_belongs_to_the_turn_of_the_rebooking_only():
     result = run_graph(graph, {"messages": [HumanMessage("Obrigado")]}, _config())
 
     assert result["messages"][-1].text == "De nada!"
+
+
+# -- the passage of an article the code wrote (task A1.4) ---------------------------------------
+# The sentences the code adds cite articles the rule search may never have brought, so the step
+# that wrote the sentence carries the passage of each article, fetched by number.
+
+
+def _steps_in(state: dict) -> list:
+    return STEPS.validate_python(state["steps"])
+
+
+def _final_model_step(state: dict) -> ModelStep:
+    return [step for step in _steps_in(state) if isinstance(step, ModelStep)][-1]
+
+
+def _articles_of(passages) -> list[str | None]:
+    return [passage.article for passage in passages or []]
+
+
+class _NoByArticle(StaticRetriever):
+    """A retriever whose lookup by number fails, as a database that went away would."""
+
+    def by_article(self, article: str) -> RuleChunk | None:
+        raise RuntimeError("database went away")
+
+
+def test_the_approval_notice_puts_the_passage_of_its_article_on_the_policy_step():
+    ledger = InMemoryRefundLedger()
+    # Without the booking lookup: no earlier step carries art. 21, so the policy step does.
+    script = _refund_script("LAY001", "DELAY")[1:]
+    graph = build_graph(_deps(_model(LAY001=script), ledger), InMemorySaver())
+
+    state = run_graph(graph, _start("delay-5h"), _config())
+
+    (policy,) = [step for step in _steps_in(state) if isinstance(step, PolicyStep)]
+    assert policy.passages is not None
+    assert _articles_of(policy.passages) == ["21"]
+    assert policy.passages[0].heading == "Art. 21"
+    assert policy.passages[0].text.startswith("Art. 21. O transportador deverá oferecer")
+
+
+def test_the_policy_step_skips_a_passage_the_booking_lookup_already_carries():
+    graph = build_graph(_deps(_model(LAY001=_refund_script("LAY001", "DELAY"))), InMemorySaver())
+
+    state = run_graph(graph, _start("delay-5h"), _config())
+
+    steps = _steps_in(state)
+    (lookup,) = [s for s in steps if isinstance(s, ToolStep) and s.tool == "get_booking"]
+    (policy,) = [s for s in steps if isinstance(s, PolicyStep)]
+    assert _articles_of(lookup.passages) == ["21"]
+    assert policy.passages is None
+
+
+def test_a_withdrawal_notice_puts_art_11_on_the_policy_step():
+    booking = make_booking(NOW, fare_cents=90_000, purchased_hours_ago=2, departs_in_days=15)
+    graph = build_graph(
+        _deps(_model(**{booking.code: _refund_script(booking.code, "WITHDRAWAL")})),
+        InMemorySaver(),
+    )
+    start = {**_start("delay-5h"), "booking": booking.model_dump(mode="json")}
+
+    state = run_graph(graph, start, _config())
+
+    (policy,) = [step for step in _steps_in(state) if isinstance(step, PolicyStep)]
+    assert _articles_of(policy.passages) == ["11"]
+
+
+def test_a_refund_without_a_notice_leaves_the_policy_step_without_passages():
+    deps = replace(
+        _deps(_model(LAY002=_refund_script("LAY002", "CANCELLATION"))),
+        approval_limit_cents=1_000_000,
+    )
+    graph = build_graph(deps, InMemorySaver())
+
+    state = run_graph(graph, _start("cancelled"), _config())
+
+    (policy,) = [step for step in _steps_in(state) if isinstance(step, PolicyStep)]
+    assert policy.outcome == "auto"
+    assert policy.passages is None
+
+
+def test_the_choice_notice_puts_arts_21_and_28_on_the_model_step_of_the_reply():
+    graph = build_graph(
+        _deps(_model(LAY002=[_offer("LAY002"), say("Estes são os voos.")])), InMemorySaver()
+    )
+
+    state = run_graph(graph, _start("cancelled"), _config())
+
+    final = _final_model_step(state)
+    assert _articles_of(final.passages) == ["21", "28"]
+    assert final.passages is not None
+    assert final.passages[1].text.startswith("Art. 28. A reacomodação será gratuita")
+    # Only the reply that carries the notice has them: the step that asked for the flights has none.
+    asking = [step for step in _steps_in(state) if isinstance(step, ModelStep)][0]
+    assert asking.passages is None
+
+
+def test_the_rebooking_notice_puts_art_28_on_the_model_step():
+    script = [_offer("LAY002"), _rebook("LAY002"), say("Pelo Art. 21, a escolha é sua.")]
+    graph = build_graph(_deps(_model(LAY002=script)), InMemorySaver())
+
+    state = run_graph(graph, _start("cancelled"), _config())
+
+    assert _articles_of(_final_model_step(state).passages) == ["28"]
+
+
+def test_an_answer_that_needs_no_notice_has_no_passages_on_its_model_step():
+    text = "Art. 21: você escolhe o reembolso ou um voo sem custo (Art. 28)."
+    graph = build_graph(_deps(_model(LAY002=[_offer("LAY002"), say(text)])), InMemorySaver())
+
+    state = run_graph(graph, _start("cancelled"), _config())
+
+    assert _final_model_step(state).passages is None
+
+
+def test_an_article_an_earlier_search_already_brought_is_not_attached_again():
+    script = [
+        call("search_rules", query="atraso de voo superior a quatro horas reacomodação"),
+        _offer("LAY002"),
+        say("Estes são os voos."),
+    ]
+    graph = build_graph(_deps(_model(LAY002=script)), InMemorySaver())
+
+    state = run_graph(graph, _start("cancelled"), _config())
+
+    search = next(step for step in _steps_in(state) if isinstance(step, ToolStep))
+    found = set(_articles_of(search.passages))
+    assert {"21"} <= found
+    final = _final_model_step(state)
+    expected = [article for article in ("21", "28") if article not in found]
+    assert _articles_of(final.passages) == expected
+    assert "21" not in _articles_of(final.passages)
+
+
+def test_an_article_found_in_an_earlier_turn_is_not_attached_again():
+    script = [_offer("LAY002"), say("Qual voo?"), _rebook("LAY002"), say("Pronto.")]
+    graph = build_graph(_deps(_model(LAY002=script)), InMemorySaver())
+    run_graph(graph, _start("cancelled"), _config())
+
+    state = run_graph(graph, {"messages": [HumanMessage("O primeiro")]}, _config())
+
+    models = [step for step in _steps_in(state) if isinstance(step, ModelStep)]
+    # Turn 1 wrote the choice notice (21 and 28); turn 2 writes art. 28 again, already attached.
+    assert [_articles_of(step.passages) for step in models if step.turn == 1][-1] == ["21", "28"]
+    assert [step.passages for step in models if step.turn == 2][-1] is None
+
+
+def test_a_lookup_that_fails_still_ends_the_turn_with_the_notice_and_no_passages(caplog):
+    deps = replace(
+        _deps(_model(LAY002=[_offer("LAY002"), say("Estes são os voos.")])),
+        retriever=_NoByArticle(SAMPLE_RULES),
+    )
+    graph = build_graph(deps, InMemorySaver())
+
+    with caplog.at_level("ERROR", logger="layover.agent.nodes"):
+        state = run_graph(graph, _start("cancelled"), _config())
+
+    assert state["messages"][-1].text == f"Estes são os voos.\n\n{CHOICE_NOTICE_CANCELLED}"
+    assert _final_model_step(state).passages is None
+    assert any(record.exc_info for record in caplog.records)
+
+
+def test_a_failing_lookup_does_not_break_the_approval_pause():
+    deps = replace(
+        _deps(_model(LAY001=_refund_script("LAY001", "DELAY"))),
+        retriever=_NoByArticle(SAMPLE_RULES),
+    )
+    graph = build_graph(deps, InMemorySaver())
+
+    state = run_graph(graph, _start("delay-5h"), _config())
+
+    assert graph.get_state(_config()).next == ("human_approval",)
+    (policy,) = [step for step in _steps_in(state) if isinstance(step, PolicyStep)]
+    assert policy.passages is None
+    assert "Art. 21" in graph.get_state(_config()).values["messages"][-1].text
+
+
+def test_an_article_the_store_does_not_have_is_skipped():
+    only_28 = [chunk for chunk in SAMPLE_RULES if chunk.article == "28"]
+    deps = replace(
+        _deps(_model(LAY002=[_offer("LAY002"), say("Estes são os voos.")])),
+        retriever=StaticRetriever(only_28),
+    )
+    graph = build_graph(deps, InMemorySaver())
+
+    state = run_graph(graph, _start("cancelled"), _config())
+
+    assert _articles_of(_final_model_step(state).passages) == ["28"]
+
+
+# -- the passage of Art. 29 on a paid refund ------------------------------------------------------
+
+
+def test_an_executed_refund_puts_the_passage_of_art_29_on_the_refund_step():
+    ledger = InMemoryRefundLedger()
+    graph = build_graph(
+        _deps(_model(LAY001=_refund_script("LAY001", "DELAY")), ledger), InMemorySaver()
+    )
+    request = _pause_on_delay_5h(graph, ledger)
+
+    state = _decide_and_resume(graph, ledger, request, APPROVE)
+
+    (refund,) = [step for step in _steps_in(state) if isinstance(step, RefundStep)]
+    assert refund.outcome == "executed"
+    assert _articles_of(refund.passages) == ["29"]
+    assert refund.passages is not None
+    assert refund.passages[0].text.startswith("Art. 29")
+
+
+def test_an_automatic_refund_puts_art_29_on_the_refund_step():
+    graph = build_graph(
+        _deps(_model(LAY003=_refund_script("LAY003", "WITHDRAWAL"))), InMemorySaver()
+    )
+
+    state = run_graph(graph, _start("withdrawal-24h"), _config())
+
+    (refund,) = [step for step in _steps_in(state) if isinstance(step, RefundStep)]
+    assert _articles_of(refund.passages) == ["29"]
+
+
+def test_art_29_is_not_attached_again_when_a_search_already_brought_it():
+    script = [
+        call("search_rules", query="prazo para receber o reembolso em até 7 dias"),
+        *_refund_script("LAY003", "WITHDRAWAL"),
+    ]
+    graph = build_graph(_deps(_model(LAY003=script)), InMemorySaver())
+
+    state = run_graph(graph, _start("withdrawal-24h"), _config())
+
+    search = next(step for step in _steps_in(state) if isinstance(step, ToolStep))
+    assert "29" in _articles_of(search.passages)
+    (refund,) = [step for step in _steps_in(state) if isinstance(step, RefundStep)]
+    assert refund.passages is None
+
+
+def test_a_failed_refund_has_no_passages():
+    ledger = InMemoryRefundLedger()
+    graph = build_graph(
+        _deps(_model(LAY001=_refund_script("LAY001", "DELAY")), ledger), InMemorySaver()
+    )
+    request = _pause_on_delay_5h(graph, ledger)
+
+    state = _decide_and_resume(graph, ledger, request, {"approved": False, "note": "no"})
+
+    assert not [step for step in _steps_in(state) if isinstance(step, RefundStep)]
+
+
+def test_a_lookup_that_fails_does_not_break_the_payment(caplog):
+    ledger = InMemoryRefundLedger()
+    deps = replace(
+        _deps(_model(LAY003=_refund_script("LAY003", "WITHDRAWAL")), ledger),
+        retriever=_NoByArticle(SAMPLE_RULES),
+    )
+    graph = build_graph(deps, InMemorySaver())
+
+    with caplog.at_level("ERROR", logger="layover.agent.nodes"):
+        state = run_graph(graph, _start("withdrawal-24h"), _config())
+
+    (refund,) = [step for step in _steps_in(state) if isinstance(step, RefundStep)]
+    assert refund.outcome == "executed"
+    assert refund.passages is None
+    assert len(ledger.list(RefundStatus.EXECUTED)) == 1
+
+
+def test_an_already_paid_answer_puts_the_passage_of_art_29_on_the_policy_step():
+    ledger = PayThenCrashLedger()
+    script = _refund_twice_script("LAY003", "WITHDRAWAL")
+    graph = build_graph(_deps(_model(LAY003=script), ledger), InMemorySaver())
+    with pytest.raises(RuntimeError, match="died after paying"):
+        run_graph(graph, _start("withdrawal-24h"), _config())
+
+    state = run_graph(graph, {"messages": [HumanMessage(content="E o meu reembolso?")]}, _config())
+
+    already = [
+        step
+        for step in _steps_in(state)
+        if isinstance(step, PolicyStep) and step.outcome == "already_paid"
+    ]
+    assert [_articles_of(step.passages) for step in already] == [["29"]]

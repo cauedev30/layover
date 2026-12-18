@@ -75,8 +75,8 @@ def test_delay_5h_records_the_search_the_policy_and_after_approving_the_approval
         (1, "approval", True),
         (1, "refund", "executed"),
         (1, "model", ()),
-        (2, "model", ("search_rules",)),
-        (2, "tool", "search_rules"),
+        (2, "model", ("request_refund",)),
+        (2, "policy", "denied"),
         (2, "model", ()),
     ]
     search = steps[3]
@@ -96,11 +96,10 @@ def test_delay_5h_records_the_search_the_policy_and_after_approving_the_approval
     refund = steps[7]
     assert isinstance(refund, RefundStep)
     assert refund.amount_cents == 124_000
-    deadline_search = steps[10]  # the second line: how long until the money arrives
-    assert isinstance(deadline_search, ToolStep)
-    assert deadline_search.ok
-    assert deadline_search.passages
-    assert deadline_search.passages[0].article == "29"
+    # The second line asks to be paid again: the code refuses, by the airline's rule (no article).
+    again = steps[10]
+    assert isinstance(again, PolicyStep)
+    assert (again.eligible, again.denial, again.article) == (False, "ALREADY_REFUNDED", None)
 
 
 def test_delay_40min_records_a_denied_policy_with_the_reason_and_no_approval():
@@ -139,7 +138,7 @@ def test_withdrawal_24h_records_an_automatic_policy_and_the_refund_with_no_appro
         ("refund", "executed"),
         ("model", None),
         ("model", None),
-        ("tool", None),
+        ("policy", "denied"),
         ("model", None),
     ]
     assert [step.turn for step in steps] == [1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2]
@@ -151,7 +150,11 @@ def test_cancelled_records_the_rebooking_tools():
 
     tools = [step.tool for step in steps if isinstance(step, ToolStep)]
     assert tools == ["get_booking", "search_rules", "list_rebooking_options", "rebook"]
-    others = [step for step in steps if isinstance(step, ToolStep) and step.tool != "search_rules"]
+    others = [
+        step
+        for step in steps
+        if isinstance(step, ToolStep) and step.tool not in ("search_rules", "get_booking")
+    ]
     assert others and all(step.passages is None for step in others)
     assert not any(isinstance(step, (PolicyStep, ApprovalStep, RefundStep)) for step in steps)
 
@@ -359,6 +362,9 @@ def test_a_long_result_and_a_long_passage_are_cut():
         def search(self, query: str, k: int = 4) -> list[RuleChunk]:
             return [chunk]
 
+        def by_article(self, article: str) -> RuleChunk | None:
+            return None
+
     model = ScriptedChatModel(
         scripts={"LAY001": [call("search_rules", query="atraso"), say("Certo.")]}
     )
@@ -372,6 +378,21 @@ def test_a_long_result_and_a_long_passage_are_cut():
     (passage,) = tool.passages
     assert len(passage.text) == MAX_PASSAGE_CHARS and passage.text.endswith("…")
     assert (passage.article, passage.heading) == ("21", "Art. 21")
+
+
+def test_the_get_booking_step_carries_the_art_21_passage_the_code_fetched():
+    model = ScriptedChatModel(
+        scripts={"LAY002": [call("get_booking", booking_code="LAY002"), say("Certo.")]}
+    )
+    graph = build_graph(_deps(model), InMemorySaver())
+
+    steps = _steps_of(run_graph(graph, _start("cancelled"), _config()))
+
+    tool = next(step for step in steps if isinstance(step, ToolStep))
+    assert tool.tool == "get_booking" and tool.ok is True
+    assert "Under Art. 21, II of Resolution 400" in tool.result
+    assert tool.passages is not None
+    assert [passage.article for passage in tool.passages] == ["21"]
 
 
 def test_cut_leaves_a_short_text_alone_and_is_idempotent():
@@ -392,8 +413,14 @@ def test_a_search_that_finds_nothing_is_ok_with_no_passages_and_one_that_fails_h
         def search(self, query: str, k: int = 4) -> list[RuleChunk]:
             return []
 
+        def by_article(self, article: str) -> RuleChunk | None:
+            return None
+
     class Broken:
         def search(self, query: str, k: int = 4) -> list[RuleChunk]:
+            raise RuntimeError("database went away")
+
+        def by_article(self, article: str) -> RuleChunk | None:
             raise RuntimeError("database went away")
 
     for retriever, expected in ((Empty(), []), (Broken(), None)):

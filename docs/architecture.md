@@ -118,6 +118,16 @@ The `get_booking` result also gives the model the current time (from `Deps.clock
 and, for a delayed flight, both the scheduled and the expected departure, so it never has to guess
 what "now" is.
 
+It also states the art. 21 choice, written by the code from `choice_article`: for a still-CONFIRMED
+booking on a cancelled flight or a delay over 4 hours, "the passenger chooses between rebooking, a
+refund and another means of transport"; for a shorter delay, that it gives no Art. 21 choice (it
+requires more than 4 hours). Once a human has refused a refund in the conversation, the sentence says
+instead that the refund was refused by our team, not to offer it again, and that rebooking is still
+possible. The passage of
+the article is fetched by number and travels with the tool step (`notice_passages`), so the article
+badge opens it and the evals file it as attached; an article a step already carries is not fetched
+again. A failed lookup is logged and the tool still answers.
+
 ### Broken tool calls
 
 A tool call whose JSON arguments do not parse arrives in the reply's `invalid_tool_calls`, not in
@@ -252,12 +262,21 @@ Amounts and flight times in the answers are copied from what the system returned
 The scripts tell the story the real model tells. With the real model the two refund cases are solved on
 the passenger's first line ("quero meu dinheiro de volta" already is the choice), so `delay-5h` and
 `withdrawal-24h` ask for the refund at once: `delay-5h` pauses for a human on line 1 (the code writes the notice,
-with the right and its article) and `withdrawal-24h` is paid on the spot. Their second suggested line, "Em quanto
-tempo recebo o dinheiro de volta?", comes after the refund and is answered from Art. 29 alone, conditionally
-("Quando o reembolso é aprovado, ..."), because in `delay-5h` a human may have rejected it. A message sent while
-the refund waits is a `409 awaiting_approval`, so a client (or `scripts/kill_test.py`) sends only the first line
-to reach the pause. The search for Art. 29 finds it first with both retrievers (the keyword one and the hashing
-one; `tests/agent/test_scripts.py`).
+with the right and its article) and `withdrawal-24h` is paid on the spot. Their second suggested line, "Ainda não caiu, pode
+pagar de novo?", comes after the refund: the script asks for the refund again, `check_refund` refuses it (a booking
+is refunded once, the airline's rule, no article) and the script answers that the refund was already approved and
+cannot be paid again, with the deadline of Art. 29 (its passage came with the first refund's step). A message sent
+while the refund waits is a `409 awaiting_approval`, so a client (or `scripts/kill_test.py`) sends only the first
+line to reach the pause.
+
+Each suggested line also has a moment (`When` in `domain/scenarios.py`): `start`, `flights_listed` (a flight list was
+shown and the booking is still `CONFIRMED`) or `refund_done` (the booking is `REFUNDED`). The conversation view's
+`suggested_messages` holds only the next line, and only when its moment has come, so "Pode ser o primeiro voo." waits
+for the list, and after a refund a human rejected the second line never shows (`demo.py` skips it too).
+"Next" means the first suggested line whose text the passenger has not sent yet (trimmed), not a count of
+messages: in `live` mode the model may ask first, and the passenger's own words before the moment of a line
+do not use it up (`due_suggestions` takes the texts the passenger sent; the demo does the same). The opener counts as said
+as soon as the passenger sent any message, even in their own words, so it is never offered again.
 
 `agent/demo.py` plays one scenario against the real graph with an in-memory checkpointer and ledger.
 When the graph pauses, it records the human's decision in the ledger and resumes, as the service will.
@@ -300,9 +319,9 @@ model step (zero in `scripted` mode, like the conversation's usage).
 
 | `kind` | Node | What it records |
 |---|---|---|
-| `model` | `agent` | tokens in and out, the names of the tools asked for, and `limited` (the turn's call limit, the deadline or an exhausted credit stopped it: no call, zero tokens; the panel's row says "Parou no limite") |
+| `model` | `agent` | tokens in and out, the names of the tools asked for, and `limited` (the turn's call limit, the deadline or an exhausted credit stopped it: no call, zero tokens; the panel's row says "Parou no limite"), and `passages` when the code added a choice or rebooking notice to the reply: the passage of each article the notice cites, fetched by number (`Retriever.by_article`, no embedding), except an article an earlier step already carries |
 | `tool` | `tools` (or `agent`) | one per call: tool, arguments, `ok`, the result (cut at 600 characters) and, for `search_rules`, the passages (article, heading, text cut at 400). `ok` is false for a refused call: bad arguments, an unknown tool, `request_refund` next to another tool, a search past the deadline. A call whose JSON the provider could not parse is answered by `agent`, so its step says `node="agent"` |
-| `policy` | `check_refund` | the verdict: booking, basis, eligibility, denial, amount, article, the approval limit, and `outcome` (`denied`, `auto`, `needs_approval`, `already_paid`, `invalid`). The fields come from `RefundAssessment` and the request, never from the tool text |
+| `policy` | `check_refund` | the verdict: booking, basis, eligibility, denial, amount, article, the approval limit, and `outcome` (`denied`, `auto`, `needs_approval`, `already_paid`, `invalid`). The fields come from `RefundAssessment` and the request, never from the tool text. When the code wrote the approval notice, `passages` holds the passage of its article, fetched by number, so the badge under the answer opens it |
 | `approval` | `human_approval` | `approved`, the human's `note` as given, and `waited_seconds` |
 | `refund` | `execute_refund` | the amount and `outcome` (`executed`, `replayed` when the ledger had already paid it, `failed`) |
 
@@ -342,18 +361,26 @@ change was checked with `demo --live` on `delay-5h`, three runs in a row.
   days to the policy's constants. For a withdrawal the sentence counts the 24 hours "do recebimento do
   comprovante da compra", as Art. 11 does. Why: the first evals (8.5) scored the approval cases 0 on citation and correctness, because the
   last words the passenger read named neither the right nor the article.
-- **The article of a rebooking is written by the code too.** The model writes its own search, and when art. 28 does not
-  come back it cites only art. 21: the same code scored 0.96 and 0.79 on citation on the same day (2026-12-15). When a
-  turn offered flights or moved the booking, the `agent` node adds "Pelo Art. 28 da Resolução 400, a reacomodação é
-  gratuita." (`rebooking_notice`, with the policy's `ART_REBOOKING`) to the answer that ends it, unless the answer already
-  cites the article. A refused rebooking, a turn without flights and a turn that paid a refund get nothing; after a refund that was
-  refused the booking can still be moved, so the sentence stays. The cost: when the search did not bring art. 28, the panel has no passage to open for it.
+- **The article of a rebooking, and the passenger's choice, are written by the code too.** The model writes its own search, and when art. 28 does not
+  come back it cites only art. 21: the same code scored 0.96 and 0.79 on citation on the same day (2026-12-15). Art. 21 says the airline
+  offers rebooking, refund and another transport and the passenger chooses, and the agent listed flights on a cancelled flight without
+  saying so. When a turn showed flights and the booking is still confirmed, the `agent` node adds `choice_notice` ("Pelo Art. 21, II da
+  Resolução 400, a escolha é sua: posso trocar seu voo por um dos voos disponíveis, sem custo (Art. 28), ou pedir o reembolso da passagem ...") with the article from the policy's `choice_article`
+  (II for a cancellation, I for a delay over 4 hours), unless the choice was already given: this answer, or an earlier agent message of the conversation, cites art. 21 and names the refund ("reembols...", "devolução" or "dinheiro de volta"), or an earlier turn already showed flights (a passenger who asks for flights again has chosen; offering the refund again is the repetition the prompt forbids). That sentence carries
+  art. 28 too, so there is never a second notice. When the answer already says the choice, or the turn moved the booking, the older rule
+  stays: "Pelo Art. 28 da Resolução 400, a reacomodação é gratuita." (`rebooking_notice`) unless the answer cites art. 28. A refused
+  rebooking, a turn without flights and a turn that paid a refund get nothing. After a refund that a human refused (in any turn of the
+  conversation) the booking can still be moved, but the choice sentence would offer the refund again right after the refusal, so only
+  the art. 28 sentence is written. The cost: when the search did not bring art. 28, the panel has no passage to open for it.
 - **Another subject gets one line.** The prompt said how to answer and never about what, so the agent gave advice on API
   keys. It now says that the subject is the trip, and that a greeting, a thank-you or a complaint is not another subject.
   One rule in the prompt, not a second model that filters each message: that would add a call to every turn.
 - **The paid answer says amount, article and deadline.** "Diga apenas o que o sistema respondeu" made it one
   bare line with no article. It now names the amount the system confirmed, the article and, if found, the
-  deadline with its article (Art. 29).
+  deadline with its article (Art. 29). The tool result (`_refund_sent_text`) names the date of the *request* (never as the
+  approval date: a human may decide days later) and the due date, and tells the model to apologise, with no new date, when the
+  7 days have already passed at payment time. The code fetches the Art. 29 passage by number and attaches it to the `RefundStep`
+  (or to the `PolicyStep` of an already-paid answer), so its badge opens a passage.
 - **Cite the article that grants the right.** In 2 of 3 runs the model cited the article on how a refund is
   paid (Art. 30) as the basis. The prompt describes which article to cite instead of naming it, so "never cite
   an article the search did not return" still holds.
@@ -484,7 +511,7 @@ What the screen does with the demo's limits (see "The demo's limits"):
   conversation is empty it is a card (`FirstMessage`, "Comece com esta mensagem:") with one button,
   "Enviar mensagem". From the second line on, the one action is a button with the next line under the label
   "Próxima fala do roteiro". The composer says "Esperando a sua decisão" while a refund waits,
-  "O agente está trabalhando" while the agent runs with no line left to offer, and "Fim do roteiro." with a link,
+  "O agente está trabalhando" while the agent runs (no line shows while it works, so a line never shows disabled), and "Fim do roteiro." with a link,
   "Trocar de caso", when no line is left (the same link is at the top of the page). A `live` conversation keeps the
   `Composer`, with the line as a shortcut; its first line is also the card, with the text field under it. The banner
   under the header (`ModeBanner`) says the conversation follows a script and asks for the suggested line; it does

@@ -17,9 +17,9 @@ Scenario ids: `delay-5h` (LAY001), `cancelled` (LAY002), `withdrawal-24h` (LAY00
 
 | Rule | Article | Literal excerpt (Portuguese) | Where the project uses it |
 |---|---|---|---|
-| Delay over 4 hours: the passenger chooses the alternative | Art. 21, caput + inciso I | "O transportador deverá oferecer as alternativas de reacomodação, reembolso e execução do serviço por outra modalidade de transporte, devendo a escolha ser do passageiro, nos seguintes casos: I - atraso de voo por mais de quatro horas em relação ao horário originalmente contratado;" | policy: `assess_refund` with `RefundBasis.DELAY` and `Denial.DELAY_NOT_OVER_4H`. Evals: `delay-5h` (right), `delay-40min` (no right). |
+| Delay over 4 hours: the passenger chooses the alternative | Art. 21, caput + inciso I | "O transportador deverá oferecer as alternativas de reacomodação, reembolso e execução do serviço por outra modalidade de transporte, devendo a escolha ser do passageiro, nos seguintes casos: I - atraso de voo por mais de quatro horas em relação ao horário originalmente contratado;" | policy: `assess_refund` with `RefundBasis.DELAY` and `Denial.DELAY_NOT_OVER_4H`. `get_booking` (the code states the choice in the booking lookup, with the article's passage). Evals: `delay-5h` (right), `delay-40min` (no right). |
 | Delay known in advance to exceed 4 hours: offer the alternatives at once | Art. 21, parágrafo único | "As alternativas previstas no caput deste artigo deverão ser imediatamente oferecidas aos passageiros quando o transportador dispuser antecipadamente da informação de que o voo atrasará mais de 4 (quatro) horas em relação ao horário originalmente contratado." | Agent behaviour: offer the choices without waiting. Evals: `delay-5h` answer text. |
-| Cancellation or service interruption | Art. 21, caput + inciso II | "II - cancelamento de voo ou interrupção do serviço;" | policy: `RefundBasis.CANCELLATION` and `assess_rebooking`. Evals: `cancelled`. |
+| Cancellation or service interruption | Art. 21, caput + inciso II | "II - cancelamento de voo ou interrupção do serviço;" | policy: `RefundBasis.CANCELLATION` and `assess_rebooking`. `get_booking` (the code states the choice in the booking lookup, with the article's passage). Evals: `cancelled`. |
 | Missed connection caused by the airline (not in the four scenarios) | Art. 21, inciso IV | "IV - perda de voo subsequente pelo passageiro, nos voos com conexão, inclusive nos casos de troca de aeroportos, quando a causa da perda for do transportador." | Not used. Listed so nobody invents a number later. |
 | Withdrawal within 24 hours of purchase | Art. 11, caput | "O usuário poderá desistir da passagem aérea adquirida, sem qualquer ônus, desde que o faça no prazo de até 24 (vinte e quatro) horas, a contar do recebimento do seu comprovante." | policy: `RefundBasis.WITHDRAWAL`, `Denial.WITHDRAWAL_WINDOW_EXPIRED`. Evals: `withdrawal-24h`. |
 | Withdrawal condition: how far ahead of the flight the purchase was made | Art. 11, parágrafo único | "A regra descrita no caput deste artigo somente se aplica às compras feitas com antecedência igual ou superior a 7 (sete) dias em relação à data de embarque." | policy: `Denial.WITHDRAWAL_TOO_CLOSE_TO_DEPARTURE`. Evals: `withdrawal-24h` (flight in 15 days passes). |
@@ -30,7 +30,7 @@ Scenario ids: `delay-5h` (LAY001), `cancelled` (LAY002), `withdrawal-24h` (LAY00
 | Assistance can be waived if the passenger takes a refund or a self-chosen rebooking | Art. 27, § 3º | "O transportador poderá deixar de oferecer assistência material quando o passageiro optar pela reacomodação em voo próprio do transportador a ser realizado em data e horário de conveniência do passageiro ou pelo reembolso integral da passagem aérea." | Agent answers: after the passenger picks a refund, assistance is no longer owed. |
 | Assistance for residents of the origin city | Art. 27, § 1º | "O transportador poderá deixar de oferecer hospedagem ao passageiro residente na localidade do aeroporto de origem, devendo assegurar, gratuitamente, o transporte de ida e volta entre o aeroporto e a residência do passageiro." | Agent answers (optional detail). |
 | Rebooking: free, first opportunity, own or third-party flight, or own flight on the passenger's chosen date | Art. 28, caput + incisos I e II | "A reacomodação será gratuita, não se sobreporá aos contratos de transporte já firmados e terá precedência em relação à celebração de novos contratos de transporte, devendo ser feita, à escolha do passageiro, nos seguintes termos: I - em voo próprio ou de terceiro para o mesmo destino, na primeira oportunidade; ou II - em voo próprio do transportador a ser realizado em data e horário de conveniência do passageiro." | policy: `assess_rebooking`, `apply_rebooking`. Evals: `cancelled` (agent rebooks), `delay-5h` (alternative offered). |
-| Refund deadline | Art. 29, caput | "O prazo para o reembolso será de 7 (sete) dias, a contar da data da solicitação feita pelo passageiro, devendo ser observados os meios de pagamento utilizados na compra da passagem aérea." | Agent answers and the approval-queue text. The second suggested line of `delay-5h` and `withdrawal-24h` ("Em quanto tempo recebo o dinheiro de volta?") is answered from this article alone: 7 days from the request, observing the means of payment of the purchase; the scripted answer is conditional ("Quando o reembolso é aprovado, ..."), since in `delay-5h` a human may have rejected the refund. Evals: informative case on refund deadline. The fake airline records the promised date, no real payment. |
+| Refund deadline | Art. 29, caput | "O prazo para o reembolso será de 7 (sete) dias, a contar da data da solicitação feita pelo passageiro, devendo ser observados os meios de pagamento utilizados na compra da passagem aérea." | Agent answers and the approval-queue text. The second suggested line of `delay-5h` and `withdrawal-24h` ("Ainda não caiu, pode pagar de novo?", offered only once the refund is paid) is answered with this article: the booking was already approved and sent for payment, it is refunded once (the airline's rule, no article), and the money arrives 7 days from the request, by the means of payment of the purchase. Evals: informative case on refund deadline. The fake airline records the promised date, no real payment: the tool result after an executed refund says it was approved and sent for payment, with the request date and the date 7 days on (`REFUND_DEADLINE_DAYS`), and tells the model not to say the money was received. |
 | Refund returns airport fees and government charges in full | Art. 29, parágrafo único | "Nos casos de reembolso, os valores previstos no art. 4º, § 1º, incisos II e III, desta Resolução, deverão ser integralmente restituídos." | `amount_cents` is the full fare in the scenarios (see "Check of the four scenarios"). |
 | Refund after delay, cancellation or interruption: full if asked at the origin airport; proportional if the trip already made is useful | Art. 30, incisos I e II | "I - integral, se solicitado no aeroporto de origem, de escala ou conexão, assegurado, nestes 2 (dois) últimos casos, o retorno ao aeroporto de origem; II - proporcional ao trecho não utilizado, se o deslocamento já realizado aproveitar ao passageiro." | Not modelled: the scenarios are single-leg and the project always refunds in full. Mention only if a test asks. |
 | Refund as credit needs the passenger's agreement | Art. 31, caput | "O reembolso poderá ser feito em créditos para a aquisição de passagem aérea, mediante concordância do passageiro." | Agent must not push credit as the default. |
@@ -42,6 +42,18 @@ Scenario ids: `delay-5h` (LAY001), `cancelled` (LAY002), `withdrawal-24h` (LAY00
 | Carry-on allowance | Art. 14, caput | "O transportador deverá permitir uma franquia mínima de 10 (dez) quilos de bagagem de mão por passageiro de acordo com as dimensões e a quantidade de peças definidas no contrato de transporte." | Informative questions only. |
 
 The approval limit of R$ 500,00 is **not** an ANAC rule. It is a project rule (spec). It has no article.
+
+## The airline's own rules (not Resolution 400)
+
+The fictional airline adds a few rules of its own. The agent states them as the company's rules and **cites no article
+for them**; the eval judge lists them as exceptions to faithfulness (`src/layover/evals/judge.py`).
+
+| Rule | Where the project uses it |
+|---|---|
+| A refund above R$ 500,00 waits for a person of the team; R$ 500,00 exactly is paid at once. | `Settings.refund_approval_limit_cents`; the approval notice. |
+| The 24 hours of art. 11 count from the purchase (the receipt is issued at purchase). | policy: `assess_refund` with `RefundBasis.WITHDRAWAL`. |
+| A booking is refunded once, and a rebooked booking is no longer refunded (nor a refunded one rebooked). | policy: `Denial.ALREADY_REFUNDED`, `Denial.ALREADY_REBOOKED` (`article` is `None`); the model is told it is the company's rule. |
+| Another means of transport (the third choice of art. 21) is arranged at the airline's desk at the airport: the chat only rebooks and refunds. | `choice_notice` in `src/layover/agent/nodes.py`; the prompt. |
 
 ## Boundaries
 
@@ -91,6 +103,12 @@ All answers come from the literal text above.
 7. **Refund at the exact R$ 500,00 limit (project rule).** The spec says approval is needed "acima" (above), so the project
    assumes strictly greater: `amount_cents > approval_limit_cents` requires approval, and a value exactly at the limit
    is auto-approved. ANAC has no such limit. The plan's test "valor exatamente no limite não pede aprovação" matches.
+
+8. **"Already rebooked" and "already refunded" are the airline's rule, not an article.** A booking changes once: after a
+   rebooking there is no refund, and after a refund there is no rebooking. Resolution 400 has no such rule (Art. 21, II
+   gives the right to choose between rebooking and refund, and does not say it can be used twice), so the policy denies
+   with `ALREADY_REBOOKED` / `ALREADY_REFUNDED` and **no article** (`article` is `None`). The agent says it is the
+   airline's own rule and cites nothing.
 
 ## Check of the four scenarios
 

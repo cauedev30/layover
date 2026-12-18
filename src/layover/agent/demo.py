@@ -49,12 +49,14 @@ from layover.agent.tools import (
     REFUND_EXECUTED,
     REFUND_FAILED,
     REFUND_REJECTED,
+    flights_were_listed,
     format_brl,
 )
 from layover.bootstrap import bootstrap
 from layover.config import Mode, Settings, get_settings
+from layover.domain.models import BookingStatus
 from layover.domain.refunds import InMemoryRefundLedger, RefundRequest
-from layover.domain.scenarios import build_booking, list_scenarios
+from layover.domain.scenarios import build_booking, due_suggestions, list_scenarios
 from layover.rag.types import Retriever
 from layover.service import (
     ConversationService,
@@ -238,6 +240,10 @@ def play(
         steps_shown = len(state["steps"])
 
     for position, line in enumerate(scenario.suggested_messages):
+        # As in the web app: a line whose moment has not come is not said (after a rejected
+        # refund there is no "Ainda não caiu, pode pagar de novo?").
+        if position > 0 and not _offered(scenario_id, line, state):
+            continue
         emit("")
         for text in _wrap("Passageiro:", line):
             emit(text)
@@ -276,6 +282,14 @@ def play(
     return Outcome(state=state, ledger=ledger, paused=paused)
 
 
+def _offered(scenario_id: str, line: str, state: dict) -> bool:
+    """Whether the passenger's `line` is on offer now, from the graph's state."""
+    status = BookingStatus(state["booking"]["status"])
+    said = [m.text for m in state["messages"] if isinstance(m, HumanMessage)]
+    flights_listed = flights_were_listed(state["messages"])
+    return line in due_suggestions(scenario_id, said, status, flights_listed=flights_listed)
+
+
 def _call_lines(call: str, args: dict, result: str | None) -> list[str]:
     shown = ", ".join(f"{key}={value!r}" for key, value in args.items())
     lines = _wrap("  -> ferramenta:", f"{call}({shown})")
@@ -299,7 +313,8 @@ def _step_lines(step: Step | ModelStepView) -> list[str]:
         result: str | None = None
         if step.outcome == "denied":
             reason = DENIAL_TEXT.get(step.denial, "the booking is not eligible")
-            result = f"{REFUND_DENIED}: {reason} ({step.article})."
+            cited = f" ({step.article})" if step.article else ""
+            result = f"{REFUND_DENIED}: {reason}{cited}."
         elif step.outcome == "already_paid":
             result = (
                 f"{REFUND_EXECUTED}: {format_brl(step.amount_cents or 0)} was already refunded "

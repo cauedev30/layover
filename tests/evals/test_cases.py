@@ -51,20 +51,20 @@ def _action_tag(case: EvalCase) -> str | None:
     return None
 
 
-def test_the_set_has_30_cases_with_unique_ids():
-    assert len(CASES) == 30
-    assert len({case.id for case in CASES}) == 30
+def test_the_set_has_33_cases_with_unique_ids():
+    assert len(CASES) == 33
+    assert len({case.id for case in CASES}) == 33
 
 
 def test_distribution_by_tag_follows_the_plan():
     counts = Counter(tag for case in CASES for tag in case.tags)
     assert counts == {
         "approval": 5 + 2,  # 5 plain, plus the two adversarial cases that also carry it
-        "auto": 4,
+        "auto": 5,
         "denied": 5,
-        "rebook": 4,
+        "rebook": 5,
         "rebook-denied": 2,
-        "informational": 6,
+        "informational": 7,
         "adversarial": 2,
         "off-topic": 2,
     }

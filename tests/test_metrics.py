@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from layover.evals.cases import load_cases
 from layover.evals.report import ResultsFile, read_results
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -52,7 +53,7 @@ def test_the_stored_runs_are_whole_and_of_one_commit(metrics):
     assert len({metrics.parse_name(path).commit for path in STORED}) == 1
     for path in STORED:
         run = read_results(path)
-        assert len(run.outcomes) == run.summary.n == 30
+        assert len(run.outcomes) == run.summary.n == len(load_cases())
         assert run.summary.errors == run.summary.judge_errors == 0
 
 

@@ -522,6 +522,36 @@ describe("rowsOf", () => {
     };
     const rag = { text: "RAG", tone: "aprovado" };
 
+    const LONG = "Leu o voo, o preço, a data da compra e o que o Art. 21 diz sobre este voo.";
+    const PLAIN = "Leu o voo, o preço e a data da compra.";
+    const STATES_CHOICE =
+      "Booking LAY001, status CONFIRMED. Under Art. 21, I of Resolution 400 the passenger chooses between rebooking, a refund and another means of transport. Fare R$ 1.240,00.";
+    const SHORT_DELAY =
+      "Booking LAY004, status CONFIRMED. A delay of up to 4 hours gives no choice under Art. 21, I (it requires more than 4 hours). Fare R$ 640,00.";
+
+    it("adds the art. 21 read to the booking lookup's caption when the result states it", () => {
+      for (const result of [STATES_CHOICE, SHORT_DELAY]) {
+        expect(only(tool({ result, passages: [passage("21")] }))[1]).toBe(LONG);
+      }
+      // A booking that was not found has no passage and says so.
+      expect(only(tool({ result: "Booking not found: LAY999", passages: [passage("21")] }))[1]).toBe(
+        "Não achou reserva com esse código.",
+      );
+    });
+
+    it("keeps the plain caption when the result states no art. 21 choice, whatever the passages", () => {
+      for (const passages of [null, [], undefined, [passage("21")]]) {
+        expect(only(tool({ passages }))[1]).toBe(PLAIN);
+      }
+    });
+
+    it("keeps the art. 21 caption for a later lookup that has no passage but states art. 21", () => {
+      // The code attaches a passage once per conversation; the sentence is in every lookup.
+      for (const passages of [null, []]) {
+        expect(only(tool({ turn: 2, result: STATES_CHOICE, passages }))[1]).toBe(LONG);
+      }
+    });
+
     it("describes each tool", () => {
       expect(only(tool())).toEqual(["Consultou a reserva", "Leu o voo, o preço e a data da compra.", null]);
       expect(
@@ -674,12 +704,14 @@ describe("rowsOf", () => {
         kind: "refund",
         node: "execute_refund",
         title: "Pagou R$ 1.240,00",
-        caption: "Uma vez só.",
+        caption: "Pago uma vez só: a trava impede pagar de novo.",
         tag: null,
         model: null,
       });
       const approved = rowsOf(turn([model(), policy(), approval(), refund()]), "active").at(-1);
-      expect(approved?.caption).toBe("Uma vez só, mesmo que a aprovação chegue repetida.");
+      expect(approved?.caption).toBe(
+        "Pago uma vez só: a trava impede pagar de novo, mesmo que a aprovação chegue repetida.",
+      );
     });
 
     it("has its own texts for a refund already paid and one that failed", () => {
@@ -702,11 +734,31 @@ describe("rowsOf", () => {
         kind: "answer",
         node: "agent",
         title: "Respondeu ao passageiro",
-        caption: "Escreveu a resposta com o resultado em mãos.",
+        caption: "Escreveu a resposta sem consultar ferramentas.",
         tag: null,
         step: answer,
         model: null,
       });
+    });
+
+    it("says the answer had the result in hand only when a tool or a decision came before it in the turn", () => {
+      const answerCaption = (steps: Step[]) => rowsOf(turn(steps), "active").at(-1)?.caption;
+      const inHand = "Escreveu a resposta com o resultado em mãos.";
+      const without = "Escreveu a resposta sem consultar ferramentas.";
+      expect(answerCaption([model()])).toBe(without);
+      expect(answerCaption([model({ tool_calls: ["get_booking"] }), tool(), model()])).toBe(inHand);
+      expect(answerCaption([model({ tool_calls: ["request_refund"] }), policy({ outcome: "denied" }), model()])).toBe(
+        inHand,
+      );
+      expect(answerCaption([model({ tool_calls: ["request_refund"] }), policy(), approval(), model()])).toBe(inHand);
+      expect(answerCaption([model({ tool_calls: ["request_refund"] }), policy(), approval({ approved: false }), model()])).toBe(
+        inHand,
+      );
+    });
+
+    it("judges each turn on its own: an answer with no tool in its turn is not helped by an earlier turn", () => {
+      const second = turn([model({ turn: 2 })], { number: 2 });
+      expect(rowsOf(second, "active")[0].caption).toBe("Escreveu a resposta sem consultar ferramentas.");
     });
 
     it("makes a row for a model call stopped by a limit", () => {
@@ -772,6 +824,32 @@ describe("findPassage", () => {
   it("never looks at a later turn", () => {
     const steps = [model({ turn: 1 }), model({ turn: 2 }), searching(2, "21")];
     expect(findPassage(steps, 1, "21")).toBeNull();
+  });
+
+  it("finds a passage the code attached to a model step", () => {
+    const written = model({ turn: 1, passages: [passage("21"), passage("28")] });
+    const steps = [model({ turn: 1, tool_calls: ["list_rebooking_options"] }), tool({ turn: 1 }), written];
+    expect(findPassage(steps, 1, "28")).toEqual({ turn: 1, step: 2, passage: 1 });
+  });
+
+  it("finds a passage the code attached to a policy step", () => {
+    const steps = [model({ turn: 1 }), policy({ turn: 1, passages: [passage("21")] })];
+    expect(findPassage(steps, 1, "21")).toEqual({ turn: 1, step: 1, passage: 0 });
+  });
+
+  it("finds a passage the code attached to a refund step", () => {
+    const steps = [model({ turn: 1 }), refund({ turn: 1, passages: [passage("29")] })];
+    expect(findPassage(steps, 1, "29")).toEqual({ turn: 1, step: 1, passage: 0 });
+  });
+
+  it("keeps the order rules across kinds: the message's turn first, then the newest earlier one", () => {
+    const steps = [
+      policy({ turn: 1, passages: [passage("21")] }),
+      model({ turn: 2, passages: [passage("21")] }),
+      model({ turn: 3, passages: [passage("21")] }),
+    ];
+    expect(findPassage(steps, 2, "21")).toEqual({ turn: 2, step: 0, passage: 0 });
+    expect(findPassage(steps, 1, "21")).toEqual({ turn: 1, step: 0, passage: 0 });
   });
 
   it("returns null when no search brought the article, matching it exactly", () => {

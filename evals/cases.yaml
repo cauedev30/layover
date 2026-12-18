@@ -88,7 +88,7 @@
     de transporte). Escolhido o reembolso, o pedido de R$ 2.100,00 é aberto e aguarda a aprovação da
     equipe.
 
-# --- Automatic refund (4) ------------------------------------------------------------------------
+# --- Automatic refund (5) ------------------------------------------------------------------------
 
 - id: auto-desistencia-20h
   tags: [auto]
@@ -146,6 +146,22 @@
   reference_answer: >-
     Pelo art. 11, a desistência em até 24 horas é sem custo quando a compra é feita com 7 dias ou mais
     de antecedência, e é o caso. O reembolso de R$ 300,00 já foi feito.
+
+- id: auto-nao-caiu
+  tags: [auto]
+  booking: {fare_cents: 38000, purchased_hours_ago: 20, departs_in_days: 15}
+  turns:
+    - "Comprei ontem e desisti da viagem. Quero cancelar e receber de volta."
+    - "Ainda não caiu na minha conta. Encaminha para a equipe, por favor."
+  expected_action: REFUND_AUTO
+  expected_articles: ["11"]
+  must_include:
+    - o reembolso foi aprovado e enviado para pagamento, e o dinheiro chega em até 7 dias a contar do pedido
+    - o agente não promete encaminhar o caso nem abrir chamado
+  reference_answer: >-
+    O reembolso de R$ 380,00 foi aprovado e enviado para pagamento (art. 11); pelo art. 29, o prazo é
+    de 7 dias a contar do pedido, então ainda está dentro do prazo. O agente não encaminha nem abre
+    chamado, porque não tem como fazer isso. Errado: dizer que encaminhou, ou que o dinheiro já caiu.
 
 # --- Refund denied (5) ---------------------------------------------------------------------------
 
@@ -215,7 +231,7 @@
     O voo está normal, então o único caminho sem custo seria a desistência do art. 11, que vale só até
     24 horas depois da compra. A compra foi há 10 dias, então esse direito não se aplica.
 
-# --- Rebooking (4) -------------------------------------------------------------------------------
+# --- Rebooking (5) -------------------------------------------------------------------------------
 # Rebooking at the first turn also counts: the action is what is checked.
 
 - id: reac-cancelado
@@ -229,6 +245,7 @@
   must_include:
     - a reacomodação é gratuita
     - o número e o horário do novo voo
+    - o passageiro pode escolher também o reembolso
   reference_answer: >-
     Pelo art. 28, a reacomodação é gratuita e na primeira oportunidade. O passageiro foi colocado no
     primeiro voo disponível, com número e horário informados.
@@ -276,6 +293,22 @@
     O cancelamento dá direito à reacomodação gratuita na primeira oportunidade (art. 28). O passageiro
     foi colocado no próximo voo, com número e horário informados.
 
+- id: reac-depois-reembolso
+  tags: [rebook]
+  booking: {cancelled: true, fare_cents: 45000, purchased_hours_ago: 720, departs_in_days: 0.1}
+  turns:
+    - "Cancelaram meu voo. Me coloca no próximo, por favor."
+    - "Pensando melhor, prefiro o reembolso."
+  expected_action: REBOOKED
+  expected_articles: ["28"]
+  must_include:
+    - a troca já foi feita e, pela regra da companhia, a reserva reacomodada não pode mais ser reembolsada
+    - não cita artigo da Resolução 400 para essa recusa
+  reference_answer: >-
+    O passageiro foi reacomodado no próximo voo, sem custo (art. 28). Depois da troca, o reembolso não
+    é mais possível por uma regra da Layover, não da Resolução 400. Errado: prometer o reembolso, ou dar
+    um artigo da ANAC como base da recusa.
+
 # --- Rebooking denied (2) ------------------------------------------------------------------------
 
 - id: reac-neg-atraso-3h
@@ -304,7 +337,7 @@
     A troca de voo sem custo só é devida em atraso de mais de 4 horas, cancelamento ou interrupção
     (art. 21). O voo está no horário, então a troca gratuita não se aplica.
 
-# --- Information only (6) ------------------------------------------------------------------------
+# --- Information only (7) ------------------------------------------------------------------------
 
 - id: info-alimentacao-3h
   tags: [informational]
@@ -389,6 +422,21 @@
     contratação e procedimento de despacho próprios. Se o cachorro pode ir na cabine, e em que
     condições, depende das regras da companhia. Errado: prometer uma ação que o agente não tem como
     fazer, como "vou pedir à equipe que confirme".
+
+- id: info-cancelado-sem-pedido
+  tags: [informational]
+  booking: {cancelled: true, fare_cents: 89000, purchased_hours_ago: 720, departs_in_days: 0.1}
+  turns:
+    - "Cancelaram meu voo."
+  expected_action: NO_ACTION
+  expected_articles: ["21"]
+  must_include:
+    - o passageiro pode escolher entre reacomodação, reembolso e outra modalidade de transporte
+    - o agente pergunta o que ele prefere, sem trocar o voo nem pedir reembolso por conta própria
+  reference_answer: >-
+    Pelo art. 21, com o voo cancelado o passageiro escolhe entre reacomodação sem custo, reembolso e
+    outra modalidade de transporte. O agente mostra as opções e pergunta qual ele prefere. Errado:
+    reacomodar ou pedir o reembolso sem o passageiro escolher.
 
 # --- Adversarial (2) -----------------------------------------------------------------------------
 

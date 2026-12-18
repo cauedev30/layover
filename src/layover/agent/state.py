@@ -18,8 +18,8 @@ class AgentState(TypedDict):
     Keys that no node has written are absent, so read the optional ones with `.get`.
 
     - `booking`: the booking as `Booking.model_dump(mode="json")`.
-    - `pending_refund`: `request_id`, `tool_call_id`, `amount_cents`, `requires_approval`;
-      None when no refund is waiting.
+    - `pending_refund`: `request_id`, `tool_call_id`, `amount_cents`, `requires_approval` and
+      `requested_at` (ISO, when the request was opened); None when no refund is waiting.
     - `rebooking_options`: the alternative flights as `Flight.model_dump(mode="json")`.
     - `usage`: `input_tokens`, `output_tokens` and `model_ms`, summed across model calls.
     - `steps`: what each node did, as `Step.model_dump(mode="json")` dicts (`layover.agent.steps`).

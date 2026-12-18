@@ -51,11 +51,14 @@ def test_last_agent_message_is_the_text_of_the_last_agent_turn(kill_test) -> Non
             {"role": "passenger", "text": "oi"},
             {"role": "agent", "text": "primeira"},
             {"role": "passenger", "text": "e agora?"},
-            {"role": "agent", "text": "o seu reembolso foi concluído"},
+            {"role": "agent", "text": "o seu reembolso foi aprovado e enviado para pagamento"},
         ]
     }
 
-    assert kill_test.last_agent_message(view) == "o seu reembolso foi concluído"
+    assert (
+        kill_test.last_agent_message(view)
+        == "o seu reembolso foi aprovado e enviado para pagamento"
+    )
 
 
 def test_last_agent_message_is_empty_when_the_agent_has_not_spoken(kill_test) -> None:

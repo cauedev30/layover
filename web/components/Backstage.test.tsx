@@ -414,6 +414,103 @@ describe("Backstage rows and details", () => {
   });
 });
 
+describe("Backstage passages the code wrote", () => {
+  const WRITTEN = "O código escreveu o artigo; este é o texto dele.";
+  const art21 = { article: "21", heading: "Art. 21", text: "Art. 21. O transportador deverá oferecer…" };
+  const art28 = { article: "28", heading: "Art. 28", text: "Art. 28. A reacomodação será gratuita…" };
+
+  function withNotice(): ConversationView {
+    const asked = model(2, ["request_refund"]);
+    const written = { ...policy, passages: [art21] } as Step;
+    return conversation({ status: "awaiting_approval", messages, steps: [asked, written] });
+  }
+
+  it("shows the passage of a policy step the way a search shows its passages", () => {
+    show(withNotice());
+    const row = screen.getByText("Conferiu o direito e o valor").closest("li") as HTMLElement;
+    const button = within(row).getByRole("button", { name: "Ver o trecho" });
+    expect(button.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(button);
+    expect(button.getAttribute("aria-expanded")).toBe("true");
+    expect(within(row).getByText(WRITTEN)).toBeTruthy();
+    expect(within(row).getByText("Art. 21. O transportador deverá oferecer…")).toBeTruthy();
+    // The usual details are still there next to it.
+    expect(within(row).getByRole("button", { name: "Detalhes" })).toBeTruthy();
+  });
+
+  it("shows the passages of a reply the code added a notice to, on the answer row", () => {
+    const answer = { ...(model(1) as Extract<Step, { kind: "model" }>), passages: [art21, art28] };
+    show(conversation({ messages, steps: [answer] }));
+    const row = screen.getByText("Respondeu ao passageiro").closest("li") as HTMLElement;
+    fireEvent.click(within(row).getByRole("button", { name: "Ver os 2 trechos" }));
+    expect(within(row).getByText(WRITTEN)).toBeTruthy();
+    expect(within(row).getByText("Art. 28. A reacomodação será gratuita…")).toBeTruthy();
+  });
+
+  it("shows the Art. 29 passage on the payment row of a paid refund", () => {
+    const art29 = { article: "29", heading: "Art. 29", text: "Art. 29. O reembolso será feito em até sete dias…" };
+    const paid = {
+      kind: "refund",
+      node: "execute_refund",
+      turn: 1,
+      duration_ms: 20,
+      amount_cents: 124_000,
+      outcome: "executed",
+      passages: [art29],
+    } as Step;
+    show(conversation({ messages, steps: [model(1), paid] }));
+    const row = screen.getByText(/^Pagou /).closest("li") as HTMLElement;
+    fireEvent.click(within(row).getByRole("button", { name: "Ver o trecho" }));
+    expect(within(row).getByText(WRITTEN)).toBeTruthy();
+    expect(within(row).getByText("Art. 29. O reembolso será feito em até sete dias…")).toBeTruthy();
+  });
+
+  it("shows the art. 21 passage on the booking lookup row, next to its details", () => {
+    const lookup = {
+      kind: "tool",
+      node: "tools",
+      turn: 1,
+      duration_ms: 12,
+      tool: "get_booking",
+      args: { booking_code: "LAY001" },
+      ok: true,
+      result:
+        "Booking LAY001, passenger Ana, status CONFIRMED. Under Art. 21, I of Resolution 400 the passenger chooses between rebooking, a refund and another means of transport.",
+      passages: [art21],
+    } as Step;
+    show(conversation({ messages, steps: [model(1, ["get_booking"]), lookup] }));
+    const row = screen.getByText("Consultou a reserva").closest("li") as HTMLElement;
+    expect(within(row).getByText(/o que o Art\. 21 diz sobre este voo/)).toBeTruthy();
+    const button = within(row).getByRole("button", { name: "Ver o trecho" });
+    fireEvent.click(button);
+    expect(button.getAttribute("aria-expanded")).toBe("true");
+    expect(within(row).getByText(WRITTEN)).toBeTruthy();
+    expect(within(row).getByText("Art. 21. O transportador deverá oferecer…")).toBeTruthy();
+    expect(within(row).getByRole("button", { name: "Detalhes" })).toBeTruthy();
+  });
+
+  it("has no passage button on a step that has none", () => {
+    show(conversation({ messages, steps: [model(2, ["request_refund"]), policy] }));
+    expect(screen.queryByRole("button", { name: /Ver o trecho|Ver os \d+ trechos/ })).toBeNull();
+    expect(screen.queryByText(WRITTEN)).toBeNull();
+  });
+
+  it("opens and focuses the passage of a policy step when a badge asks for it", () => {
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({
+      top: 0, bottom: 50, left: 0, right: 0, width: 0, height: 50, x: 0, y: 0, toJSON: () => ({}),
+    });
+    const view = withNotice();
+    const asked: PassageFocus = { turn: 2, step: 1, passage: 0, request: 1 };
+    const utils = render(<Backstage conversation={view} open onToggle={() => {}} focus={null} />);
+    utils.rerender(<Backstage conversation={view} open onToggle={() => {}} focus={asked} />);
+    const box = screen.getByText("Art. 21. O transportador deverá oferecer…").parentElement as HTMLElement;
+    expect(box.hasAttribute("data-passage-focus")).toBe(true);
+    expect(within(box.closest("li") as HTMLElement).getByRole("button", { name: "Esconder" }).getAttribute("aria-expanded")).toBe("true");
+    expect(document.activeElement).toBe(box);
+    vi.restoreAllMocks();
+  });
+});
+
 describe("Backstage current node", () => {
   const running = () =>
     conversation({
@@ -522,11 +619,11 @@ describe("Backstage step copy", () => {
 
   it("promises a single payment on both paths, and the replay only where there was a pause", () => {
     show(conversation({ messages, steps: [model(2), policy, approval(2), refund(2)] }));
-    expect(screen.getByText("Uma vez só, mesmo que a aprovação chegue repetida.")).toBeTruthy();
+    expect(screen.getByText("Pago uma vez só: a trava impede pagar de novo, mesmo que a aprovação chegue repetida.")).toBeTruthy();
     cleanup();
 
     show(conversation({ messages, steps: [model(2), refund(2)] }));
-    expect(screen.getByText("Uma vez só.")).toBeTruthy();
+    expect(screen.getByText("Pago uma vez só: a trava impede pagar de novo.")).toBeTruthy();
     expect(screen.queryByText(/aprovação chegue repetida/)).toBeNull();
   });
 });

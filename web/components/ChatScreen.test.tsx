@@ -288,6 +288,30 @@ describe("ChatScreen", () => {
       expect(screen.queryByRole("group")).toBeNull();
     });
 
+    it.each(["live", "scripted"] as const)(
+      "shows no line while the agent answers the one before, in %s mode, and shows it again after",
+      async (mode) => {
+        await openConversation({ mode, messages: [passengerMessage, agentMessage], suggested_messages: ["Outra fala."] });
+        let answer: (view: ConversationView) => void = () => undefined;
+        vi.mocked(sendMessage).mockReturnValue(new Promise((resolve) => (answer = resolve)));
+
+        await act(async () => fireEvent.click(screen.getByRole("button", { name: "Outra fala." })));
+
+        expect(screen.queryByRole("button", { name: "Outra fala." })).toBeNull();
+
+        await act(async () =>
+          answer({
+            ...conversation,
+            mode,
+            messages: [passengerMessage, agentMessage, passengerMessage, agentMessage],
+            suggested_messages: ["Mais uma."],
+          }),
+        );
+
+        expect(screen.getByRole("button", { name: "Mais uma." })).toBeTruthy();
+      },
+    );
+
     it("says the agent is working in the grey box when the last scripted line is being answered", async () => {
       await openConversation({
         mode: "scripted",

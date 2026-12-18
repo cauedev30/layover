@@ -40,7 +40,11 @@ def elapsed_ms(started: float) -> int:
 
 
 class Passage(BaseModel):
-    """A passage of the Resolution the rule search brought back."""
+    """A passage of the Resolution: one the rule search brought back, or one the code fetched.
+
+    The code fetches by article number the passage of each article it writes into a sentence of
+    its own (a notice, the text of a paid refund), because the model did not search for it.
+    """
 
     article: str | None
     heading: str
@@ -53,7 +57,11 @@ class Passage(BaseModel):
 
 
 class ModelStep(BaseModel):
-    """One call to the model. `limited`: the turn's call limit or the deadline stopped it."""
+    """One call to the model. `limited`: the turn's call limit or the deadline stopped it.
+
+    `passages` are those of the articles in a sentence the code added to the reply (the choice or
+    rebooking notice), fetched by article number: the model did not search for them.
+    """
 
     kind: Literal["model"] = "model"
     turn: int
@@ -63,6 +71,7 @@ class ModelStep(BaseModel):
     output_tokens: int
     tool_calls: list[str]
     limited: bool
+    passages: list[Passage] | None = None
 
 
 class ToolStep(BaseModel):
@@ -105,6 +114,8 @@ class PolicyStep(BaseModel):
     article: str | None
     approval_limit_cents: int
     outcome: PolicyOutcome
+    # The passages of the articles in the approval notice the code wrote, fetched by number.
+    passages: list[Passage] | None = None
 
 
 class ApprovalStep(BaseModel):
@@ -123,7 +134,11 @@ RefundOutcome = Literal["executed", "replayed", "failed"]
 
 
 class RefundStep(BaseModel):
-    """The payment: `executed`, `replayed` (it had already been paid) or `failed` (nothing paid)."""
+    """The payment: `executed`, `replayed` (it had already been paid) or `failed` (nothing paid).
+
+    `passages` are those of the articles in the text the code gave the model for a paid refund
+    (Art. 29, the deadline), fetched by number: the turn may never have searched for it.
+    """
 
     kind: Literal["refund"] = "refund"
     turn: int
@@ -131,6 +146,7 @@ class RefundStep(BaseModel):
     duration_ms: int
     amount_cents: int
     outcome: RefundOutcome
+    passages: list[Passage] | None = None
 
 
 Step = Annotated[

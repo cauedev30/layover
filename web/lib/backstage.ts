@@ -272,6 +272,11 @@ const RAG: RowTag = { text: "RAG", tone: "aprovado" };
 const CODE: RowTag = { text: "Código, não IA", tone: "aprovado" };
 const HUMAN: RowTag = { text: "Human-in-the-loop", tone: "aprovado" };
 
+/** The booking lookup's own sentences about art. 21 (`_choice_sentence` in the API's tools). */
+function statesArt21(result: string): boolean {
+  return result.includes("Under Art. 21") || result.includes("A delay of up to");
+}
+
 function toolRow(step: ToolStep): Pick<StepRow, "title" | "caption" | "tag"> {
   if (!step.ok) {
     return { title: toolName(step.tool), caption: "O código recusou este pedido do modelo.", tag: null };
@@ -280,7 +285,15 @@ function toolRow(step: ToolStep): Pick<StepRow, "title" | "caption" | "tag"> {
     case "get_booking":
       return step.result.startsWith("Booking not found")
         ? { title: "Consultou a reserva", caption: "Não achou reserva com esse código.", tag: null }
-        : { title: "Consultou a reserva", caption: "Leu o voo, o preço e a data da compra.", tag: null };
+        : {
+            title: "Consultou a reserva",
+            // The code states the art. 21 choice in the lookup, or that a short delay has none. The
+            // result says so on every lookup; the passage travels only with the first one.
+            caption: statesArt21(step.result)
+              ? "Leu o voo, o preço, a data da compra e o que o Art. 21 diz sobre este voo."
+              : "Leu o voo, o preço e a data da compra.",
+            tag: null,
+          };
     case "search_rules": {
       const count = step.passages?.length ?? 0;
       const caption =
@@ -340,7 +353,9 @@ function refundRow(step: RefundStep, afterApproval: boolean): Pick<StepRow, "tit
     case "executed":
       return {
         title: `Pagou ${amount}`,
-        caption: afterApproval ? "Uma vez só, mesmo que a aprovação chegue repetida." : "Uma vez só.",
+        caption: afterApproval
+          ? "Pago uma vez só: a trava impede pagar de novo, mesmo que a aprovação chegue repetida."
+          : "Pago uma vez só: a trava impede pagar de novo.",
       };
     case "replayed":
       return { title: `${amount} já estava pago`, caption: "Nada foi pago de novo." };
@@ -357,6 +372,8 @@ export function rowsOf(turn: Turn, status: ConversationStatus): StepRow[] {
   const rows: StepRow[] = [];
   let asked: ModelStep | null = null;
   let approved = false;
+  // A tool ran or a decision was made earlier in this turn: the answer has a result to write from.
+  let hasResult = false;
   // The model call that asked for the step goes on the first row of that call only.
   const takeAsked = (): ModelStep | null => {
     const call = asked;
@@ -382,7 +399,9 @@ export function rowsOf(turn: Turn, status: ConversationStatus): StepRow[] {
             kind: "answer",
             node: step.node,
             title: "Respondeu ao passageiro",
-            caption: "Escreveu a resposta com o resultado em mãos.",
+            caption: hasResult
+              ? "Escreveu a resposta com o resultado em mãos."
+              : "Escreveu a resposta sem consultar ferramentas.",
             tag: null,
             step,
             model: null,
@@ -392,9 +411,11 @@ export function rowsOf(turn: Turn, status: ConversationStatus): StepRow[] {
         }
         break;
       case "tool":
+        hasResult = true;
         rows.push({ kind: "tool", node: step.node, ...toolRow(step), step, model: takeAsked() });
         break;
       case "policy":
+        hasResult = true;
         rows.push({
           kind: "policy",
           node: step.node,
@@ -407,6 +428,7 @@ export function rowsOf(turn: Turn, status: ConversationStatus): StepRow[] {
         break;
       case "approval":
         approved = true;
+        hasResult = true;
         rows.push({
           kind: "approval",
           node: step.node,
@@ -418,6 +440,7 @@ export function rowsOf(turn: Turn, status: ConversationStatus): StepRow[] {
         });
         break;
       case "refund":
+        hasResult = true;
         rows.push({
           kind: "refund",
           node: step.node,
@@ -453,7 +476,9 @@ export interface PassageRef {
 
 /**
  * The passage of `article` (a bare number, as in `Passage.article`) the agent read for a message: it looks in that
- * message's turn, then in the earlier ones, newest search first. Never a later turn; null when no search brought it.
+ * message's turn, then in the earlier ones, newest step first. Never a later turn; null when no step brought it.
+ * A step brings passages when it searched the rules (a tool step) or when the code fetched the article it wrote
+ * into the reply (a model step) or into the approval notice (a policy step).
  */
 export function findPassage(steps: Step[], turn: number, article: string): PassageRef | null {
   const positions = new Map<number, number>();
@@ -463,7 +488,7 @@ export function findPassage(steps: Step[], turn: number, article: string): Passa
     return { step, position };
   });
   for (const { step, position } of placed.reverse()) {
-    if (step.kind !== "tool" || step.turn > turn) continue;
+    if (step.turn > turn || !("passages" in step)) continue;
     const passage = step.passages?.findIndex((candidate) => candidate.article === article) ?? -1;
     if (passage >= 0) return { turn: step.turn, step: position, passage };
   }

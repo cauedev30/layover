@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { useId, useState } from "react";
 import type { ApprovalView } from "@/lib/api";
-import { formatArticle, formatBRL, formatDelay, formatTime } from "@/lib/format";
+import { shortConversationCode } from "@/lib/approvals";
+import { formatArticle, formatBRL, formatDayTime, formatDelay } from "@/lib/format";
 import { ExternalIcon } from "./icons";
 import { StatusPill } from "./StatusPill";
 
@@ -39,6 +40,10 @@ export function ApprovalCard({
             <b className="font-code font-bold tracking-[0.02em] text-tinta">
               {request.booking_code}
             </b>
+            {" · Conversa "}
+            <b className="font-code font-bold tracking-[0.02em] text-tinta">
+              {shortConversationCode(request.conversation_id)}
+            </b>
           </p>
         </div>
         <div className="min-[640px]:text-right">
@@ -54,7 +59,7 @@ export function ApprovalCard({
       <dl className="grid grid-cols-2 gap-x-10 gap-y-2 border-t border-borda px-6 py-4 min-[640px]:flex min-[640px]:flex-wrap">
         <Fact term="Atraso" value={formatDelay(request.delay_minutes)} />
         <Fact term="Base" value={formatArticle(request.article)} />
-        <Fact term="Pedido às" value={formatTime(request.created_at)} />
+        <Fact term="Pedido em" value={formatDayTime(request.created_at)} />
       </dl>
 
       <div className="mx-6 rounded-controle bg-[#F3F6F8] px-4 py-3.5 leading-[1.6]">

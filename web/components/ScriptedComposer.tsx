@@ -15,7 +15,7 @@ export function ScriptedComposer({
   sending,
   onSend,
 }: {
-  /** The next line of the script, or `null` when none is left. */
+  /** The next line of the script on offer now, or `null` when there is none (it may come later). */
   suggestion: string | null;
   /** The conversation waits for the human's decision: nothing can be sent. */
   waiting: boolean;
@@ -38,7 +38,8 @@ export function ScriptedComposer({
 
   return (
     <div>
-      {waiting || (suggestion === null && sending) ? (
+      {/* Waiting and working come first: no line shows while the agent works, and the script is not over yet. */}
+      {disabled ? (
         <div className="rounded-cartao border border-borda bg-[#F4F6F8] px-4 py-3.5 text-tinta-2">
           {waiting ? "Esperando a sua decisão" : "O agente está trabalhando"}
         </div>
@@ -61,16 +62,13 @@ export function ScriptedComposer({
           <button
             ref={action}
             type="button"
-            disabled={disabled}
             onClick={() => void onSend(suggestion)}
-            className="flex w-full cursor-pointer items-center gap-3 rounded-cartao border border-borda bg-superficie p-1.5 pl-4 text-left shadow-cartao hover:border-tinta focus-visible:border-tinta focus-visible:outline-3 focus-visible:outline-solid focus-visible:outline-[#4C8BD1] focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-60"
+            className="flex w-full cursor-pointer items-center gap-3 rounded-cartao border border-borda bg-superficie p-1.5 pl-4 text-left shadow-cartao hover:border-tinta focus-visible:border-tinta focus-visible:outline-3 focus-visible:outline-solid focus-visible:outline-[#4C8BD1] focus-visible:outline-offset-2"
           >
             <span className="min-w-0 flex-1 py-1.5">{suggestion}</span>
             <span
               aria-hidden="true"
-              className={`grid size-10 shrink-0 place-items-center rounded-controle border-[1.5px] text-white ${
-                disabled ? "border-[#B8C3CC] bg-[#B8C3CC]" : "border-tinta bg-tinta"
-              }`}
+              className="grid size-10 shrink-0 place-items-center rounded-controle border-[1.5px] border-tinta bg-tinta text-white"
             >
               <SendIcon />
             </span>

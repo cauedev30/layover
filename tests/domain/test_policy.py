@@ -20,6 +20,7 @@ from layover.domain.policy import (
     apply_refund,
     assess_rebooking,
     assess_refund,
+    choice_article,
 )
 from layover.domain.scenarios import alternative_flights, build_booking, make_booking
 
@@ -42,7 +43,7 @@ class RefundCase:
     basis: RefundBasis
     booking: Booking
     eligible: bool
-    article: str
+    article: str | None
     amount_cents: int = 0
     requires_approval: bool = False
     denial: Denial | None = None
@@ -285,7 +286,7 @@ REFUND_CASES = [
         _with_status(_delay(300), BookingStatus.REFUNDED),
         eligible=False,
         denial=Denial.ALREADY_REFUNDED,
-        article=ART_DELAY,
+        article=None,
     ),
     RefundCase(
         "already-rebooked-denied",
@@ -293,7 +294,7 @@ REFUND_CASES = [
         _with_status(_cancelled(), BookingStatus.REBOOKED),
         eligible=False,
         denial=Denial.ALREADY_REBOOKED,
-        article=ART_CANCELLATION,
+        article=None,
     ),
     RefundCase(
         "already-refunded-wins-over-expired-window",
@@ -301,7 +302,7 @@ REFUND_CASES = [
         _with_status(_withdrawal(25), BookingStatus.REFUNDED),
         eligible=False,
         denial=Denial.ALREADY_REFUNDED,
-        article=ART_WITHDRAWAL,
+        article=None,
     ),
 ]
 
@@ -408,7 +409,7 @@ class RebookingCase:
     id: str
     booking: Booking
     eligible: bool
-    article: str
+    article: str | None
     denial: Denial | None = None
 
 
@@ -442,14 +443,14 @@ REBOOKING_CASES = [
         _with_status(_cancelled(), BookingStatus.REFUNDED),
         eligible=False,
         denial=Denial.ALREADY_REFUNDED,
-        article=ART_REBOOKING,
+        article=None,
     ),
     RebookingCase(
         "already-rebooked-denied",
         _with_status(_cancelled(), BookingStatus.REBOOKED),
         eligible=False,
         denial=Denial.ALREADY_REBOOKED,
-        article=ART_REBOOKING,
+        article=None,
     ),
 ]
 
@@ -461,6 +462,45 @@ def test_assess_rebooking(case: RebookingCase):
     assert result == RebookingAssessment(
         eligible=case.eligible, denial=case.denial, article=case.article
     )
+
+
+def test_a_status_denial_is_the_airlines_rule_and_carries_no_article():
+    # "Once rebooked, no refund" is the airline's own rule: citing Art. 21 (which gives the right
+    # to choose a refund) for it would tell the passenger the opposite of the Resolution.
+    refund_after_rebooking = assess_refund(
+        _with_status(_cancelled(), BookingStatus.REBOOKED), RefundBasis.CANCELLATION, NOW, LIMIT
+    )
+    refund_after_refund = assess_refund(
+        _with_status(_delay(300), BookingStatus.REFUNDED), RefundBasis.DELAY, NOW, LIMIT
+    )
+    rebooking_after_refund = assess_rebooking(
+        _with_status(_cancelled(), BookingStatus.REFUNDED), NOW
+    )
+    rebooking_after_rebooking = assess_rebooking(
+        _with_status(_cancelled(), BookingStatus.REBOOKED), NOW
+    )
+
+    assert refund_after_rebooking.denial == Denial.ALREADY_REBOOKED
+    assert refund_after_rebooking.article is None
+    assert refund_after_refund.denial == Denial.ALREADY_REFUNDED
+    assert refund_after_refund.article is None
+    assert rebooking_after_refund.denial == Denial.ALREADY_REFUNDED
+    assert rebooking_after_refund.article is None
+    assert rebooking_after_rebooking.denial == Denial.ALREADY_REBOOKED
+    assert rebooking_after_rebooking.article is None
+
+
+def test_the_other_denials_and_the_eligible_verdicts_keep_their_article():
+    delay_240 = assess_refund(_delay(240), RefundBasis.DELAY, NOW, LIMIT)
+    eligible = assess_refund(_delay(300), RefundBasis.DELAY, NOW, LIMIT)
+    rebooking_denied = assess_rebooking(_delay(40, fare_cents=64_000), NOW)
+    rebooking_ok = assess_rebooking(_cancelled(), NOW)
+
+    assert delay_240.denial == Denial.DELAY_NOT_OVER_4H
+    assert delay_240.article == ART_DELAY
+    assert eligible.article == ART_DELAY
+    assert rebooking_denied.article == ART_DELAY
+    assert rebooking_ok.article == ART_REBOOKING
 
 
 def test_apply_rebooking_returns_a_rebooked_copy_on_the_new_flight():
@@ -496,3 +536,21 @@ def test_apply_functions_refuse_a_booking_that_is_not_confirmed(status: BookingS
         apply_refund(booking)
     with pytest.raises(ValueError, match="CONFIRMED"):
         apply_rebooking(booking, new_flight)
+
+
+@pytest.mark.parametrize(
+    ("booking", "article"),
+    [
+        (_cancelled(), ART_CANCELLATION),
+        (_delay(241), ART_DELAY),
+        (_delay(300), ART_DELAY),
+        (_delay(240), None),
+        (_delay(180), None),
+        (_delay(0), None),
+    ],
+    ids=["cancelled", "delay-241", "delay-300", "delay-240-limit", "delay-180", "on-time"],
+)
+def test_choice_article_is_the_article_that_gives_the_passenger_the_choice(
+    booking: Booking, article: str | None
+):
+    assert choice_article(booking) == article

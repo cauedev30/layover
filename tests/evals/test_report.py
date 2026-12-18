@@ -11,6 +11,7 @@ from layover.evals.report import (
     to_markdown,
 )
 from layover.evals.runner import CaseResult
+from layover.rag.types import RuleChunk
 
 SETTINGS = Settings(_env_file=None)
 
@@ -223,6 +224,27 @@ def test_a_results_file_from_before_the_judge_cost_still_reads():
     assert read.summary.cost_usd == file.summary.cost_usd
     assert read.summary.judge_cost_usd is None and read.summary.total_cost_usd is None
     assert read.outcomes[0].scores.input_tokens == 0
+
+
+def test_a_results_file_from_before_attached_passages_still_reads():
+    attached = RuleChunk(
+        source="resolucao-400", article="28", heading="Art. 28", text="x", score=1.0
+    )
+    outcomes = [outcome("a")]
+    outcomes[0] = outcomes[0].model_copy(
+        update={"result": outcomes[0].result.model_copy(update={"attached": [attached]})}
+    )
+    file = ResultsFile(summary=summarize(outcomes, SETTINGS), outcomes=outcomes)
+    assert ResultsFile.model_validate(file.model_dump(mode="json")) == file
+
+    old = file.model_dump(mode="json")
+    for item in old["outcomes"]:
+        del item["result"]["attached"]
+
+    read = ResultsFile.model_validate(old)
+
+    assert read.outcomes[0].result.attached == []
+    assert read.outcomes[0].result.retrieved == outcomes[0].result.retrieved
 
 
 def test_the_markdown_shows_the_agents_judges_and_total_cost_and_says_so_when_all_passed():

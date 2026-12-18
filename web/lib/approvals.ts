@@ -7,6 +7,11 @@ import type { PillTone } from "./tone";
 /** How many decided requests the "Decididos recentemente" list shows. */
 export const DECIDED_LIMIT = 10;
 
+/** The first 6 characters of a conversation id, uppercase: enough to tell two conversations apart on screen. */
+export function shortConversationCode(id: string): string {
+  return id.slice(0, 6).toUpperCase();
+}
+
 function byTime(a: string, b: string): number {
   return new Date(a).getTime() - new Date(b).getTime();
 }

@@ -12,17 +12,23 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any
 
+from langchain_core.messages import ToolMessage
 from pydantic import BaseModel, ConfigDict, Field
 
 from layover.agent.deps import Deps
 from layover.agent.state import AgentState
-from layover.domain.models import Booking, Flight, FlightStatus
+from layover.agent.steps import Passage
+from layover.citations import extract_articles
+from layover.domain.models import Booking, BookingStatus, Flight, FlightStatus
 from layover.domain.policy import (
+    ART_DELAY,
     BOARDING_DATE_TZ,
+    DELAY_RIGHT_THRESHOLD_MINUTES,
     Denial,
     RefundBasis,
     apply_rebooking,
     assess_rebooking,
+    choice_article,
 )
 from layover.rag.types import RuleChunk
 
@@ -39,6 +45,11 @@ REFUND_FAILED = "REFUND_FAILED"
 # The words that open the result of a rebooking tool that worked; a refusal opens with others.
 FLIGHTS_OFFERED = "Alternative flights at no cost"
 REBOOKED = "REBOOKED"
+# What `get_booking` says when a human refused the refund in this conversation (no article).
+REFUND_REFUSED_SENTENCE = (
+    "A refund for this booking was refused by our team in this conversation: do not offer it "
+    "again. Rebooking is still possible."
+)
 # What follows `REFUND_REJECTED: ` when the human wrote no note.
 NO_REASON_GIVEN = "no reason given"
 
@@ -50,9 +61,28 @@ DENIAL_TEXT: dict[Denial, str] = {
     Denial.WITHDRAWAL_TOO_CLOSE_TO_DEPARTURE: (
         "the purchase was made less than 7 days before departure"
     ),
-    Denial.ALREADY_REFUNDED: "the booking was already refunded",
-    Denial.ALREADY_REBOOKED: "the booking was already rebooked",
+    # The two status denials are the airline's rule, not ANAC's. Only the reason lives here, because
+    # the panel and the demo CLI show it; the instruction to the model is `for_the_model`.
+    Denial.ALREADY_REFUNDED: (
+        "the booking was already refunded; this is our airline's rule, not Resolution 400"
+    ),
+    Denial.ALREADY_REBOOKED: (
+        "the booking was already rebooked; this is our airline's rule, not Resolution 400"
+    ),
 }
+
+# The two denials that are the airline's own rule: no article of Resolution 400 backs them.
+_STATUS_DENIALS = frozenset({Denial.ALREADY_REFUNDED, Denial.ALREADY_REBOOKED})
+CITE_NO_ARTICLE = "so cite no article for it"
+
+
+def for_the_model(reason: str, denial: Denial | None) -> str:
+    """The reason as the model reads it: a status denial adds the order not to cite an article.
+
+    The instruction is for the model only. The step record, the panel and the demo CLI show
+    `reason` alone.
+    """
+    return f"{reason}, {CITE_NO_ARTICLE}" if denial in _STATUS_DENIALS else reason
 
 
 class GetBookingArgs(BaseModel):
@@ -119,12 +149,20 @@ class ToolOutcome:
     """What a handler returns: the text for the model and the state keys to change.
 
     `detail` is structured data for the steps record (the panel), never for the model:
-    `search_rules` puts the passages it found there.
+    `search_rules` puts the passages it found there. `content` is what the panel shows as the
+    result; `for_model` is the text the model reads when it differs (an instruction the panel
+    should not show), and `None` when the model reads `content`.
     """
 
     content: str
     update: dict[str, Any] = field(default_factory=dict)
     detail: dict[str, Any] | None = None
+    for_model: str | None = None
+
+    @property
+    def model_text(self) -> str:
+        """What goes to the model in the tool message."""
+        return self.content if self.for_model is None else self.for_model
 
 
 def format_brl(cents: int) -> str:
@@ -172,18 +210,100 @@ def _rebooking_denial(booking: Booking, now: datetime) -> ToolOutcome | None:
     if assessment.eligible:
         return None
     reason = DENIAL_TEXT.get(assessment.denial, "the booking is not eligible")
-    return ToolOutcome(f"Rebooking is not allowed: {reason} ({assessment.article}).")
+    cited = f" ({assessment.article})" if assessment.article else ""
+    told = for_the_model(reason, assessment.denial)
+    return ToolOutcome(
+        f"Rebooking is not allowed: {reason}{cited}.",
+        for_model=f"Rebooking is not allowed: {told}{cited}.",
+    )
+
+
+def notice_passages(deps: Deps, state: AgentState, notice: str) -> list[Passage] | None:
+    """The passage of each article of a sentence the code wrote, fetched by its number.
+
+    The model did not search for these articles, so no search step carries their text and the
+    article badge under the answer would open nothing. An article whose passage an earlier step of
+    the conversation already carries is skipped, so is one the store does not have. A lookup that
+    fails is logged and skipped: a missing passage must never break the turn.
+    """
+    have = {
+        passage["article"]
+        for step in state.get("steps", [])
+        for passage in step.get("passages") or []
+    }
+    found: list[Passage] = []
+    for article in extract_articles(notice):
+        if article in have:
+            continue
+        try:
+            chunk = deps.retriever.by_article(article)
+        except Exception:
+            logger.exception(
+                "looking up art. %s for a notice failed; the step has no passage", article
+            )
+            continue
+        if chunk is not None:
+            found.append(Passage(article=chunk.article, heading=chunk.heading, text=chunk.text))
+    return found or None
+
+
+def flights_were_listed(messages: list) -> bool:
+    """Whether a tool result in `messages` is a list of alternative flights (`FLIGHTS_OFFERED`)."""
+    return any(
+        isinstance(message, ToolMessage) and message.text.startswith(FLIGHTS_OFFERED)
+        for message in messages
+    )
+
+
+def refund_was_refused(state: AgentState) -> bool:
+    """Whether a human refused a refund in this conversation, in any turn."""
+    return any(
+        step["kind"] == "approval" and not step["approved"] for step in state.get("steps", [])
+    )
+
+
+def _choice_sentence(booking: Booking, state: AgentState) -> str | None:
+    """The art. 21 choice of a booking that has not used it yet, written from the policy.
+
+    A cancelled flight or a delay over 4 hours gives the passenger the choice between rebooking, a
+    refund and another means of transport. A shorter delay gives none, and the sentence says so,
+    because the model tends to promise a choice there. A rebooked or refunded booking has already
+    used its choice, and a flight on time never had one: nothing to say. A human who refused the
+    refund in this conversation closed that door: the sentence says so and does not state the
+    choice again, or the model would offer the refund a second time.
+    """
+    if booking.status != BookingStatus.CONFIRMED:
+        return None
+    article = choice_article(booking)
+    if article is not None:
+        if refund_was_refused(state):
+            return REFUND_REFUSED_SENTENCE
+        return (
+            f"Under {article} of Resolution 400 the passenger chooses between rebooking, "
+            "a refund and another means of transport."
+        )
+    if booking.flight.status == FlightStatus.DELAYED:
+        hours = DELAY_RIGHT_THRESHOLD_MINUTES // 60
+        return (
+            f"A delay of up to {hours} hours gives no choice under {ART_DELAY} "
+            f"(it requires more than {hours} hours)."
+        )
+    return None
 
 
 def get_booking(state: AgentState, args: GetBookingArgs, deps: Deps) -> ToolOutcome:
     booking = booking_for(state, args.booking_code)
     if booking is None:
         return not_found(args.booking_code)
+    choice = _choice_sentence(booking, state)
+    passages = None if choice is None else notice_passages(deps, state, choice)
     return ToolOutcome(
         f"Booking {booking.code}, passenger {booking.passenger_name}, status {booking.status}. "
         f"Flight {_describe_flight(booking.flight)}. "
-        f"Fare {format_brl(booking.fare_cents)}, purchased {_local_time(booking.purchased_at)}. "
-        f"Current time: {_local_time(deps.clock())}. Times are Brasília time."
+        + (f"{choice} " if choice else "")
+        + f"Fare {format_brl(booking.fare_cents)}, purchased {_local_time(booking.purchased_at)}. "
+        f"Current time: {_local_time(deps.clock())}. Times are Brasília time.",
+        detail=None if passages is None else {"passages": [p.model_dump() for p in passages]},
     )
 
 

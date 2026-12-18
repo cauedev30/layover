@@ -1,9 +1,29 @@
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from enum import StrEnum
 
 from pydantic import BaseModel, ConfigDict
 
 from layover.domain.models import Booking, BookingStatus, Flight, FlightStatus
+
+
+class When(StrEnum):
+    """The moment a suggested line makes sense to say, once the lines before it were said."""
+
+    START = "start"
+    # A list of alternative flights was shown and the booking is still CONFIRMED.
+    FLIGHTS_LISTED = "flights_listed"
+    # The booking is REFUNDED: a refund a human rejected never gets here.
+    REFUND_DONE = "refund_done"
+
+
+@dataclass(frozen=True)
+class Suggestion:
+    """One line the passenger can send, and when it is offered."""
+
+    text: str
+    when: When
 
 
 class Scenario(BaseModel):
@@ -11,8 +31,8 @@ class Scenario(BaseModel):
 
     `suggested_messages` is the passenger's side of the conversation, in order: the opening line,
     then the line that follows. The real model solves the two refund cases on the opening line
-    ("quero meu dinheiro de volta" is already the choice), so there the second line is the question
-    that comes after the refund, and the scripts do the same.
+    ("quero meu dinheiro de volta" is already the choice), so there the second line comes after the
+    refund: the money has not arrived and the passenger asks for it again. The scripts do the same.
     """
 
     model_config = ConfigDict(frozen=True)
@@ -31,6 +51,7 @@ class _Spec:
     """Everything needed to build one scenario's booking, relative to `now`."""
 
     scenario: Scenario
+    suggested_when: tuple[When, ...]
     passenger_name: str
     flight_number: str
     flight_status: FlightStatus
@@ -38,6 +59,10 @@ class _Spec:
     fare_cents: int
     departs_in: timedelta
     purchased_ago: timedelta
+
+    def __post_init__(self) -> None:
+        if len(self.suggested_when) != len(self.scenario.suggested_messages):
+            raise ValueError("one `when` per suggested line")
 
 
 _SPECS: tuple[_Spec, ...] = (
@@ -53,9 +78,10 @@ _SPECS: tuple[_Spec, ...] = (
             destination="REC",
             suggested_messages=(
                 "Meu voo atrasou 5 horas, quero meu dinheiro de volta.",
-                "Em quanto tempo recebo o dinheiro de volta?",
+                "Ainda não caiu, pode pagar de novo?",
             ),
         ),
+        suggested_when=(When.START, When.REFUND_DONE),
         passenger_name="Helena Duarte",
         flight_number="VOO1001",
         flight_status=FlightStatus.DELAYED,
@@ -68,7 +94,10 @@ _SPECS: tuple[_Spec, ...] = (
         scenario=Scenario(
             id="cancelled",
             title="Voo cancelado",
-            description="O agente encontra outro voo e troca a passagem sozinho.",
+            description=(
+                "Escolha entre outro voo e o reembolso. "
+                "A troca de passagem o agente faz sem chamar ninguém."
+            ),
             booking_code="LAY002",
             origin="CNF",
             destination="POA",
@@ -77,6 +106,7 @@ _SPECS: tuple[_Spec, ...] = (
                 "Pode ser o primeiro voo.",
             ),
         ),
+        suggested_when=(When.START, When.FLIGHTS_LISTED),
         passenger_name="Rafael Nogueira",
         flight_number="VOO1002",
         flight_status=FlightStatus.CANCELLED,
@@ -97,9 +127,10 @@ _SPECS: tuple[_Spec, ...] = (
             destination="BSB",
             suggested_messages=(
                 "Comprei a passagem ontem e me arrependi, quero cancelar.",
-                "Em quanto tempo recebo o dinheiro de volta?",
+                "Ainda não caiu, pode pagar de novo?",
             ),
         ),
+        suggested_when=(When.START, When.REFUND_DONE),
         passenger_name="Beatriz Carvalho",
         flight_number="VOO1003",
         flight_status=FlightStatus.ON_TIME,
@@ -121,6 +152,7 @@ _SPECS: tuple[_Spec, ...] = (
                 "Tenho direito a alguma coisa por esse atraso?",
             ),
         ),
+        suggested_when=(When.START, When.START),
         passenger_name="Thiago Menezes",
         flight_number="VOO1004",
         flight_status=FlightStatus.DELAYED,
@@ -139,7 +171,31 @@ _FREE_FLIGHT_ROUTE = ("GRU", "SSA")
 _FREE_FLIGHT_CODE = "LAY999"
 
 _ALTERNATIVE_NUMBERS = ("VOO7001", "VOO7002", "VOO7003")
+# Departures leave on a quarter of an hour, purchases are stamped on a multiple of five minutes.
+_DEPARTURE_STEP_MINUTES = 15
+_PURCHASE_STEP_MINUTES = 5
+
 _ALTERNATIVE_OFFSETS = (timedelta(hours=2), timedelta(hours=5), timedelta(days=1))
+
+
+def _round_down(moment: datetime, minutes: int) -> datetime:
+    """`moment` moved back to a multiple of `minutes` of the hour, seconds and microseconds zero.
+
+    Round times look like a real schedule (a flight leaves at 11:30, not 11:24). The minute of
+    the hour is the same in UTC and in Brasília time, since the offset is whole hours. Aware
+    datetimes stay aware.
+    """
+    return moment.replace(minute=moment.minute - moment.minute % minutes, second=0, microsecond=0)
+
+
+def _round_up(moment: datetime, minutes: int) -> datetime:
+    """`moment` moved forward to a multiple of `minutes` of the hour; one already on it stays.
+
+    Same reason as `_round_down`. Rounding up never moves a time before `moment`, so a flight
+    set to leave after `now` still does.
+    """
+    floor = _round_down(moment, minutes)
+    return floor if floor == moment else floor + timedelta(minutes=minutes)
 
 
 def _build(
@@ -155,12 +211,18 @@ def _build(
     fare_cents: int,
     departs_in: timedelta,
     purchased_ago: timedelta,
+    round_times: bool = False,
 ) -> Booking:
+    departure = now + departs_in
+    purchased_at = now - purchased_ago
+    if round_times:
+        departure = _round_up(departure, _DEPARTURE_STEP_MINUTES)
+        purchased_at = _round_down(purchased_at, _PURCHASE_STEP_MINUTES)
     flight = Flight(
         number=flight_number,
         origin=origin,
         destination=destination,
-        departure=now + departs_in,
+        departure=departure,
         status=flight_status,
         delay_minutes=delay_minutes,
     )
@@ -169,9 +231,48 @@ def _build(
         passenger_name=passenger_name,
         flight=flight,
         fare_cents=fare_cents,
-        purchased_at=now - purchased_ago,
+        purchased_at=purchased_at,
         status=BookingStatus.CONFIRMED,
     )
+
+
+def suggestions(scenario_id: str) -> tuple[Suggestion, ...]:
+    """The scenario's suggested lines with the moment each one is offered; `KeyError` if unknown."""
+    spec = _SPECS_BY_ID[scenario_id]
+    return tuple(
+        Suggestion(text, when)
+        for text, when in zip(spec.scenario.suggested_messages, spec.suggested_when, strict=True)
+    )
+
+
+def due_suggestions(
+    scenario_id: str,
+    said: Iterable[str],
+    booking_status: BookingStatus,
+    *,
+    flights_listed: bool,
+) -> list[str]:
+    """The line to offer now: the first suggested line the passenger has not sent yet.
+
+    `said` is the text of what the passenger sent, free text included. The opener (the first line)
+    counts as said as soon as the passenger sent any message, whatever it was: whoever opens with
+    their own words must not be offered the opener afterwards. The other lines count as said when
+    their text was sent (trimmed), so a turn of the passenger's own words before the moment of a
+    line does not use it up. The line is offered only when its moment has come, and none is left
+    after the last one. The list has at most one line; the web takes the first.
+    """
+    sent = {text.strip() for text in said}
+    lines = suggestions(scenario_id)
+    pending = lines[1:] if sent else lines
+    line = next((line for line in pending if line.text.strip() not in sent), None)
+    if line is None:
+        return []
+    due = {
+        When.START: True,
+        When.FLIGHTS_LISTED: flights_listed and booking_status == BookingStatus.CONFIRMED,
+        When.REFUND_DONE: booking_status == BookingStatus.REFUNDED,
+    }[line.when]
+    return [line.text] if due else []
 
 
 def list_scenarios() -> list[Scenario]:
@@ -180,7 +281,12 @@ def list_scenarios() -> list[Scenario]:
 
 
 def build_booking(scenario_id: str, now: datetime) -> Booking:
-    """The scenario's booking with every date relative to `now`; `KeyError` if unknown."""
+    """The scenario's booking with every date relative to `now`; `KeyError` if unknown.
+
+    The departure is rounded up to a quarter of an hour and the purchase down to five minutes,
+    so the times look like a real schedule. It stays deterministic for a given `now`: the
+    service rebuilds the booking later from the stored `created_at`.
+    """
     spec = _SPECS_BY_ID[scenario_id]
     return _build(
         now,
@@ -194,6 +300,7 @@ def build_booking(scenario_id: str, now: datetime) -> Booking:
         fare_cents=spec.fare_cents,
         departs_in=spec.departs_in,
         purchased_ago=spec.purchased_ago,
+        round_times=True,
     )
 
 
@@ -232,13 +339,13 @@ def make_booking(
 
 
 def alternative_flights(booking: Booking, now: datetime) -> list[Flight]:
-    """Three on-time flights on the booking's route, departing after `now`."""
+    """Three on-time flights on the booking's route, after `now`, on a quarter of an hour."""
     return [
         Flight(
             number=number,
             origin=booking.flight.origin,
             destination=booking.flight.destination,
-            departure=now + offset,
+            departure=_round_up(now + offset, _DEPARTURE_STEP_MINUTES),
             status=FlightStatus.ON_TIME,
             delay_minutes=0,
         )

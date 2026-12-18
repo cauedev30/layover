@@ -6,6 +6,15 @@ import { StatusPill } from "./StatusPill";
 /** The one scenario where the purchase date is what gives the right (the 24-hour withdrawal). */
 const SHOWS_PURCHASE = "withdrawal-24h";
 
+const MINUTE_MS = 60_000;
+
+/** A delayed flight leaves at its contracted departure plus the delay; the chat says that time too. */
+function departureLabel(flight: ConversationView["booking"]["flight"]): string {
+  if (flight.status !== "DELAYED") return `Partida ${formatDayTime(flight.departure)}`;
+  const expected = new Date(Date.parse(flight.departure) + flight.delay_minutes * MINUTE_MS);
+  return `Partida prevista ${formatDayTime(expected.toISOString())}`;
+}
+
 /**
  * The booking as one thin card above the chat: who the visitor is playing, the route and the price on the left, and
  * behind a dashed edge (like a ticket stub) the code and the situation. Below 900 px the stub stacks, aligned right.
@@ -35,6 +44,7 @@ export function BookingStrip({
           Você é <b className="font-semibold text-tinta">{booking.passenger_name}</b>
         </span>
         <span>{formatBRL(booking.fare_cents)}</span>
+        <span>{departureLabel(booking.flight)}</span>
         {scenarioId === SHOWS_PURCHASE && <span>Comprada em {formatDayTime(booking.purchased_at)}</span>}
       </div>
       <div className="flex shrink-0 flex-col items-end gap-1 self-stretch justify-center border-l-2 border-dashed border-borda px-[18px] py-[13px] min-[900px]:flex-row min-[900px]:items-center min-[900px]:gap-3">
