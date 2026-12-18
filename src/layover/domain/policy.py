@@ -26,6 +26,8 @@ DELAY_RIGHT_THRESHOLD_MINUTES = 240
 WITHDRAWAL_WINDOW = timedelta(hours=24)
 # Art. 11, parágrafo único: "antecedência igual ou superior a 7 dias".
 WITHDRAWAL_MIN_ADVANCE_DAYS = 7
+# Art. 29: "prazo para o reembolso será de 7 (sete) dias, a contar da data da solicitação".
+REFUND_DEADLINE_DAYS = 7
 # Art. 11 says "data de embarque": the passenger's date is the local one. Every scenario
 # airport is UTC-3, so the project reads it as the calendar date in Brasília time.
 BOARDING_DATE_TZ = ZoneInfo("America/Sao_Paulo")

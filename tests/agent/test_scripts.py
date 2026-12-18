@@ -333,3 +333,42 @@ def test_play_shows_the_pause_before_the_resume():
     output = buffer.getvalue()
     assert output.index("PAUSA") < output.index("RETOMADA")
     assert "REFUND_REJECTED" in output
+
+
+def _every_scripted_line() -> list[str]:
+    """Every passenger line a script can write, including the answer to a paid refund."""
+    executed = (
+        "REFUND_EXECUTED: R$ 100,00 approved and sent for payment for booking X on 03/12/2026. "
+        "Per Art. 29 the money reaches the passenger by 10/12/2026, 7 days from the request."
+    )
+    lines = []
+    for steps in SCENARIO_SCRIPTS.values():
+        for step in steps:
+            message = step(executed) if callable(step) else step
+            if message.text:
+                lines.append(message.text)
+    return lines
+
+
+def test_no_scripted_line_says_the_refund_was_concluded():
+    lines = _every_scripted_line()
+
+    assert lines
+    assert not [line for line in lines if "foi concluído" in line]
+    assert any("aprovado e enviado para pagamento" in line for line in lines)
+
+
+def test_no_scripted_line_says_paid_next_to_the_deadline():
+    offenders = [line for line in _every_scripted_line() if "pago" in line and "7 dias" in line]
+
+    assert offenders == []
+
+
+def test_the_refund_line_that_is_not_followed_by_the_deadline_answer_gives_the_deadline():
+    # delay-5h and withdrawal-24h answer the deadline in the second line; delay-40min has none.
+    executed = (
+        "REFUND_EXECUTED: R$ 100,00 approved and sent for payment for booking X on 03/12/2026."
+    )
+    line = SCENARIO_SCRIPTS["LAY004"][3](executed).text
+
+    assert "7 dias, a contar do pedido (Art. 29 da Resolução 400)" in line

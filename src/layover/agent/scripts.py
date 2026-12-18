@@ -135,7 +135,8 @@ SCENARIO_SCRIPTS: dict[str, list[Step]] = {
         ),
         _after_refund(
             executed=(
-                "O seu reembolso{amount} foi concluído, conforme o Art. 21 da Resolução 400."
+                "O seu reembolso{amount} foi aprovado e enviado para pagamento, conforme o "
+                "Art. 21 da Resolução 400."
             ),
             rejected=(
                 "Um atendente analisou o seu pedido e não aprovou o reembolso.{reason}\n"
@@ -168,7 +169,8 @@ SCENARIO_SCRIPTS: dict[str, list[Step]] = {
         ),
         _after_refund(
             executed=(
-                "Pronto: o seu reembolso{amount} foi concluído. Pelo Art. 11 da Resolução 400, "
+                "Pronto: o seu reembolso{amount} foi aprovado e enviado para pagamento. Pelo "
+                "Art. 11 da Resolução 400, "
                 "você pode desistir da passagem, sem ônus, em até 24 horas depois de receber o "
                 "comprovante, nas compras feitas com 7 dias ou mais de antecedência do embarque."
             ),
@@ -188,7 +190,10 @@ SCENARIO_SCRIPTS: dict[str, list[Step]] = {
             justification="O passageiro pede reembolso por um atraso de 40 minutos.",
         ),
         _after_refund(
-            executed="O reembolso{amount} foi concluído.",
+            executed=(
+                "O reembolso{amount} foi aprovado e enviado para pagamento. O valor chega em "
+                "até 7 dias, a contar do pedido (Art. 29 da Resolução 400)."
+            ),
             rejected="O pedido de reembolso não foi aprovado.{reason}",
             denied=(
                 "Não posso fazer esse reembolso. O Art. 21 da Resolução 400 dá ao passageiro "

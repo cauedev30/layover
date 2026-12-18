@@ -1,3 +1,4 @@
+import re
 import time
 from dataclasses import replace
 from datetime import UTC, datetime
@@ -34,6 +35,7 @@ from layover.domain.policy import (
     ART_DELAY,
     ART_REBOOKING,
     DELAY_RIGHT_THRESHOLD_MINUTES,
+    REFUND_DEADLINE_DAYS,
     WITHDRAWAL_MIN_ADVANCE_DAYS,
     WITHDRAWAL_WINDOW,
     RefundBasis,
@@ -621,6 +623,117 @@ def test_the_system_prompt_keeps_the_conversation_on_the_trip():
     assert "não entre no assunto" in prompt
     # Small talk is not "another subject": the assistant must not turn cold.
     assert "Cumprimento, agradecimento e reclamação são normais" in prompt
+
+
+_DATE = re.compile(r"\d{2}/\d{2}/\d{4}")
+
+
+def _dates_in(text: str) -> list[datetime]:
+    return [datetime.strptime(found, "%d/%m/%Y") for found in _DATE.findall(text)]
+
+
+def _assert_request_and_deadline_dates(text: str, requested: str) -> None:
+    """The text names the request date, then the date `REFUND_DEADLINE_DAYS` days on."""
+    assert REFUND_DEADLINE_DAYS == 7
+    assert "7 days from the request" in text
+    assert "Art. 29" in text
+    assert "refunded" not in text
+    assert "Do not say it was already received" in text
+    first, second = _dates_in(text)
+    assert first.strftime("%d/%m/%Y") == requested
+    assert (second - first).days == REFUND_DEADLINE_DAYS
+
+
+def test_an_executed_refund_says_approved_and_sent_for_payment_with_the_dates():
+    ledger = InMemoryRefundLedger()
+    graph = build_graph(
+        _deps(_model(LAY001=_refund_script("LAY001", "DELAY")), ledger), InMemorySaver()
+    )
+    request = _pause_on_delay_5h(graph, ledger)
+
+    result = _decide_and_resume(graph, ledger, request, APPROVE)
+
+    text = _tool_texts(result)[-1]
+    assert text.startswith(
+        f"{REFUND_EXECUTED}: R$ 1.240,00 approved and sent for payment for booking LAY001 on "
+    )
+    _assert_request_and_deadline_dates(text, "03/12/2026")
+    assert "10/12/2026" in text
+
+
+def test_the_request_date_is_the_one_in_brasilia_not_in_utc():
+    # 01:30 UTC on the 4th is still the 3rd, 22:30, in Brasília.
+    late = datetime(2026, 12, 4, 1, 30, tzinfo=UTC)
+    ledger = InMemoryRefundLedger()
+    deps = replace(
+        _deps(_model(LAY003=_refund_script("LAY003", "WITHDRAWAL")), ledger), clock=lambda: late
+    )
+    graph = build_graph(deps, InMemorySaver())
+
+    start = {
+        "messages": [HumanMessage(content="Quero cancelar.")],
+        "booking": build_booking("withdrawal-24h", late).model_dump(mode="json"),
+    }
+
+    result = run_graph(graph, start, _config())
+
+    _assert_request_and_deadline_dates(_tool_texts(result)[-1], "03/12/2026")
+
+
+def test_an_auto_refund_below_the_limit_carries_the_same_facts():
+    ledger = InMemoryRefundLedger()
+    graph = build_graph(
+        _deps(_model(LAY003=_refund_script("LAY003", "WITHDRAWAL")), ledger), InMemorySaver()
+    )
+
+    result = run_graph(graph, _start("withdrawal-24h"), _config())
+
+    text = _tool_texts(result)[-1]
+    assert text.startswith(
+        f"{REFUND_EXECUTED}: R$ 380,00 approved and sent for payment for booking LAY003 on "
+    )
+    _assert_request_and_deadline_dates(text, "03/12/2026")
+
+
+def test_a_replayed_execution_carries_the_original_request_date_and_the_deadline():
+    ledger = SpyLedger()
+    later = [NOW]
+    deps = replace(
+        _deps(_model(LAY001=_refund_script("LAY001", "DELAY")), ledger),
+        clock=lambda: later[0],
+    )
+    graph = build_graph(deps, InMemorySaver())
+    request = _pause_on_delay_5h(graph, ledger)
+    _decide_and_resume(graph, ledger, request, APPROVE)
+    before_execute = next(
+        snapshot
+        for snapshot in graph.get_state_history(_config())
+        if snapshot.next == ("execute_refund",)
+    )
+    later[0] = datetime(2026, 12, 9, 15, 0, tzinfo=UTC)  # the replay happens days later
+
+    replayed = run_graph(graph, None, before_execute.config)
+
+    assert ledger.execute_results == [True, False]
+    text = [t for t in _tool_texts(replayed) if t.startswith(REFUND_EXECUTED)][0]
+    assert "approved and sent for payment" in text
+    _assert_request_and_deadline_dates(text, "03/12/2026")
+
+
+def test_the_already_paid_answer_carries_the_same_facts():
+    ledger = PayThenCrashLedger()
+    script = _refund_twice_script("LAY003", "WITHDRAWAL")
+    graph = build_graph(_deps(_model(LAY003=script), ledger), InMemorySaver())
+    with pytest.raises(RuntimeError, match="died after paying"):
+        run_graph(graph, _start("withdrawal-24h"), _config())
+
+    result = run_graph(graph, {"messages": [HumanMessage(content="E o meu reembolso?")]}, _config())
+
+    text = _tool_texts(result)[-1]
+    assert text.startswith(
+        f"{REFUND_EXECUTED}: R$ 380,00 was already approved and sent for payment"
+    )
+    _assert_request_and_deadline_dates(text, "03/12/2026")
 
 
 def _refund_twice_script(booking_code: str, basis: str) -> list:

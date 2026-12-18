@@ -10,6 +10,7 @@ again from its first line, so any side effect before `interrupt()` would happen 
 import logging
 import time
 from collections.abc import Callable
+from datetime import datetime, timedelta
 from typing import Any
 
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
@@ -56,6 +57,8 @@ from layover.citations import extract_articles
 from layover.domain.models import Booking, BookingStatus
 from layover.domain.policy import (
     ART_REBOOKING,
+    BOARDING_DATE_TZ,
+    REFUND_DEADLINE_DAYS,
     Denial,
     RefundBasis,
     apply_refund,
@@ -147,6 +150,39 @@ def _broken_call_answers(reply: AIMessage) -> list[ToolMessage]:
         for call in reply.tool_calls
     ]
     return answers
+
+
+def _refund_sent_text(
+    amount_cents: int, code: str, requested_at: datetime, *, already: bool
+) -> str:
+    """What the model reads once a refund is paid: approved and sent, with the dates of Art. 29.
+
+    The fake airline moves no money: the refund is approved and sent for payment, and the money
+    reaches the passenger within `REFUND_DEADLINE_DAYS` days of the request. Dates are the
+    calendar ones in Brasília time, `DD/MM/YYYY`.
+    """
+    asked = requested_at.astimezone(BOARDING_DATE_TZ)
+    due = asked + timedelta(days=REFUND_DEADLINE_DAYS)
+    return (
+        f"{REFUND_EXECUTED}: {format_brl(amount_cents)} "
+        f"{'was already ' if already else ''}approved and sent for payment for booking {code} "
+        f"on {asked:%d/%m/%Y}. Per Art. 29 the money reaches the passenger by {due:%d/%m/%Y}, "
+        f"{REFUND_DEADLINE_DAYS} days from the request, by the means of payment of the purchase. "
+        "Do not say it was already received."
+    )
+
+
+def _requested_at(deps: Deps, pending: dict[str, Any]) -> datetime:
+    """When the passenger's refund request was opened.
+
+    `check_refund` stores it in `pending_refund`, so there is no extra query. A checkpoint saved
+    before that field existed falls back to the ledger, and to the payment time as a last resort.
+    """
+    stored = pending.get("requested_at")
+    if stored is not None:
+        return datetime.fromisoformat(stored)
+    request = deps.ledger.get(pending["request_id"])
+    return request.created_at if request is not None else deps.clock()
 
 
 def _refunded(booking: Booking) -> dict[str, Any]:
@@ -550,8 +586,7 @@ def make_nodes(deps: Deps) -> dict[str, Node]:
                 amount_cents=paid.amount_cents,
             )
             return answer(
-                f"{REFUND_EXECUTED}: {format_brl(paid.amount_cents)} was already refunded "
-                f"for booking {booking.code}.",
+                _refund_sent_text(paid.amount_cents, booking.code, paid.created_at, already=True),
                 step,
                 booking=real.model_dump(mode="json"),
             )
@@ -598,6 +633,7 @@ def make_nodes(deps: Deps) -> dict[str, Node]:
                 "tool_call_id": call["id"],
                 "amount_cents": request.amount_cents,
                 "requires_approval": requires_approval,
+                "requested_at": request.created_at.isoformat(),
             },
             "steps": dump(step),
         }
@@ -668,6 +704,7 @@ def make_nodes(deps: Deps) -> dict[str, Node]:
         outcome: RefundOutcome = "executed"
         if moved:
             paid_cents = pending["amount_cents"]
+            requested_at = _requested_at(deps, pending)
         else:
             # False is a replay when a request of this conversation for this booking was paid
             # (maybe this one, on an earlier run of this node); otherwise nobody approved it.
@@ -679,9 +716,10 @@ def make_nodes(deps: Deps) -> dict[str, Node]:
                     "failed",
                 )
             paid_cents = paid.amount_cents
+            requested_at = paid.created_at
             outcome = "replayed"
         return answer(
-            f"{REFUND_EXECUTED}: {format_brl(paid_cents)} refunded for booking {booking.code}.",
+            _refund_sent_text(paid_cents, booking.code, requested_at, already=False),
             paid_cents,
             outcome,
             booking=_refunded(booking),
