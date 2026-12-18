@@ -33,6 +33,9 @@ _MONEY = re.compile(r"R\$ [\d.]+,\d{2}")
 # "- VOO7001 CNF-POA, departs 2026-12-03 17:00, ON_TIME": the line `tools.py` prints for a flight.
 _FLIGHT = re.compile(r"(VOO\d+) [A-Z]{3}-[A-Z]{3}, departs \d{4}-(\d{2})-(\d{2}) (\d{2}:\d{2})")
 
+# What every scripted executed-refund line says. The kill test and the e2e specs look for this phrase.
+PAID_PHRASE = "foi aprovado e enviado para pagamento"
+
 _COULD_NOT = "Peço desculpas, não consegui concluir isso agora. Tente novamente em instantes."
 
 

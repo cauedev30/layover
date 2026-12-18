@@ -8,7 +8,7 @@ from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
 from layover.agent.demo import Outcome, main, play
 from layover.agent.scripted import SCRIPT_ENDED, call, say
-from layover.agent.scripts import SCENARIO_SCRIPTS
+from layover.agent.scripts import PAID_PHRASE, SCENARIO_SCRIPTS
 from layover.agent.tools import NO_REASON_GIVEN, REFUND_REJECTED
 from layover.citations import extract_articles
 from layover.domain.models import BookingStatus
@@ -355,7 +355,24 @@ def test_no_scripted_line_says_the_refund_was_concluded():
 
     assert lines
     assert not [line for line in lines if "foi concluído" in line]
-    assert any("aprovado e enviado para pagamento" in line for line in lines)
+    assert any(PAID_PHRASE in line for line in lines)
+
+
+def test_the_paid_phrase_is_the_one_the_kill_test_and_the_e2e_specs_wait_for():
+    root = Path(__file__).parents[2]
+
+    for path in ("scripts/kill_test.py", "web/e2e/helpers.ts"):
+        assert PAID_PHRASE in (root / path).read_text(encoding="utf-8"), path
+
+
+@pytest.mark.parametrize("scenario_id", ["LAY001", "LAY003", "LAY004"])
+def test_every_scripted_paid_refund_line_says_the_paid_phrase(scenario_id):
+    executed = "REFUND_EXECUTED: R$ 100,00 approved and sent for payment for booking X."
+    texts = [
+        (step(executed) if callable(step) else step).text for step in SCENARIO_SCRIPTS[scenario_id]
+    ]
+
+    assert any(PAID_PHRASE in text for text in texts)
 
 
 def test_no_scripted_line_says_paid_next_to_the_deadline():

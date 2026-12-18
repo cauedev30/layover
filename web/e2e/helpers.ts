@@ -51,7 +51,7 @@ export const WAITING_COMPOSER_TEXT = "Esperando a sua decisão";
 export const REJECTED_TEXT = "Um atendente analisou o seu pedido e não aprovou o reembolso.";
 
 /** What the agent says once the refund is paid. */
-export const PAID_TEXT = "foi concluído";
+export const PAID_TEXT = "foi aprovado e enviado para pagamento";
 
 /** What the agent answers to "Em quanto tempo recebo o dinheiro de volta?" (Art. 29). */
 export const DEADLINE_TEXT = "o prazo para recebê-lo é de 7 dias, a contar da data da solicitação";
