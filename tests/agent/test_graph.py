@@ -697,6 +697,13 @@ def _ask_again_after_a_refund_script(booking_code: str, basis: str) -> list:
     ]
 
 
+def _assert_the_airlines_rule_without_an_article(tool_text: str) -> None:
+    """What the model reads for a status denial: the airline's rule, no article, no `(None)`."""
+    assert "airline's rule, not Resolution 400" in tool_text
+    assert "Art." not in tool_text
+    assert "None" not in tool_text
+
+
 def _write_again() -> dict:
     return {"messages": [HumanMessage(content="Pode reembolsar mais uma vez?")]}
 
@@ -714,6 +721,7 @@ def test_asking_again_after_an_automatic_refund_is_denied_without_an_error():
     assert result["booking"]["status"] == BookingStatus.REFUNDED
     assert result["pending_refund"] is None
     assert _tool_texts(result)[-1].startswith(f"{REFUND_DENIED}: the booking was already refunded")
+    _assert_the_airlines_rule_without_an_article(_tool_texts(result)[-1])
 
 
 def test_asking_again_after_an_approved_refund_is_denied_without_an_error():
@@ -729,6 +737,34 @@ def test_asking_again_after_an_approved_refund_is_denied_without_an_error():
     assert len(ledger.list(RefundStatus.EXECUTED)) == 1
     assert result["booking"]["status"] == BookingStatus.REFUNDED
     assert _tool_texts(result)[-1].startswith(f"{REFUND_DENIED}: the booking was already refunded")
+    _assert_the_airlines_rule_without_an_article(_tool_texts(result)[-1])
+
+
+def test_a_refund_asked_after_a_rebooking_is_denied_as_the_airlines_rule():
+    script = [
+        call("get_booking", booking_code="LAY002"),
+        call("list_rebooking_options", booking_code="LAY002"),
+        call("rebook", booking_code="LAY002", flight_number="VOO7001"),
+        say("Reacomodado."),
+        call(
+            "request_refund",
+            booking_code="LAY002",
+            basis="CANCELLATION",
+            justification="O passageiro mudou de ideia.",
+        ),
+        lambda tool_text: say(f"Não posso reembolsar: {tool_text}"),
+    ]
+    ledger = InMemoryRefundLedger()
+    graph = build_graph(_deps(_model(LAY002=script), ledger), InMemorySaver())
+    run_graph(graph, _start("cancelled"), _config())
+
+    result = run_graph(graph, _write_again(), _config())
+
+    assert ledger.list() == []
+    assert result["booking"]["status"] == BookingStatus.REBOOKED
+    denial = _tool_texts(result)[-1]
+    assert denial.startswith(f"{REFUND_DENIED}: the booking was already rebooked")
+    _assert_the_airlines_rule_without_an_article(denial)
 
 
 def _rebook_after_a_crash_script(booking_code: str, basis: str) -> list:

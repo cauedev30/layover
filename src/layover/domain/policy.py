@@ -57,7 +57,12 @@ class Denial(StrEnum):
 
 
 class RefundAssessment(BaseModel):
-    """The verdict on a refund request; `amount_cents` is 0 when denied."""
+    """The verdict on a refund request; `amount_cents` is 0 when denied.
+
+    `article` is the article behind the verdict. It is None for `ALREADY_REFUNDED` and
+    `ALREADY_REBOOKED`: "a booking changes once" is the airline's own rule, and the article of
+    the claim (Art. 21, II gives the right to choose a refund) would be read as its reason.
+    """
 
     model_config = ConfigDict(frozen=True)
 
@@ -65,18 +70,22 @@ class RefundAssessment(BaseModel):
     basis: RefundBasis
     denial: Denial | None
     amount_cents: int
-    article: str
+    article: str | None
     requires_approval: bool
 
 
 class RebookingAssessment(BaseModel):
-    """The verdict on a rebooking request."""
+    """The verdict on a rebooking request.
+
+    `article` is None for `ALREADY_REFUNDED` and `ALREADY_REBOOKED`: the airline's own rule,
+    not an article of the Resolution (see `RefundAssessment`).
+    """
 
     model_config = ConfigDict(frozen=True)
 
     eligible: bool
     denial: Denial | None
-    article: str
+    article: str | None
 
 
 _BASIS_ARTICLE = {
@@ -87,7 +96,11 @@ _BASIS_ARTICLE = {
 
 
 def _status_denial(booking: Booking) -> Denial | None:
-    """The denial for a booking already refunded or rebooked; None when it is CONFIRMED."""
+    """The denial for a booking already refunded or rebooked; None when it is CONFIRMED.
+
+    These two denials are the airline's rule (a booking changes once), not ANAC's, so the
+    assessments that carry them have no article.
+    """
     if booking.status == BookingStatus.REFUNDED:
         return Denial.ALREADY_REFUNDED
     if booking.status == BookingStatus.REBOOKED:
@@ -95,7 +108,7 @@ def _status_denial(booking: Booking) -> Denial | None:
     return None
 
 
-def _refund_denied(basis: RefundBasis, denial: Denial, article: str) -> RefundAssessment:
+def _refund_denied(basis: RefundBasis, denial: Denial, article: str | None) -> RefundAssessment:
     return RefundAssessment(
         eligible=False,
         basis=basis,
@@ -158,7 +171,7 @@ def assess_refund(
     article = _BASIS_ARTICLE[basis]
     status_denial = _status_denial(booking)
     if status_denial is not None:
-        return _refund_denied(basis, status_denial, article)
+        return _refund_denied(basis, status_denial, None)
 
     failure = _refund_denial(booking, basis, now)
     if failure is not None:
@@ -184,7 +197,7 @@ def assess_rebooking(booking: Booking, now: datetime) -> RebookingAssessment:
     """
     status_denial = _status_denial(booking)
     if status_denial is not None:
-        return RebookingAssessment(eligible=False, denial=status_denial, article=ART_REBOOKING)
+        return RebookingAssessment(eligible=False, denial=status_denial, article=None)
 
     flight = booking.flight
     if flight.status == FlightStatus.CANCELLED:

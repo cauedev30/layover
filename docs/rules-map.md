@@ -92,6 +92,12 @@ All answers come from the literal text above.
    assumes strictly greater: `amount_cents > approval_limit_cents` requires approval, and a value exactly at the limit
    is auto-approved. ANAC has no such limit. The plan's test "valor exatamente no limite não pede aprovação" matches.
 
+8. **"Already rebooked" and "already refunded" are the airline's rule, not an article.** A booking changes once: after a
+   rebooking there is no refund, and after a refund there is no rebooking. Resolution 400 has no such rule (Art. 21, II
+   gives the right to choose between rebooking and refund, and does not say it can be used twice), so the policy denies
+   with `ALREADY_REBOOKED` / `ALREADY_REFUNDED` and **no article** (`article` is `None`). The agent says it is the
+   airline's own rule and cites nothing.
+
 ## Check of the four scenarios
 
 | Scenario | What decides it | Expected outcome per the text | Project outcome |

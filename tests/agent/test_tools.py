@@ -264,6 +264,21 @@ def test_every_denial_has_a_reason_text():
     assert set(DENIAL_TEXT) == set(Denial)
 
 
+@pytest.mark.parametrize(
+    ("denial", "wording"),
+    [
+        (Denial.ALREADY_REFUNDED, "already refunded"),
+        (Denial.ALREADY_REBOOKED, "already rebooked"),
+    ],
+)
+def test_the_status_denials_tell_the_model_it_is_the_airlines_rule(denial, wording):
+    text = DENIAL_TEXT[denial]
+
+    assert wording in text
+    assert "airline's rule, not Resolution 400" in text
+    assert "cite no article" in text
+
+
 def test_rebook_before_listing_is_an_error_and_changes_nothing():
     outcome = _run(
         "rebook",
@@ -339,7 +354,9 @@ def test_a_second_rebook_of_the_same_booking_is_denied():
     second = _run("rebook", after, RebookArgs(booking_code="LAY002", flight_number="VOO7002"))
 
     assert second.update == {}
-    assert "Art. 28" in second.content
+    assert "airline's rule, not Resolution 400" in second.content
+    assert "Art." not in second.content
+    assert "None" not in second.content
 
 
 def test_the_tools_the_model_receives():

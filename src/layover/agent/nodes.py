@@ -517,7 +517,8 @@ def make_nodes(deps: Deps) -> dict[str, Node]:
         assessment = assess_refund(booking, args.basis, now, deps.approval_limit_cents)
         if not assessment.eligible:
             reason = DENIAL_TEXT.get(assessment.denial, "the booking is not eligible")
-            text = f"{REFUND_DENIED}: {reason} ({assessment.article})."
+            cited = f" ({assessment.article})" if assessment.article else ""
+            text = f"{REFUND_DENIED}: {reason}{cited}."
             if assessment.denial == Denial.BASIS_MISMATCH:
                 text += (
                     " Check the booking with get_booking and retry request_refund "

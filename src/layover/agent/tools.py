@@ -50,8 +50,15 @@ DENIAL_TEXT: dict[Denial, str] = {
     Denial.WITHDRAWAL_TOO_CLOSE_TO_DEPARTURE: (
         "the purchase was made less than 7 days before departure"
     ),
-    Denial.ALREADY_REFUNDED: "the booking was already refunded",
-    Denial.ALREADY_REBOOKED: "the booking was already rebooked",
+    # The two status denials are the airline's rule, not ANAC's: the model must not cite an article.
+    Denial.ALREADY_REFUNDED: (
+        "the booking was already refunded; this is our airline's rule, not Resolution 400, "
+        "so cite no article for it"
+    ),
+    Denial.ALREADY_REBOOKED: (
+        "the booking was already rebooked; this is our airline's rule, not Resolution 400, "
+        "so cite no article for it"
+    ),
 }
 
 
@@ -172,7 +179,8 @@ def _rebooking_denial(booking: Booking, now: datetime) -> ToolOutcome | None:
     if assessment.eligible:
         return None
     reason = DENIAL_TEXT.get(assessment.denial, "the booking is not eligible")
-    return ToolOutcome(f"Rebooking is not allowed: {reason} ({assessment.article}).")
+    cited = f" ({assessment.article})" if assessment.article else ""
+    return ToolOutcome(f"Rebooking is not allowed: {reason}{cited}.")
 
 
 def get_booking(state: AgentState, args: GetBookingArgs, deps: Deps) -> ToolOutcome:

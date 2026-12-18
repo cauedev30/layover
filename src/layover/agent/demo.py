@@ -299,7 +299,8 @@ def _step_lines(step: Step | ModelStepView) -> list[str]:
         result: str | None = None
         if step.outcome == "denied":
             reason = DENIAL_TEXT.get(step.denial, "the booking is not eligible")
-            result = f"{REFUND_DENIED}: {reason} ({step.article})."
+            cited = f" ({step.article})" if step.article else ""
+            result = f"{REFUND_DENIED}: {reason}{cited}."
         elif step.outcome == "already_paid":
             result = (
                 f"{REFUND_EXECUTED}: {format_brl(step.amount_cents or 0)} was already refunded "
