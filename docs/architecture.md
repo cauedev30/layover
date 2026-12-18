@@ -275,7 +275,8 @@ shown and the booking is still `CONFIRMED`) or `refund_done` (the booking is `RE
 for the list, and after a refund a human rejected the second line never shows (`demo.py` skips it too).
 "Next" means the first suggested line whose text the passenger has not sent yet (trimmed), not a count of
 messages: in `live` mode the model may ask first, and the passenger's own words before the moment of a line
-do not use it up (`due_suggestions` takes the texts the passenger sent; the demo does the same).
+do not use it up (`due_suggestions` takes the texts the passenger sent; the demo does the same). The opener counts as said
+as soon as the passenger sent any message, even in their own words, so it is never offered again.
 
 `agent/demo.py` plays one scenario against the real graph with an in-memory checkpointer and ledger.
 When the graph pauses, it records the human's decision in the ledger and resumes, as the service will.

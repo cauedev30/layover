@@ -254,13 +254,17 @@ def due_suggestions(
 ) -> list[str]:
     """The line to offer now: the first suggested line the passenger has not sent yet.
 
-    `said` is the text of what the passenger sent, free text included: a line counts as said when
-    its text was sent (trimmed), so a turn of the passenger's own words before the moment of a line
-    does not use it up. The line is offered only when its moment has come, and none is left after
-    the last one. The list has at most one line; the web takes the first.
+    `said` is the text of what the passenger sent, free text included. The opener (the first line)
+    counts as said as soon as the passenger sent any message, whatever it was: whoever opens with
+    their own words must not be offered the opener afterwards. The other lines count as said when
+    their text was sent (trimmed), so a turn of the passenger's own words before the moment of a
+    line does not use it up. The line is offered only when its moment has come, and none is left
+    after the last one. The list has at most one line; the web takes the first.
     """
     sent = {text.strip() for text in said}
-    line = next((line for line in suggestions(scenario_id) if line.text.strip() not in sent), None)
+    lines = suggestions(scenario_id)
+    pending = lines[1:] if sent else lines
+    line = next((line for line in pending if line.text.strip() not in sent), None)
     if line is None:
         return []
     due = {

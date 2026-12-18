@@ -126,12 +126,42 @@ def test_the_texts_the_passenger_sent_are_compared_trimmed():
     assert due == ["Tenho direito a alguma coisa por esse atraso?"]
 
 
-def test_the_first_line_not_sent_is_offered_even_when_a_later_one_was_sent():
-    second = suggestions_of("delay-40min")[1].text
+def test_an_empty_conversation_still_offers_the_opener():
+    for scenario in list_scenarios():
+        due = due_suggestions(scenario.id, [], BookingStatus.CONFIRMED, flights_listed=False)
 
-    due = due_suggestions("delay-40min", [second], BookingStatus.CONFIRMED, flights_listed=False)
+        assert due == [scenario.suggested_messages[0]]
 
-    assert due == [suggestions_of("delay-40min")[0].text]
+
+def test_any_first_message_counts_as_the_opener_so_it_is_never_offered_again():
+    for scenario in list_scenarios():
+        due = due_suggestions(
+            scenario.id, ["Com as minhas palavras."], BookingStatus.CONFIRMED, flights_listed=False
+        )
+
+        assert scenario.suggested_messages[0] not in due
+
+
+def test_cancelled_offers_the_second_line_after_an_opening_in_free_text():
+    due = due_suggestions(
+        "cancelled",
+        ["meu voo foi cancelado, e agora?"],
+        BookingStatus.CONFIRMED,
+        flights_listed=True,
+    )
+
+    assert due == ["Pode ser o primeiro voo."]
+
+
+@pytest.mark.parametrize("scenario_id", ["delay-5h", "withdrawal-24h"])
+def test_the_refund_second_line_is_offered_after_an_opening_in_free_text(scenario_id):
+    said = ["Quero meu dinheiro de volta."]
+
+    waiting = due_suggestions(scenario_id, said, BookingStatus.CONFIRMED, flights_listed=False)
+    paid = due_suggestions(scenario_id, said, BookingStatus.REFUNDED, flights_listed=False)
+
+    assert waiting == []
+    assert paid == ["Ainda não caiu, pode pagar de novo?"]
 
 
 def test_the_opening_line_shows_from_the_start_and_only_the_next_line_ever_shows():

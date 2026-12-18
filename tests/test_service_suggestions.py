@@ -194,3 +194,28 @@ def test_delay_5h_still_offers_the_second_line_after_a_confirmation_turn():
 
     assert done.booking.status == "REFUNDED"
     assert done.suggested_messages == [LINES["delay-5h"][1]]
+
+
+def test_cancelled_offers_the_first_flight_when_the_passenger_opened_with_free_text():
+    service = _service()
+    conversation_id = service.start("cancelled", None).id
+
+    view = service.send(conversation_id, "meu voo foi cancelado, e agora?")
+
+    assert view.booking.status == "CONFIRMED"
+    assert view.suggested_messages == [LINES["cancelled"][1]]
+
+
+def test_delay_5h_offers_the_second_line_when_the_passenger_opened_with_free_text():
+    service = _service()
+    conversation_id = service.start("delay-5h", None).id
+
+    paused = service.send(conversation_id, "Meu voo atrasou, quero o dinheiro de volta.")
+    assert paused.pending_refund is not None
+    assert paused.suggested_messages == []
+
+    service.decide(paused.pending_refund.request_id, True, "Atraso comprovado.")
+    done = service.get(conversation_id)
+
+    assert done.booking.status == "REFUNDED"
+    assert done.suggested_messages == [LINES["delay-5h"][1]]
