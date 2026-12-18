@@ -60,6 +60,7 @@ from layover.domain.policy import (
     RefundBasis,
     apply_refund,
     assess_refund,
+    choice_article,
 )
 from layover.domain.refunds import RefundStatus
 
@@ -242,27 +243,58 @@ def rebooking_notice(article: str) -> str:
     return f"Pelo {article} da Resolução 400, a reacomodação é gratuita."
 
 
-def _offered_or_rebooked(state: AgentState, turn: int) -> bool:
-    """Whether this turn showed flights or moved the booking, and did not refund it."""
-    booking = state.get("booking")
-    if booking is not None and booking["status"] == BookingStatus.REFUNDED:
-        return False
+def choice_notice(article: str) -> str:
+    """The passenger's choice when flights are offered: rebooking, refund or another transport.
+
+    Art. 21 (`article` is the policy's own, "Art. 21, I" or "Art. 21, II") says the airline offers
+    the three and the passenger chooses. The model does not say it reliably, and the rule search
+    often does not even return art. 21, so the code writes it. It carries art. 28 (the free
+    rebooking) too, so no second notice is needed. Another transport is not a tool of the agent,
+    so the text sends it to the airport desk instead of promising it.
+    """
+    return (
+        f"Pelo {article} da Resolução 400, a escolha é sua: posso trocar seu voo por um destes, "
+        f"sem custo ({ART_REBOOKING}), ou pedir o reembolso da passagem. Outro meio de transporte "
+        "é combinado no nosso balcão no aeroporto."
+    )
+
+
+def _turn_showed(state: AgentState, turn: int, prefix: str) -> bool:
+    """Whether a tool step of this turn has a result starting with `prefix`."""
     return any(
-        step["kind"] == "tool"
-        and step["turn"] == turn
-        and step["result"].startswith((FLIGHTS_OFFERED, REBOOKED))
+        step["kind"] == "tool" and step["turn"] == turn and step["result"].startswith(prefix)
         for step in state.get("steps", [])
     )
 
 
-def _with_rebooking_article(reply: AIMessage, state: AgentState, turn: int) -> AIMessage:
-    """The answer that ends a rebooking turn, with the article the model may have left out.
+def _states_the_choice(text: str) -> bool:
+    """Whether the answer already says the passenger may choose: cites art. 21 and the refund."""
+    return "21" in extract_articles(text) and "reembolso" in text.lower()
 
-    The model writes its own search, and when art. 28 does not come back it cites only art. 21. The
-    code knows which article applies, so it writes the sentence, unless the answer already has it.
+
+def _with_choice_or_rebooking_notice(reply: AIMessage, state: AgentState, turn: int) -> AIMessage:
+    """The answer that ends a turn about rebooking, with the sentence the model may have left out.
+
+    One notice at most. When the turn showed flights and the booking is still CONFIRMED, the
+    passenger has a choice (art. 21) that the model often leaves out, so the code writes it,
+    unless the answer already cites art. 21 and the refund. That notice carries art. 28. When the
+    answer says the choice itself, or the booking was moved in the turn, only art. 28 is checked:
+    the model may cite 21 and miss 28 because the search did not bring it back. A refunded
+    booking, or a turn that showed nothing, gets nothing.
     """
-    if not _offered_or_rebooked(state, turn):
+    stored = state.get("booking")
+    if stored is None:
         return reply
+    booking = Booking.model_validate(stored)
+    offered = booking.status == BookingStatus.CONFIRMED and _turn_showed(
+        state, turn, FLIGHTS_OFFERED
+    )
+    moved = booking.status == BookingStatus.REBOOKED and _turn_showed(state, turn, REBOOKED)
+    if not (offered or moved):
+        return reply
+    if offered and (article := choice_article(booking)) is not None:
+        if not _states_the_choice(reply.text):
+            return _with_notice(reply, choice_notice(article))
     notice = rebooking_notice(ART_REBOOKING)
     if set(extract_articles(notice)) <= set(extract_articles(reply.text)):
         return reply
@@ -387,7 +419,7 @@ def make_nodes(deps: Deps) -> dict[str, Node]:
                 )
             return {"messages": [reply, *answers], "usage": usage, "steps": dump(*steps)}
         if not reply.tool_calls:
-            reply = _with_rebooking_article(reply, state, turn)
+            reply = _with_choice_or_rebooking_notice(reply, state, turn)
         return {"messages": [reply], "usage": usage, "steps": dump(*steps)}
 
     def tools(state: AgentState, config: RunnableConfig) -> dict[str, Any]:

@@ -20,6 +20,7 @@ from layover.domain.policy import (
     apply_refund,
     assess_rebooking,
     assess_refund,
+    choice_article,
 )
 from layover.domain.scenarios import alternative_flights, build_booking, make_booking
 
@@ -535,3 +536,21 @@ def test_apply_functions_refuse_a_booking_that_is_not_confirmed(status: BookingS
         apply_refund(booking)
     with pytest.raises(ValueError, match="CONFIRMED"):
         apply_rebooking(booking, new_flight)
+
+
+@pytest.mark.parametrize(
+    ("booking", "article"),
+    [
+        (_cancelled(), ART_CANCELLATION),
+        (_delay(241), ART_DELAY),
+        (_delay(300), ART_DELAY),
+        (_delay(240), None),
+        (_delay(180), None),
+        (_delay(0), None),
+    ],
+    ids=["cancelled", "delay-241", "delay-300", "delay-240-limit", "delay-180", "on-time"],
+)
+def test_choice_article_is_the_article_that_gives_the_passenger_the_choice(
+    booking: Booking, article: str | None
+):
+    assert choice_article(booking) == article

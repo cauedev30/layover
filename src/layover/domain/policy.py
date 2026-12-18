@@ -189,6 +189,24 @@ def assess_refund(
     )
 
 
+def choice_article(booking: Booking) -> str | None:
+    """The article that gives the passenger the choice (rebooking, refund, other transport).
+
+    Art. 21 says the airline must offer the three and the passenger chooses: a cancelled flight
+    (II) or a delay over 4 hours (I). None when the flight gives no such right. Pure: it looks at
+    the flight only, so the caller decides what the booking's status means.
+    """
+    flight = booking.flight
+    if flight.status == FlightStatus.CANCELLED:
+        return ART_CANCELLATION
+    if (
+        flight.status == FlightStatus.DELAYED
+        and flight.delay_minutes > DELAY_RIGHT_THRESHOLD_MINUTES
+    ):
+        return ART_DELAY
+    return None
+
+
 def assess_rebooking(booking: Booking, now: datetime) -> RebookingAssessment:
     """Decide whether the booking may be moved to another flight at no cost (art. 28).
 

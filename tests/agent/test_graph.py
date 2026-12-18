@@ -15,6 +15,7 @@ from layover.agent.nodes import (
     TURN_LIMIT_TEXT,
     _with_notice,
     approval_notice,
+    choice_notice,
     rebooking_notice,
 )
 from layover.agent.prompts import build_system_prompt
@@ -29,6 +30,8 @@ from layover.agent.tools import (
 from layover.citations import extract_articles
 from layover.domain.models import BookingStatus
 from layover.domain.policy import (
+    ART_CANCELLATION,
+    ART_DELAY,
     ART_REBOOKING,
     DELAY_RIGHT_THRESHOLD_MINUTES,
     WITHDRAWAL_MIN_ADVANCE_DAYS,
@@ -884,21 +887,118 @@ def test_the_rebooking_notice_states_the_right_and_its_article():
     assert extract_articles(REBOOKING_NOTICE) == ["28"]
 
 
+CHOICE_NOTICE_CANCELLED = choice_notice(ART_CANCELLATION)
+CHOICE_NOTICE_DELAY = choice_notice(ART_DELAY)
+
+
+def test_the_choice_notice_says_the_passenger_chooses_and_cites_both_articles():
+    assert CHOICE_NOTICE_CANCELLED == (
+        "Pelo Art. 21, II da Resolução 400, a escolha é sua: posso trocar seu voo por um destes, "
+        "sem custo (Art. 28), ou pedir o reembolso da passagem. Outro meio de transporte é "
+        "combinado no nosso balcão no aeroporto."
+    )
+    assert extract_articles(CHOICE_NOTICE_CANCELLED) == ["21", "28"]
+    assert CHOICE_NOTICE_DELAY.startswith("Pelo Art. 21, I da Resolução 400, a escolha é sua")
+
+
+def test_flights_offered_for_a_cancelled_flight_state_the_choice_of_art_21_ii():
+    answer = _answer_after("cancelled", "LAY002", [_offer("LAY002"), say("Estes são os voos.")])
+
+    assert answer == f"Estes são os voos.\n\n{CHOICE_NOTICE_CANCELLED}"
+
+
+def test_flights_offered_for_a_long_delay_state_the_choice_of_art_21_i():
+    delayed = make_booking(
+        NOW, delay_minutes=300, fare_cents=89_000, purchased_hours_ago=720, departs_in_days=1
+    )
+    start = {
+        "messages": [HumanMessage(content="Preciso de ajuda.")],
+        "booking": delayed.model_dump(mode="json"),
+    }
+    script = [_offer(delayed.code), say("Estes são os voos.")]
+    graph = build_graph(_deps(_model(**{delayed.code: script})), InMemorySaver())
+
+    answer = run_graph(graph, start, _config())["messages"][-1].text
+
+    assert answer == f"Estes são os voos.\n\n{CHOICE_NOTICE_DELAY}"
+
+
+def test_flights_offered_on_the_delay_5h_scenario_state_the_choice():
+    answer = _answer_after("delay-5h", "LAY001", [_offer("LAY001"), say("Estes são os voos.")])
+
+    assert answer == f"Estes são os voos.\n\n{CHOICE_NOTICE_DELAY}"
+
+
+def test_an_answer_that_already_gives_the_choice_gets_no_choice_notice():
+    text = "Pelo Art. 21 da Resolução 400, você escolhe: outro voo ou o reembolso. Sem custo."
+
+    answer = _answer_after("cancelled", "LAY002", [_offer("LAY002"), say(text)])
+
+    # The choice is said, so no choice notice; art. 28 is missing, so the short rule adds it.
+    assert answer == f"{text}\n\n{REBOOKING_NOTICE}"
+
+
+def test_an_answer_that_gives_the_choice_and_art_28_gets_nothing():
+    text = "Art. 21: você escolhe o reembolso ou um voo sem custo (Art. 28)."
+
+    assert _answer_after("cancelled", "LAY002", [_offer("LAY002"), say(text)]) == text
+
+
 @pytest.mark.parametrize(
-    "calls",
-    [[_offer("LAY002")], [_offer("LAY002"), _rebook("LAY002")]],
-    ids=["flights offered", "booking moved"],
+    "text",
+    ["Art. 21: a escolha é sua.", "Posso fazer o reembolso, se quiser."],
+    ids=["art 21 without refund", "refund without art 21"],
 )
-def test_an_answer_about_rebooking_gets_the_article_the_model_left_out(calls: list):
-    answer = _answer_after("cancelled", "LAY002", [*calls, say("Pelo Art. 21, a escolha é sua.")])
+def test_an_answer_with_only_half_of_the_choice_still_gets_the_notice(text: str):
+    answer = _answer_after("cancelled", "LAY002", [_offer("LAY002"), say(text)])
+
+    assert answer == f"{text}\n\n{CHOICE_NOTICE_CANCELLED}"
+
+
+def test_the_notice_never_comes_twice_in_one_answer():
+    script = [_offer("LAY002"), _offer("LAY002"), say("Estes são os voos.")]
+
+    answer = _answer_after("cancelled", "LAY002", script)
+
+    assert answer.count(CHOICE_NOTICE_CANCELLED) == 1
+    assert REBOOKING_NOTICE not in answer
+
+
+def test_a_booking_moved_in_the_turn_gets_only_the_art_28_rule():
+    answer = _answer_after(
+        "cancelled",
+        "LAY002",
+        [_offer("LAY002"), _rebook("LAY002"), say("Pelo Art. 21, a escolha é sua.")],
+    )
 
     assert answer == f"Pelo Art. 21, a escolha é sua.\n\n{REBOOKING_NOTICE}"
 
 
-def test_the_article_is_not_written_twice():
+def test_a_booking_moved_in_the_turn_that_cites_art_28_gets_nothing():
     text = "Sem custo, como prevê o art. 28 da Resolução 400."
 
-    assert _answer_after("cancelled", "LAY002", [_offer("LAY002"), say(text)]) == text
+    script = [_offer("LAY002"), _rebook("LAY002"), say(text)]
+
+    assert _answer_after("cancelled", "LAY002", script) == text
+
+
+def test_a_long_delay_without_flights_listed_gets_no_choice_notice():
+    short = make_booking(
+        NOW, delay_minutes=180, fare_cents=89_000, purchased_hours_ago=720, departs_in_days=1
+    )
+    start = {
+        "messages": [HumanMessage(content="Preciso de ajuda.")],
+        "booking": short.model_dump(mode="json"),
+    }
+    text = "Com 3 horas de atraso a troca ainda não é um direito."
+    graph = build_graph(
+        _deps(_model(**{short.code: [_offer(short.code), say(text)]})), InMemorySaver()
+    )
+
+    result = run_graph(graph, start, _config())
+
+    assert not any(t.startswith(FLIGHTS_OFFERED) for t in _tool_texts(result))
+    assert result["messages"][-1].text == text
 
 
 def test_a_denied_rebooking_gets_no_notice():
@@ -941,7 +1041,7 @@ def _offer_then_ask_for_the_refund(text: str) -> tuple:
     return graph, ledger, request
 
 
-def test_a_turn_that_ends_in_a_refund_gets_no_rebooking_notice():
+def test_a_turn_that_ends_in_a_refund_gets_no_notice():
     text = "Seu reembolso foi pago."
     graph, ledger, request = _offer_then_ask_for_the_refund(text)
 
@@ -951,13 +1051,13 @@ def test_a_turn_that_ends_in_a_refund_gets_no_rebooking_notice():
     assert result["messages"][-1].text == text
 
 
-def test_a_refused_refund_leaves_the_rebooking_open_so_the_notice_stays():
+def test_a_refused_refund_leaves_the_choice_open_so_the_notice_stays():
     text = "A equipe não aprovou o reembolso."
     graph, ledger, request = _offer_then_ask_for_the_refund(text)
 
     result = _decide_and_resume(graph, ledger, request, REJECT)
 
-    assert result["messages"][-1].text == f"{text}\n\n{REBOOKING_NOTICE}"
+    assert result["messages"][-1].text == f"{text}\n\n{CHOICE_NOTICE_DELAY}"
 
 
 def test_a_booking_moved_in_a_later_turn_than_the_offer_gets_the_article():

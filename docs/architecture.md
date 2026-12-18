@@ -342,12 +342,16 @@ change was checked with `demo --live` on `delay-5h`, three runs in a row.
   days to the policy's constants. For a withdrawal the sentence counts the 24 hours "do recebimento do
   comprovante da compra", as Art. 11 does. Why: the first evals (8.5) scored the approval cases 0 on citation and correctness, because the
   last words the passenger read named neither the right nor the article.
-- **The article of a rebooking is written by the code too.** The model writes its own search, and when art. 28 does not
-  come back it cites only art. 21: the same code scored 0.96 and 0.79 on citation on the same day (2026-12-15). When a
-  turn offered flights or moved the booking, the `agent` node adds "Pelo Art. 28 da Resolução 400, a reacomodação é
-  gratuita." (`rebooking_notice`, with the policy's `ART_REBOOKING`) to the answer that ends it, unless the answer already
-  cites the article. A refused rebooking, a turn without flights and a turn that paid a refund get nothing; after a refund that was
-  refused the booking can still be moved, so the sentence stays. The cost: when the search did not bring art. 28, the panel has no passage to open for it.
+- **The article of a rebooking, and the passenger's choice, are written by the code too.** The model writes its own search, and when art. 28 does not
+  come back it cites only art. 21: the same code scored 0.96 and 0.79 on citation on the same day (2026-12-15). Art. 21 says the airline
+  offers rebooking, refund and another transport and the passenger chooses, and the agent listed flights on a cancelled flight without
+  saying so. When a turn showed flights and the booking is still confirmed, the `agent` node adds `choice_notice` ("Pelo Art. 21, II da
+  Resolução 400, a escolha é sua: ... (Art. 28), ou pedir o reembolso da passagem ...") with the article from the policy's `choice_article`
+  (II for a cancellation, I for a delay over 4 hours), unless the answer already cites art. 21 and says "reembolso". That sentence carries
+  art. 28 too, so there is never a second notice. When the answer already says the choice, or the turn moved the booking, the older rule
+  stays: "Pelo Art. 28 da Resolução 400, a reacomodação é gratuita." (`rebooking_notice`) unless the answer cites art. 28. A refused
+  rebooking, a turn without flights and a turn that paid a refund get nothing; after a refund that was refused the booking can still
+  be moved, so the choice sentence stays. The cost: when the search did not bring art. 28, the panel has no passage to open for it.
 - **Another subject gets one line.** The prompt said how to answer and never about what, so the agent gave advice on API
   keys. It now says that the subject is the trip, and that a greeting, a thank-you or a complaint is not another subject.
   One rule in the prompt, not a second model that filters each message: that would add a call to every turn.
