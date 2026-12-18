@@ -76,7 +76,7 @@ def table(runs: Sequence[ResultsFile]) -> str:
             _percent(minimums.correctness_min),
         ),
         (
-            "Faithfulness: the judge finds each rule in the passages read",
+            "Faithfulness: the judge finds support for each rule it reads",
             [s.faithfulness_mean for s in summaries if s.faithfulness_mean is not None],
             _percent,
             "none",

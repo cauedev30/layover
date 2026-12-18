@@ -96,15 +96,15 @@ Every conversation with the real model is also one session in Langfuse, with the
 <!-- metrics:start -->
 | Number | Mean | Lowest to highest run | Minimum in CI |
 |---|---|---|---|
-| Action: the right thing happened in the system | 90% | 83% to 93% | 75% |
-| Citation: the answer cites the right article | 96% | 90% to 100% | 85% |
-| Correctness: the judge finds every expected fact | 68% | 57% to 77% | 55% |
-| Faithfulness: the judge finds each rule in the passages read | 94% | 89% to 96% | none |
-| Cost of one conversation (the agent, without the judge) | US$ 0.0007 | US$ 0.0006 to US$ 0.0008 | none |
-| Latency of one conversation, p95 (all its turns) | 13.8 s | 10.5 s to 18.6 s | none |
+| Action: the right thing happened in the system | 90% | 88% to 94% | 75% |
+| Citation: the answer cites the right article | 93% | 91% to 94% | 85% |
+| Correctness: the judge finds every expected fact | 73% | 64% to 82% | 55% |
+| Faithfulness: the judge finds support for each rule it reads | 89% | 84% to 94% | none |
+| Cost of one conversation (the agent, without the judge) | US$ 0.0008 | US$ 0.0007 to US$ 0.0008 | none |
+| Latency of one conversation, p95 (all its turns) | 8.5 s | 7.8 s to 9.5 s | none |
 <!-- metrics:end -->
 
-The mean of three runs of 30 fixed conversations with the real model (`gpt-6-luna`), all on the same code. The action and the citation are checked by code. The correctness and the faithfulness are graded by an LLM judge, which is the same model in another role; its grades were [compared with a person's](docs/evals.md) on ten cases.
+The mean of three runs of 33 fixed conversations with the real model (`gpt-6-luna`), all on the same code. The action and the citation are checked by code. The correctness and the faithfulness are graded by an LLM judge, which is the same model in another role; it sees the passages the agent read and what the tools and the system told it. Its grades were [compared with a person's](docs/evals.md) on ten cases, with the judge's earlier text.
 
 ```
 uv run python scripts/metrics.py     # does these sums again from the stored runs: no key, no cost

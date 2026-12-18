@@ -43,6 +43,18 @@ Scenario ids: `delay-5h` (LAY001), `cancelled` (LAY002), `withdrawal-24h` (LAY00
 
 The approval limit of R$ 500,00 is **not** an ANAC rule. It is a project rule (spec). It has no article.
 
+## The airline's own rules (not Resolution 400)
+
+The fictional airline adds a few rules of its own. The agent states them as the company's rules and **cites no article
+for them**; the eval judge lists them as exceptions to faithfulness (`src/layover/evals/judge.py`).
+
+| Rule | Where the project uses it |
+|---|---|
+| A refund above R$ 500,00 waits for a person of the team; R$ 500,00 exactly is paid at once. | `Settings.refund_approval_limit_cents`; the approval notice. |
+| The 24 hours of art. 11 count from the purchase (the receipt is issued at purchase). | policy: `assess_refund` with `RefundBasis.WITHDRAWAL`. |
+| A booking is refunded once, and a rebooked booking is no longer refunded (nor a refunded one rebooked). | policy: `Denial.ALREADY_REFUNDED`, `Denial.ALREADY_REBOOKED` (`article` is `None`); the model is told it is the company's rule. |
+| Another means of transport (the third choice of art. 21) is arranged at the airline's desk at the airport: the chat only rebooks and refunds. | `choice_notice` in `src/layover/agent/nodes.py`; the prompt. |
+
 ## Boundaries
 
 All answers come from the literal text above.
