@@ -118,6 +118,13 @@ The `get_booking` result also gives the model the current time (from `Deps.clock
 and, for a delayed flight, both the scheduled and the expected departure, so it never has to guess
 what "now" is.
 
+It also states the art. 21 choice, written by the code from `choice_article`: for a still-CONFIRMED
+booking on a cancelled flight or a delay over 4 hours, "the passenger chooses between rebooking, a
+refund and another means of transport"; for a shorter delay, that it gives no choice. The passage of
+the article is fetched by number and travels with the tool step (`notice_passages`), so the article
+badge opens it and the evals file it as attached; an article a step already carries is not fetched
+again. A failed lookup is logged and the tool still answers.
+
 ### Broken tool calls
 
 A tool call whose JSON arguments do not parse arrives in the reply's `invalid_tool_calls`, not in

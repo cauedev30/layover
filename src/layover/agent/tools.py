@@ -16,13 +16,18 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from layover.agent.deps import Deps
 from layover.agent.state import AgentState
-from layover.domain.models import Booking, Flight, FlightStatus
+from layover.agent.steps import Passage
+from layover.citations import extract_articles
+from layover.domain.models import Booking, BookingStatus, Flight, FlightStatus
 from layover.domain.policy import (
+    ART_DELAY,
     BOARDING_DATE_TZ,
+    DELAY_RIGHT_THRESHOLD_MINUTES,
     Denial,
     RefundBasis,
     apply_rebooking,
     assess_rebooking,
+    choice_article,
 )
 from layover.rag.types import RuleChunk
 
@@ -207,15 +212,73 @@ def _rebooking_denial(booking: Booking, now: datetime) -> ToolOutcome | None:
     )
 
 
+def notice_passages(deps: Deps, state: AgentState, notice: str) -> list[Passage] | None:
+    """The passage of each article of a sentence the code wrote, fetched by its number.
+
+    The model did not search for these articles, so no search step carries their text and the
+    article badge under the answer would open nothing. An article whose passage an earlier step of
+    the conversation already carries is skipped, so is one the store does not have. A lookup that
+    fails is logged and skipped: a missing passage must never break the turn.
+    """
+    have = {
+        passage["article"]
+        for step in state.get("steps", [])
+        for passage in step.get("passages") or []
+    }
+    found: list[Passage] = []
+    for article in extract_articles(notice):
+        if article in have:
+            continue
+        try:
+            chunk = deps.retriever.by_article(article)
+        except Exception:
+            logger.exception(
+                "looking up art. %s for a notice failed; the step has no passage", article
+            )
+            continue
+        if chunk is not None:
+            found.append(Passage(article=chunk.article, heading=chunk.heading, text=chunk.text))
+    return found or None
+
+
+def _choice_sentence(booking: Booking) -> str | None:
+    """The art. 21 choice of a booking that has not used it yet, written from the policy.
+
+    A cancelled flight or a delay over 4 hours gives the passenger the choice between rebooking, a
+    refund and another means of transport. A shorter delay gives none, and the sentence says so,
+    because the model tends to promise a choice there. A rebooked or refunded booking has already
+    used its choice, and a flight on time never had one: nothing to say.
+    """
+    if booking.status != BookingStatus.CONFIRMED:
+        return None
+    article = choice_article(booking)
+    if article is not None:
+        return (
+            f"Under {article} of Resolution 400 the passenger chooses between rebooking, "
+            "a refund and another means of transport."
+        )
+    if booking.flight.status == FlightStatus.DELAYED:
+        hours = DELAY_RIGHT_THRESHOLD_MINUTES // 60
+        return (
+            f"A delay of up to {hours} hours gives no choice of rebooking or refund "
+            f"({ART_DELAY} requires more than {hours} hours)."
+        )
+    return None
+
+
 def get_booking(state: AgentState, args: GetBookingArgs, deps: Deps) -> ToolOutcome:
     booking = booking_for(state, args.booking_code)
     if booking is None:
         return not_found(args.booking_code)
+    choice = _choice_sentence(booking)
+    passages = None if choice is None else notice_passages(deps, state, choice)
     return ToolOutcome(
         f"Booking {booking.code}, passenger {booking.passenger_name}, status {booking.status}. "
         f"Flight {_describe_flight(booking.flight)}. "
-        f"Fare {format_brl(booking.fare_cents)}, purchased {_local_time(booking.purchased_at)}. "
-        f"Current time: {_local_time(deps.clock())}. Times are Brasília time."
+        + (f"{choice} " if choice else "")
+        + f"Fare {format_brl(booking.fare_cents)}, purchased {_local_time(booking.purchased_at)}. "
+        f"Current time: {_local_time(deps.clock())}. Times are Brasília time.",
+        detail=None if passages is None else {"passages": [p.model_dump() for p in passages]},
     )
 
 

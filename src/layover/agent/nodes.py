@@ -53,6 +53,7 @@ from layover.agent.tools import (
     for_the_model,
     format_brl,
     not_found,
+    notice_passages,
 )
 from layover.citations import extract_articles
 from layover.domain.models import Booking, BookingStatus
@@ -362,35 +363,6 @@ def _choice_or_rebooking_notice(reply: AIMessage, state: AgentState, turn: int) 
     return notice
 
 
-def _notice_passages(deps: Deps, state: AgentState, notice: str) -> list[Passage] | None:
-    """The passage of each article of a sentence the code wrote, fetched by its number.
-
-    The model did not search for these articles, so no search step carries their text and the
-    article badge under the answer would open nothing. An article whose passage an earlier step of
-    the conversation already carries is skipped, so is one the store does not have. A lookup that
-    fails is logged and skipped: a missing passage must never break the turn.
-    """
-    have = {
-        passage["article"]
-        for step in state.get("steps", [])
-        for passage in step.get("passages") or []
-    }
-    found: list[Passage] = []
-    for article in extract_articles(notice):
-        if article in have:
-            continue
-        try:
-            chunk = deps.retriever.by_article(article)
-        except Exception:
-            logger.exception(
-                "looking up art. %s for a notice failed; the step has no passage", article
-            )
-            continue
-        if chunk is not None:
-            found.append(Passage(article=chunk.article, heading=chunk.heading, text=chunk.text))
-    return found or None
-
-
 def _last_tool_calls(state: AgentState) -> list[dict]:
     last = state["messages"][-1]
     return list(last.tool_calls) if isinstance(last, AIMessage) else []
@@ -511,7 +483,7 @@ def make_nodes(deps: Deps) -> dict[str, Node]:
             notice = _choice_or_rebooking_notice(reply, state, turn)
             if notice is not None:
                 reply = _with_notice(reply, notice)
-                model_step.passages = _notice_passages(deps, state, notice)
+                model_step.passages = notice_passages(deps, state, notice)
         return {"messages": [reply], "usage": usage, "steps": dump(*steps)}
 
     def tools(state: AgentState, config: RunnableConfig) -> dict[str, Any]:
@@ -648,7 +620,7 @@ def make_nodes(deps: Deps) -> dict[str, Node]:
             text = _refund_sent_text(
                 paid.amount_cents, booking.code, paid.created_at, deps.clock(), already=True
             )
-            step.passages = _notice_passages(deps, state, text)
+            step.passages = notice_passages(deps, state, text)
             return answer(text, step, booking=real.model_dump(mode="json"))
         now = deps.clock()
         assessment = assess_refund(booking, args.basis, now, deps.approval_limit_cents)
@@ -691,7 +663,7 @@ def make_nodes(deps: Deps) -> dict[str, Node]:
         notice = None
         if requires_approval:
             notice = approval_notice(assessment.basis, assessment.article, request.amount_cents)
-            step.passages = _notice_passages(deps, state, notice)
+            step.passages = notice_passages(deps, state, notice)
         update: dict[str, Any] = {
             "pending_refund": {
                 "request_id": request.id,
@@ -795,7 +767,7 @@ def make_nodes(deps: Deps) -> dict[str, Node]:
             text,
             paid_cents,
             outcome,
-            _notice_passages(deps, state, text),
+            notice_passages(deps, state, text),
             booking=_refunded(booking),
         )
 

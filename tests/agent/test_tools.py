@@ -29,7 +29,7 @@ from layover.agent.tools import (
 from layover.domain.models import Booking, BookingStatus, Flight
 from layover.domain.policy import Denial
 from layover.domain.refunds import InMemoryRefundLedger
-from layover.domain.scenarios import alternative_flights, build_booking
+from layover.domain.scenarios import alternative_flights, build_booking, make_booking
 from layover.rag.static import SAMPLE_RULES, StaticRetriever
 from layover.rag.types import RuleChunk
 
@@ -117,6 +117,142 @@ def test_get_booking_shows_one_departure_for_a_flight_that_is_not_delayed():
     assert "expected departure" not in outcome.content
 
 
+def _booking_state(booking: Booking) -> dict:
+    return {"messages": [], "booking": booking.model_dump(mode="json")}
+
+
+def _delayed(minutes: int) -> Booking:
+    return make_booking(
+        NOW, delay_minutes=minutes, fare_cents=100_000, purchased_hours_ago=48, departs_in_days=2
+    )
+
+
+def _cancelled() -> Booking:
+    return make_booking(
+        NOW, cancelled=True, fare_cents=100_000, purchased_hours_ago=48, departs_in_days=2
+    )
+
+
+def _lookup(booking: Booking, deps: Deps | None = None):
+    code = GetBookingArgs(booking_code=booking.code)
+    return _run("get_booking", _booking_state(booking), code, deps)
+
+
+_CHOICE = "the passenger chooses between rebooking, a refund and another means of transport."
+
+
+def test_get_booking_states_the_art_21_choice_for_a_cancelled_flight():
+    outcome = _lookup(_cancelled())
+
+    assert f"Under Art. 21, II of Resolution 400 {_CHOICE}" in outcome.content
+    assert outcome.for_model is None
+    assert outcome.content.index("Flight ") < outcome.content.index("Under Art. 21")
+    assert outcome.content.index("Under Art. 21") < outcome.content.index("Fare ")
+
+
+def test_get_booking_states_the_art_21_choice_for_a_delay_over_4_hours():
+    outcome = _lookup(_delayed(300))
+
+    assert f"Under Art. 21, I of Resolution 400 {_CHOICE}" in outcome.content
+    assert "up to 4 hours" not in outcome.content
+
+
+@pytest.mark.parametrize("minutes", [180, 240])
+def test_get_booking_says_a_delay_up_to_4_hours_gives_no_choice(minutes):
+    outcome = _lookup(_delayed(minutes))
+
+    assert (
+        "A delay of up to 4 hours gives no choice of rebooking or refund "
+        "(Art. 21, I requires more than 4 hours)." in outcome.content
+    )
+    assert "the passenger chooses" not in outcome.content
+
+
+def test_get_booking_says_nothing_about_the_choice_for_a_flight_on_time():
+    outcome = _run("get_booking", _state("withdrawal-24h"), GetBookingArgs(booking_code="LAY003"))
+
+    assert "Art. 21" not in outcome.content
+    assert outcome.detail is None
+
+
+@pytest.mark.parametrize("status", [BookingStatus.REBOOKED, BookingStatus.REFUNDED])
+@pytest.mark.parametrize("booking", [_cancelled(), _delayed(300), _delayed(180)])
+def test_get_booking_says_nothing_about_the_choice_once_it_was_used(booking, status):
+    outcome = _lookup(booking.model_copy(update={"status": status}))
+
+    assert "Art. 21" not in outcome.content
+    assert outcome.detail is None
+
+
+class _OneArticle:
+    """A store that has the passage of art. 21 only, and records what was asked by number."""
+
+    def __init__(self) -> None:
+        self.asked: list[str] = []
+
+    def search(self, query: str, k: int = 4) -> list[RuleChunk]:
+        return []
+
+    def by_article(self, article: str) -> RuleChunk | None:
+        self.asked.append(article)
+        if article != "21":
+            return None
+        return RuleChunk(
+            source="t",
+            article="21",
+            heading="Art. 21",
+            text="Art. 21. A escolha é do passageiro.",
+            score=1.0,
+        )
+
+
+def test_the_get_booking_step_carries_the_art_21_passage_fetched_by_number():
+    retriever = _OneArticle()
+    outcome = _lookup(_cancelled(), replace(_deps(), retriever=retriever))
+
+    assert retriever.asked == ["21"]
+    assert outcome.detail == {
+        "passages": [
+            {"article": "21", "heading": "Art. 21", "text": "Art. 21. A escolha é do passageiro."}
+        ]
+    }
+
+
+def test_the_passage_of_the_delay_sentence_is_attached_too():
+    retriever = _OneArticle()
+    outcome = _lookup(_delayed(180), replace(_deps(), retriever=retriever))
+
+    assert retriever.asked == ["21"]
+    assert outcome.detail is not None and outcome.detail["passages"][0]["article"] == "21"
+
+
+def test_an_article_an_earlier_step_carries_is_not_fetched_again():
+    retriever = _OneArticle()
+    earlier = [{"passages": [{"article": "21", "heading": "Art. 21", "text": "x"}]}]
+    state = {**_booking_state(_cancelled()), "steps": earlier}
+    outcome = _run(
+        "get_booking",
+        state,
+        GetBookingArgs(booking_code=_cancelled().code),
+        replace(_deps(), retriever=retriever),
+    )
+
+    assert retriever.asked == []
+    assert outcome.detail is None
+    assert "Under Art. 21, II" in outcome.content
+
+
+def test_get_booking_still_answers_when_the_passage_lookup_fails(caplog):
+    deps = replace(_deps(), retriever=_BrokenRetriever())
+
+    with caplog.at_level(logging.ERROR, logger="layover.agent.tools"):
+        outcome = _lookup(_cancelled(), deps)
+
+    assert "Under Art. 21, II" in outcome.content
+    assert outcome.detail is None
+    assert any(r.exc_info is not None for r in caplog.records)
+
+
 def test_another_bookings_code_is_not_found():
     outcome = _run("get_booking", _state(), GetBookingArgs(booking_code="LAY002"))
 
@@ -157,7 +293,11 @@ def test_search_rules_hands_over_the_passages_without_changing_the_text_the_mode
 
 
 def test_the_other_handlers_leave_the_detail_empty():
-    outcome = _run("get_booking", _state(), GetBookingArgs(booking_code="LAY001"))
+    outcome = _run(
+        "list_rebooking_options",
+        _state("cancelled"),
+        ListRebookingOptionsArgs(booking_code="LAY002"),
+    )
 
     assert outcome.detail is None
 

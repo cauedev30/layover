@@ -151,7 +151,11 @@ def test_cancelled_records_the_rebooking_tools():
 
     tools = [step.tool for step in steps if isinstance(step, ToolStep)]
     assert tools == ["get_booking", "search_rules", "list_rebooking_options", "rebook"]
-    others = [step for step in steps if isinstance(step, ToolStep) and step.tool != "search_rules"]
+    others = [
+        step
+        for step in steps
+        if isinstance(step, ToolStep) and step.tool not in ("search_rules", "get_booking")
+    ]
     assert others and all(step.passages is None for step in others)
     assert not any(isinstance(step, (PolicyStep, ApprovalStep, RefundStep)) for step in steps)
 
@@ -375,6 +379,21 @@ def test_a_long_result_and_a_long_passage_are_cut():
     (passage,) = tool.passages
     assert len(passage.text) == MAX_PASSAGE_CHARS and passage.text.endswith("…")
     assert (passage.article, passage.heading) == ("21", "Art. 21")
+
+
+def test_the_get_booking_step_carries_the_art_21_passage_the_code_fetched():
+    model = ScriptedChatModel(
+        scripts={"LAY002": [call("get_booking", booking_code="LAY002"), say("Certo.")]}
+    )
+    graph = build_graph(_deps(model), InMemorySaver())
+
+    steps = _steps_of(run_graph(graph, _start("cancelled"), _config()))
+
+    tool = next(step for step in steps if isinstance(step, ToolStep))
+    assert tool.tool == "get_booking" and tool.ok is True
+    assert "Under Art. 21, II of Resolution 400" in tool.result
+    assert tool.passages is not None
+    assert [passage.article for passage in tool.passages] == ["21"]
 
 
 def test_cut_leaves_a_short_text_alone_and_is_idempotent():

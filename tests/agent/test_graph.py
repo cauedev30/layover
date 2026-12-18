@@ -1458,9 +1458,9 @@ class _NoByArticle(StaticRetriever):
 
 def test_the_approval_notice_puts_the_passage_of_its_article_on_the_policy_step():
     ledger = InMemoryRefundLedger()
-    graph = build_graph(
-        _deps(_model(LAY001=_refund_script("LAY001", "DELAY")), ledger), InMemorySaver()
-    )
+    # Without the booking lookup: no earlier step carries art. 21, so the policy step does.
+    script = _refund_script("LAY001", "DELAY")[1:]
+    graph = build_graph(_deps(_model(LAY001=script), ledger), InMemorySaver())
 
     state = run_graph(graph, _start("delay-5h"), _config())
 
@@ -1469,6 +1469,18 @@ def test_the_approval_notice_puts_the_passage_of_its_article_on_the_policy_step(
     assert _articles_of(policy.passages) == ["21"]
     assert policy.passages[0].heading == "Art. 21"
     assert policy.passages[0].text.startswith("Art. 21. O transportador deverá oferecer")
+
+
+def test_the_policy_step_skips_a_passage_the_booking_lookup_already_carries():
+    graph = build_graph(_deps(_model(LAY001=_refund_script("LAY001", "DELAY"))), InMemorySaver())
+
+    state = run_graph(graph, _start("delay-5h"), _config())
+
+    steps = _steps_in(state)
+    (lookup,) = [s for s in steps if isinstance(s, ToolStep) and s.tool == "get_booking"]
+    (policy,) = [s for s in steps if isinstance(s, PolicyStep)]
+    assert _articles_of(lookup.passages) == ["21"]
+    assert policy.passages is None
 
 
 def test_a_withdrawal_notice_puts_art_11_on_the_policy_step():
