@@ -627,6 +627,74 @@ def test_the_system_prompt_keeps_the_conversation_on_the_trip():
     assert "Cumprimento, agradecimento e reclamação são normais" in prompt
 
 
+def test_the_system_prompt_speaks_in_first_person_and_limits_our_team_to_the_approver():
+    prompt = build_system_prompt("LAY001")
+
+    assert "na primeira pessoa" in prompt
+    assert '"eu troco seu voo"' in prompt
+    assert '"Nossa equipe" é só o atendente que aprova' in prompt
+    assert 'diga "a Layover oferece"' in prompt
+    assert 'Nunca mande o passageiro "consultar a Layover"' in prompt
+    assert "nossas regras" not in prompt
+
+
+def test_the_system_prompt_cites_the_article_once_and_only_from_the_search_or_the_system():
+    prompt = build_system_prompt("LAY001")
+
+    assert "não veio da busca nem de uma resposta do sistema" in prompt
+    assert "não repita a citação" in prompt
+    assert "Não cite artigo que você não encontrou na busca" not in prompt
+
+
+def test_the_system_prompt_lists_the_three_options_on_a_long_delay_or_a_cancellation():
+    prompt = build_system_prompt("LAY001")
+
+    assert "mais de 4 horas ou em cancelamento" in prompt
+    assert "outra modalidade de transporte" in prompt
+    assert "pergunte qual ele prefere" in prompt
+    assert "balcão da Layover no aeroporto" in prompt
+
+
+def test_the_system_prompt_names_the_next_right_on_a_short_delay():
+    prompt = build_system_prompt("LAY001")
+
+    assert "atraso de até 4 horas" in prompt
+    assert "Art. 27" in prompt
+    assert "inciso II" in prompt
+    assert "inciso III" in prompt
+    assert "revogada" in prompt
+
+
+def test_the_system_prompt_corrects_a_claim_the_booking_contradicts_calmly():
+    prompt = build_system_prompt("LAY001")
+
+    assert "diga com calma o que consta" in prompt
+
+
+def test_the_system_prompt_only_promises_what_the_tools_do():
+    prompt = build_system_prompt("LAY001")
+
+    assert "Só prometa o que suas ferramentas fazem" in prompt
+    assert "encaminhar, abrir chamado, ligar ou avisar alguém" in prompt
+    assert "Não repita a mesma busca na mesma resposta" in prompt
+
+
+def test_the_system_prompt_says_the_refund_is_approved_and_sent_for_payment_not_paid():
+    prompt = build_system_prompt("LAY001")
+
+    assert "aprovado e enviado para pagamento" in prompt
+    assert "já caiu" in prompt
+    assert "Quando o reembolso for pago" not in prompt
+
+
+def test_the_system_prompt_cites_an_article_on_a_denial_only_when_the_denial_has_one():
+    prompt = build_system_prompt("LAY001")
+
+    assert "Cite o artigo só se a negativa trouxer um" in prompt
+    assert "regra da companhia, não cite artigo" in prompt
+    assert "explique o motivo e o artigo ao passageiro" not in prompt
+
+
 _DATE = re.compile(r"\d{2}/\d{2}/\d{4}")
 
 
