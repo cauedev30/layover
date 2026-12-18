@@ -387,6 +387,64 @@ def _choice_or_rebooking_notice(reply: AIMessage, state: AgentState, turn: int) 
     return notice
 
 
+def right_notice(article: str) -> str:
+    """The passenger's right to the refund and its article, the policy's own ("Art. 21, I")."""
+    return f"O reembolso é um direito seu pelo {article} da Resolução 400."
+
+
+def _paid_article(state: AgentState, turn: int) -> str | None:
+    """The article behind the refund paid in this turn, or None when the turn paid none.
+
+    A paid refund is a `refund` step of the turn with outcome `executed` or `replayed`. The article
+    is the one the policy gave when the request was opened (the last eligible `policy` step of the
+    turn), so it is in the state at the end of the turn even though `execute_refund` clears
+    `pending_refund`; a conversation saved before this task has the same steps.
+    """
+    steps = state.get("steps", [])
+    if not any(
+        step["kind"] == "refund"
+        and step["turn"] == turn
+        and step["outcome"] in ("executed", "replayed")
+        for step in steps
+    ):
+        return None
+    return next(
+        (
+            step["article"]
+            for step in reversed(steps)
+            if step["kind"] == "policy"
+            and step["turn"] == turn
+            and step["outcome"] in ("auto", "needs_approval")
+            and step["article"]
+        ),
+        None,
+    )
+
+
+def _right_notice_needed(reply: AIMessage, state: AgentState, turn: int) -> str | None:
+    """The sentence with the article of the right that a paid refund's answer lacks, or None.
+
+    The text the model reads when a refund is paid carries the deadline and Art. 29, so the model
+    sometimes cites only that one and leaves out the article that grants the refund (Art. 21 on a
+    delay or a cancellation, Art. 11 on a withdrawal). The code writes it, unless an agent message
+    of this turn already cites it: the final answer, or the approval notice that came before the
+    pause (the resume after a human's decision is the same turn). A turn that paid no refund gets
+    nothing.
+    """
+    article = _paid_article(state, turn)
+    if article is None:
+        return None
+    cited: set[str] = set(extract_articles(reply.text))
+    for message in reversed(state["messages"]):
+        if isinstance(message, HumanMessage):
+            break
+        if isinstance(message, AIMessage):
+            cited.update(extract_articles(message.text))
+    if set(extract_articles(article)) <= cited:
+        return None
+    return right_notice(article)
+
+
 def _last_tool_calls(state: AgentState) -> list[dict]:
     last = state["messages"][-1]
     return list(last.tool_calls) if isinstance(last, AIMessage) else []
@@ -504,7 +562,11 @@ def make_nodes(deps: Deps) -> dict[str, Node]:
                 )
             return {"messages": [reply, *answers], "usage": usage, "steps": dump(*steps)}
         if not reply.tool_calls:
-            notice = _choice_or_rebooking_notice(reply, state, turn)
+            # At most one sentence. The two never meet: the first needs a CONFIRMED or REBOOKED
+            # booking, a paid refund leaves it REFUNDED.
+            notice = _choice_or_rebooking_notice(reply, state, turn) or _right_notice_needed(
+                reply, state, turn
+            )
             if notice is not None:
                 reply = _with_notice(reply, notice)
                 model_step.passages = notice_passages(deps, state, notice)

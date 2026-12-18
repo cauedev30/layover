@@ -19,6 +19,7 @@ from layover.agent.nodes import (
     approval_notice,
     choice_notice,
     rebooking_notice,
+    right_notice,
 )
 from layover.agent.prompts import build_system_prompt
 from layover.agent.scripted import ScriptedChatModel, call, say
@@ -1782,3 +1783,98 @@ def test_an_already_paid_answer_puts_the_passage_of_art_29_on_the_policy_step():
         if isinstance(step, PolicyStep) and step.outcome == "already_paid"
     ]
     assert [_articles_of(step.passages) for step in already] == [["29"]]
+
+
+# -- the article of the right in the answer of a paid refund (task R1) -----------------------------
+# The refund text the model reads carries the deadline and Art. 29, so the model sometimes cites
+# only that and leaves out the article that grants the refund. The code writes the sentence when no
+# agent message of the turn cites it.
+
+RIGHT_NOTICE_ART_11 = "O reembolso é um direito seu pelo Art. 11 da Resolução 400."
+
+
+def _refund_then_say(booking_code: str, basis: str, text: str) -> list:
+    """request_refund straight away, then a fixed final answer."""
+    request = call(
+        "request_refund",
+        booking_code=booking_code,
+        basis=basis,
+        justification="O passageiro pede o reembolso.",
+    )
+    return [request, say(text)]
+
+
+def test_the_right_notice_names_the_article_in_portuguese():
+    assert right_notice("Art. 11") == RIGHT_NOTICE_ART_11
+    assert (
+        right_notice("Art. 21, I")
+        == "O reembolso é um direito seu pelo Art. 21, I da Resolução 400."
+    )
+
+
+def test_an_automatic_refund_answer_without_the_article_of_the_right_gets_the_sentence():
+    text = "Seu reembolso foi enviado e o dinheiro chega em até 7 dias (Art. 29)."
+    script = _refund_then_say("LAY003", "WITHDRAWAL", text)
+    graph = build_graph(_deps(_model(LAY003=script)), InMemorySaver())
+
+    result = run_graph(graph, _start("withdrawal-24h"), _config())
+
+    assert result["messages"][-1].text == f"{text}\n\n{RIGHT_NOTICE_ART_11}"
+
+
+def test_an_automatic_refund_answer_that_cites_the_article_of_the_right_gets_nothing():
+    text = "Pelo Art. 11, você desistiu a tempo. O reembolso foi enviado (Art. 29)."
+    script = _refund_then_say("LAY003", "WITHDRAWAL", text)
+    graph = build_graph(_deps(_model(LAY003=script)), InMemorySaver())
+
+    result = run_graph(graph, _start("withdrawal-24h"), _config())
+
+    assert result["messages"][-1].text == text
+
+
+def test_a_refund_approved_by_a_person_gets_no_sentence_because_the_pause_cited_the_article():
+    text = "Seu reembolso foi aprovado e enviado (Art. 29)."
+    ledger = InMemoryRefundLedger()
+    script = _refund_then_say("LAY001", "DELAY", text)
+    graph = build_graph(_deps(_model(LAY001=script), ledger), InMemorySaver())
+    request = _pause_on_delay_5h(graph, ledger)
+
+    result = _decide_and_resume(graph, ledger, request, APPROVE)
+
+    assert "21" in extract_articles(result["messages"][-3].text)  # the notice of the pause
+    assert result["messages"][-1].text == text
+
+
+def test_a_turn_without_a_refund_gets_no_right_sentence():
+    script = [call("get_booking", booking_code="LAY003"), say("Sua reserva está confirmada.")]
+    graph = build_graph(_deps(_model(LAY003=script)), InMemorySaver())
+
+    result = run_graph(graph, _start("withdrawal-24h"), _config())
+
+    assert result["messages"][-1].text == "Sua reserva está confirmada."
+
+
+def test_a_refund_paid_in_an_earlier_turn_adds_no_right_sentence_to_a_later_turn():
+    script = [
+        *_refund_then_say("LAY003", "WITHDRAWAL", "Reembolso enviado (Art. 11, Art. 29)."),
+        say("De nada!"),
+    ]
+    graph = build_graph(_deps(_model(LAY003=script)), InMemorySaver())
+    run_graph(graph, _start("withdrawal-24h"), _config())
+
+    result = run_graph(graph, {"messages": [HumanMessage("Obrigado")]}, _config())
+
+    assert result["messages"][-1].text == "De nada!"
+
+
+def test_the_right_sentence_puts_the_passage_of_its_article_on_the_model_step():
+    text = "Seu reembolso foi enviado e o dinheiro chega em até 7 dias (Art. 29)."
+    script = _refund_then_say("LAY003", "WITHDRAWAL", text)
+    graph = build_graph(_deps(_model(LAY003=script)), InMemorySaver())
+
+    state = run_graph(graph, _start("withdrawal-24h"), _config())
+
+    final = _final_model_step(state)
+    assert _articles_of(final.passages) == ["11"]
+    assert final.passages is not None
+    assert final.passages[0].text.startswith("Art. 11")
