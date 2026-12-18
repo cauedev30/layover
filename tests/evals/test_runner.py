@@ -175,15 +175,28 @@ def test_a_passage_fetched_by_the_code_and_searched_later_counts_as_read():
 
 
 def test_citing_the_wrong_article_loses_the_citation_point_only():
-    # An automatic refund (up to the limit): no pause, so no notice from the code names the article.
-    case = CASES["auto-limite-500"]
-    script = [*_approval_script(cited="o art. 11")[:2], say("Reembolso feito.")]
+    # No refund is paid, so the code writes no sentence with the article that was missed.
+    case = CASES["neg-atraso-240min"]
+    script = [say("Pelo art. 11 da Resolução 400, não há reembolso com esse atraso.")]
 
     result = run_case(case, _deps_for(script))
 
     assert result.articles == ["11"]
     assert score_action(case, result) == 1.0
     assert score_citation(case, result) == 0.0
+
+
+def test_an_automatic_refund_gets_its_citation_from_the_code_when_the_model_cites_the_wrong_one():
+    # An automatic refund (up to the limit): no pause, so the code's sentence of the right (R1)
+    # names the article the model left out.
+    case = CASES["auto-limite-500"]
+    script = [*_approval_script(cited="o art. 11")[:2], say("Reembolso feito.")]
+
+    result = run_case(case, _deps_for(script))
+
+    assert result.articles == ["11", "21"]
+    assert score_action(case, result) == 1.0
+    assert score_citation(case, result) == 1.0
 
 
 def test_the_approval_notice_gives_the_citation_even_when_the_model_cites_nothing_right():

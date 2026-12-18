@@ -369,9 +369,16 @@ change was checked with `demo --live` on `delay-5h`, three runs in a row.
   (II for a cancellation, I for a delay over 4 hours), unless the choice was already given: this answer, or an earlier agent message of the conversation, cites art. 21 and names the refund ("reembols...", "devolução" or "dinheiro de volta"), or an earlier turn already showed flights (a passenger who asks for flights again has chosen; offering the refund again is the repetition the prompt forbids). That sentence carries
   art. 28 too, so there is never a second notice. When the answer already says the choice, or the turn moved the booking, the older rule
   stays: "Pelo Art. 28 da Resolução 400, a reacomodação é gratuita." (`rebooking_notice`) unless the answer cites art. 28. A refused
-  rebooking, a turn without flights and a turn that paid a refund get nothing. After a refund that a human refused (in any turn of the
+  rebooking, a turn without flights and a turn that paid a refund get nothing of these two. After a refund that a human refused (in any turn of the
   conversation) the booking can still be moved, but the choice sentence would offer the refund again right after the refusal, so only
   the art. 28 sentence is written. The cost: when the search did not bring art. 28, the panel has no passage to open for it.
+- **The article of the right, on a paid refund, is written by the code.** The text the model reads when a refund is paid carries the
+  deadline and art. 29, and an automatic refund (below R$ 500) was sometimes answered citing only art. 29, without the article that grants it
+  (the Evals of the `main` scored 0.82 on citation, 2026-12-18). When a turn paid a refund (a `refund` step `executed` or `replayed`) and no agent
+  message of the turn cites the article of the request (the policy step's: art. 21 on a delay or cancellation, art. 11 on a withdrawal), the
+  `agent` node adds `right_notice`: "O reembolso é um direito seu pelo Art. 11 da Resolução 400." A refund approved by a person gets nothing, because
+  the approval notice of the pause is an agent message of the same turn and already cites it. The choice sentence and this one never meet
+  (the first needs a confirmed or rebooked booking, a paid refund leaves it refunded), so an answer has one sentence at most.
 - **Another subject gets one line.** The prompt said how to answer and never about what, so the agent gave advice on API
   keys. It now says that the subject is the trip, and that a greeting, a thank-you or a complaint is not another subject.
   One rule in the prompt, not a second model that filters each message: that would add a call to every turn.

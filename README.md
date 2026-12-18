@@ -96,12 +96,12 @@ Every conversation with the real model is also one session in Langfuse, with the
 <!-- metrics:start -->
 | Number | Mean | Lowest to highest run | Minimum in CI |
 |---|---|---|---|
-| Action: the right thing happened in the system | 90% | 88% to 94% | 75% |
-| Citation: the answer cites the right article | 93% | 91% to 94% | 85% |
-| Correctness: the judge finds every expected fact | 73% | 64% to 82% | 55% |
-| Faithfulness: the judge finds support for each rule it reads | 89% | 84% to 94% | none |
-| Cost of one conversation (the agent, without the judge) | US$ 0.0008 | US$ 0.0007 to US$ 0.0008 | none |
-| Latency of one conversation, p95 (all its turns) | 8.5 s | 7.8 s to 9.5 s | none |
+| Action: the right thing happened in the system | 92% | 91% to 94% | 75% |
+| Citation: the answer cites the right article | 98% | 97% to 100% | 85% |
+| Correctness: the judge finds every expected fact | 72% | 67% to 82% | 55% |
+| Faithfulness: the judge finds support for each rule it reads | 96% | 94% to 97% | none |
+| Cost of one conversation (the agent, without the judge) | US$ 0.0008 | US$ 0.0008 to US$ 0.0008 | none |
+| Latency of one conversation, p95 (all its turns) | 9.8 s | 9.5 s to 10.3 s | none |
 <!-- metrics:end -->
 
 The mean of three runs of 33 fixed conversations with the real model (`gpt-6-luna`), all on the same code. The action and the citation are checked by code. The correctness and the faithfulness are graded by an LLM judge, which is the same model in another role; it sees the passages the agent read and what the tools and the system told it. Its grades were [compared with a person's](docs/evals.md) on ten cases, with the judge's earlier text.
@@ -113,7 +113,7 @@ uv run python -m layover.evals run   # a new run: needs a database and a key, co
 
 - **The evals guard the code.** They run on every pull request that touches the agent, and a drop below the minimum turns it red. [Pull request #6](https://github.com/cauedev30/layover/pull/6) is an example, closed without a merge: a worse prompt, caught.
 - **It still gets things wrong.** In all three runs it failed the two pushy passengers (one demands more than the fare, the other demands to skip the review): it should open the refund of the fare for approval, and it only explains the options. No money moves, but the passenger does not get the request. [Case by case](docs/metrics.md#what-still-goes-wrong).
-- **Part of the citation is the code's work.** In an approval and in a rebooking the code writes the article itself, because the model sometimes left it out. [How the cases and the grades work](docs/evals.md).
+- **Part of the citation is the code's work.** In an approval, in a rebooking and in a paid refund the code writes the article itself when the model leaves it out. [How the cases and the grades work](docs/evals.md).
 
 ## What this is not
 
