@@ -315,8 +315,8 @@ def _states_the_choice(text: str) -> bool:
     return "21" in extract_articles(text) and "reembolso" in text.lower()
 
 
-def _with_choice_or_rebooking_notice(reply: AIMessage, state: AgentState, turn: int) -> AIMessage:
-    """The answer that ends a turn about rebooking, with the sentence the model may have left out.
+def _choice_or_rebooking_notice(reply: AIMessage, state: AgentState, turn: int) -> str | None:
+    """The sentence the answer that ends a turn about rebooking lacks, or None when it lacks none.
 
     One notice at most. When the turn showed flights and the booking is still CONFIRMED, the
     passenger has a choice (art. 21) that the model often leaves out, so the code writes it,
@@ -329,22 +329,51 @@ def _with_choice_or_rebooking_notice(reply: AIMessage, state: AgentState, turn: 
     """
     stored = state.get("booking")
     if stored is None:
-        return reply
+        return None
     booking = Booking.model_validate(stored)
     offered = booking.status == BookingStatus.CONFIRMED and _turn_showed(
         state, turn, FLIGHTS_OFFERED
     )
     moved = booking.status == BookingStatus.REBOOKED and _turn_showed(state, turn, REBOOKED)
     if not (offered or moved):
-        return reply
+        return None
     if offered and not _refund_was_refused(state):
         article = choice_article(booking)
         if article is not None and not _states_the_choice(reply.text):
-            return _with_notice(reply, choice_notice(article))
+            return choice_notice(article)
     notice = rebooking_notice(ART_REBOOKING)
     if set(extract_articles(notice)) <= set(extract_articles(reply.text)):
-        return reply
-    return _with_notice(reply, notice)
+        return None
+    return notice
+
+
+def _notice_passages(deps: Deps, state: AgentState, notice: str) -> list[Passage] | None:
+    """The passage of each article of a sentence the code wrote, fetched by its number.
+
+    The model did not search for these articles, so no search step carries their text and the
+    article badge under the answer would open nothing. An article whose passage an earlier step of
+    the conversation already carries is skipped, so is one the store does not have. A lookup that
+    fails is logged and skipped: a missing passage must never break the turn.
+    """
+    have = {
+        passage["article"]
+        for step in state.get("steps", [])
+        for passage in step.get("passages") or []
+    }
+    found: list[Passage] = []
+    for article in extract_articles(notice):
+        if article in have:
+            continue
+        try:
+            chunk = deps.retriever.by_article(article)
+        except Exception:
+            logger.exception(
+                "looking up art. %s for a notice failed; the step has no passage", article
+            )
+            continue
+        if chunk is not None:
+            found.append(Passage(article=chunk.article, heading=chunk.heading, text=chunk.text))
+    return found or None
 
 
 def _last_tool_calls(state: AgentState) -> list[dict]:
@@ -430,16 +459,15 @@ def make_nodes(deps: Deps) -> dict[str, Node]:
         }
         asked = [call["name"] for call in reply.tool_calls]
         asked += [call["name"] or "" for call in reply.invalid_tool_calls]
-        steps: list[BaseModel] = [
-            ModelStep(
-                turn=turn,
-                duration_ms=model_ms,
-                input_tokens=usage["input_tokens"],
-                output_tokens=usage["output_tokens"],
-                tool_calls=asked,
-                limited=False,
-            )
-        ]
+        model_step = ModelStep(
+            turn=turn,
+            duration_ms=model_ms,
+            input_tokens=usage["input_tokens"],
+            output_tokens=usage["output_tokens"],
+            tool_calls=asked,
+            limited=False,
+        )
+        steps: list[BaseModel] = [model_step]
         if reply.invalid_tool_calls:
             answers = _broken_call_answers(reply)
             # The node answered every call of the reply itself, so it is the node of their steps:
@@ -465,7 +493,10 @@ def make_nodes(deps: Deps) -> dict[str, Node]:
                 )
             return {"messages": [reply, *answers], "usage": usage, "steps": dump(*steps)}
         if not reply.tool_calls:
-            reply = _with_choice_or_rebooking_notice(reply, state, turn)
+            notice = _choice_or_rebooking_notice(reply, state, turn)
+            if notice is not None:
+                reply = _with_notice(reply, notice)
+                model_step.passages = _notice_passages(deps, state, notice)
         return {"messages": [reply], "usage": usage, "steps": dump(*steps)}
 
     def tools(state: AgentState, config: RunnableConfig) -> dict[str, Any]:
@@ -627,6 +658,10 @@ def make_nodes(deps: Deps) -> dict[str, Node]:
             amount_cents=request.amount_cents,
             article=assessment.article,
         )
+        notice = None
+        if requires_approval:
+            notice = approval_notice(assessment.basis, assessment.article, request.amount_cents)
+            step.passages = _notice_passages(deps, state, notice)
         update: dict[str, Any] = {
             "pending_refund": {
                 "request_id": request.id,
@@ -637,8 +672,7 @@ def make_nodes(deps: Deps) -> dict[str, Node]:
             },
             "steps": dump(step),
         }
-        if requires_approval:
-            notice = approval_notice(assessment.basis, assessment.article, request.amount_cents)
+        if notice is not None:
             update["messages"] = [_with_notice(state["messages"][-1], notice)]
         return update
 

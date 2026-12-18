@@ -233,3 +233,26 @@ def test_two_replaces_at_the_same_time_leave_one_set_of_rows(pool: ConnectionPoo
 
         assert not failures
         assert store.count() == ARTICLE_COUNT
+
+
+@pytest.mark.integration
+def test_by_article_gives_the_first_chunk_of_the_article_without_an_embedder(
+    pool: ConnectionPool,
+) -> None:
+    store = RuleStore(pool)
+    store.replace_all(
+        [_chunk("21", "primeiro", "Art. 21"), _chunk("21", "segundo"), _chunk("28", "outro")],
+        [_unit(0), _unit(1), _unit(2)],
+        "fake",
+    )
+
+    found = store.by_article("21")
+
+    assert found is not None
+    assert (found.article, found.heading, found.text, found.score) == (
+        "21",
+        "Art. 21",
+        "primeiro",
+        1.0,
+    )
+    assert store.by_article("99") is None

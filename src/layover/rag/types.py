@@ -21,3 +21,11 @@ class Retriever(Protocol):
     def search(self, query: str, k: int = 4) -> list[RuleChunk]:
         """Up to `k` chunks, best first."""
         ...
+
+    def by_article(self, article: str) -> RuleChunk | None:
+        """The first chunk of an article by stored order, or None; `article` is the bare number.
+
+        No ranking and no embedding: the code uses it for the articles it cites itself, so the score
+        is always 1.0.
+        """
+        ...

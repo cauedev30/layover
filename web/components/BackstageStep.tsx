@@ -2,6 +2,7 @@
 
 import { useId, useState } from "react";
 import type { ModelStep, PolicyStep, StepRow, ToolStep } from "@/lib/backstage";
+import type { components } from "@/lib/api-types";
 import { formatArticle, formatBRL, formatSeconds, formatTokens, formatUSD } from "@/lib/format";
 import type { PillTone } from "@/lib/tone";
 import {
@@ -16,6 +17,7 @@ import {
 } from "./icons";
 
 type Mode = "live" | "scripted";
+type Passage = components["schemas"]["Passage"];
 
 const MARK_BASE = "grid size-[22px] shrink-0 place-items-center rounded-full border-[1.5px]";
 const MARKS = {
@@ -163,19 +165,36 @@ function Details({
   }
   if (step?.kind === "policy") {
     return (
-      <Disclosure label="Detalhes">
-        <PolicyDetails step={step} line={line} />
-      </Disclosure>
+      <>
+        <Disclosure label="Detalhes">
+          <PolicyDetails step={step} line={line} />
+        </Disclosure>
+        <WrittenPassages passages={step.passages ?? []} cited={cited} focus={focus} />
+      </>
     );
   }
   if (row.kind === "answer" && step?.kind === "model") {
     return (
-      <Disclosure label="Detalhes">
-        <Box code={step.node}>{line && <div>{line}</div>}</Box>
-      </Disclosure>
+      <>
+        <Disclosure label="Detalhes">
+          <Box code={step.node}>{line && <div>{line}</div>}</Box>
+        </Disclosure>
+        <WrittenPassages passages={step.passages ?? []} cited={cited} focus={focus} />
+      </>
     );
   }
   return null;
+}
+
+/** The passages of the articles the code wrote into a sentence itself: nobody searched for them, the code looked them up by number. */
+function WrittenPassages({ passages, cited, focus }: { passages: Passage[]; cited: string[]; focus: RowFocus | null }) {
+  if (passages.length === 0) return null;
+  return (
+    <Disclosure label={passages.length === 1 ? "Ver o trecho" : `Ver os ${passages.length} trechos`} openRequest={focus?.request}>
+      <div>O código escreveu o artigo; este é o texto dele.</div>
+      <PassageCards passages={passages} cited={cited} focus={focus} />
+    </Disclosure>
+  );
 }
 
 /** A button that shows or hides the block under it; it can be told to open (`openRequest`). */
@@ -293,27 +312,32 @@ function SearchDetails({
           <div>{`${mode === "scripted" ? "Busca do roteiro" : "Busca escrita pelo modelo"}: “${query}”`}</div>
         )}
       </Box>
-      {passages.map((passage, index) => {
-        const isCited = passage.article !== null && cited.includes(passage.article);
-        const aimed = focus !== null && focus.passage === index;
-        return (
-          <div
-            key={index}
-            tabIndex={-1}
-            data-passage-focus={aimed ? "" : undefined}
-            className={`rounded-controle px-3 py-2.5 ${
-              isCited ? "border border-l-4 border-borda border-l-tinta bg-superficie" : "bg-suave"
-            }`}
-          >
-            <div className="mb-0.5 flex items-baseline justify-between gap-2 text-[13.5px] font-semibold text-tinta">
-              {passage.article ? formatArticle(passage.article) : passage.heading}
-              {isCited && <small className="text-[12px] font-medium text-tinta-2">citado na resposta</small>}
-            </div>
-            <span className="[overflow-wrap:anywhere]">{passage.text}</span>
-          </div>
-        );
-      })}
+      <PassageCards passages={passages} cited={cited} focus={focus} />
       {line && <div>{line}</div>}
     </Disclosure>
   );
+}
+
+/** One card per passage; the one a badge asked for is the focus target, and the ones the answer cited are marked. */
+function PassageCards({ passages, cited, focus }: { passages: Passage[]; cited: string[]; focus: RowFocus | null }) {
+  return passages.map((passage, index) => {
+    const isCited = passage.article !== null && cited.includes(passage.article);
+    const aimed = focus !== null && focus.passage === index;
+    return (
+      <div
+        key={index}
+        tabIndex={-1}
+        data-passage-focus={aimed ? "" : undefined}
+        className={`rounded-controle px-3 py-2.5 ${
+          isCited ? "border border-l-4 border-borda border-l-tinta bg-superficie" : "bg-suave"
+        }`}
+      >
+        <div className="mb-0.5 flex items-baseline justify-between gap-2 text-[13.5px] font-semibold text-tinta">
+          {passage.article ? formatArticle(passage.article) : passage.heading}
+          {isCited && <small className="text-[12px] font-medium text-tinta-2">citado na resposta</small>}
+        </div>
+        <span className="[overflow-wrap:anywhere]">{passage.text}</span>
+      </div>
+    );
+  });
 }

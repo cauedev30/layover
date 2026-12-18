@@ -135,7 +135,7 @@ makes this free and offline (the tests use it); the real model plugs in through 
   articles are extracted from it with `layover.citations.extract_articles`, which reads a whole list after a
   plural opening ("arts. 21 e 28", "arts. 21, I, e 28" give 21 and 28; "art. 21 e o 28" gives only 21).
 - **`retrieved`** keeps every rule chunk the search returned, in full and without repeats, in the order first
-  seen. The panel's steps cut passages to 400 characters; the judge needs the whole text to check faithfulness.
+  seen, with the passages the code fetched by article number for the notices it writes (they reach the judge too). The panel's steps cut passages to 400 characters; the judge needs the whole text to check faithfulness.
 - **`tool_calls`** are the tool names in order, from the steps (`request_refund` is recorded as a policy step and
   is listed too); `input_tokens` and `output_tokens` are summed over the model steps; `latency_ms` is the wall
   time of the whole case.

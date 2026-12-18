@@ -453,7 +453,9 @@ export interface PassageRef {
 
 /**
  * The passage of `article` (a bare number, as in `Passage.article`) the agent read for a message: it looks in that
- * message's turn, then in the earlier ones, newest search first. Never a later turn; null when no search brought it.
+ * message's turn, then in the earlier ones, newest step first. Never a later turn; null when no step brought it.
+ * A step brings passages when it searched the rules (a tool step) or when the code fetched the article it wrote
+ * into the reply (a model step) or into the approval notice (a policy step).
  */
 export function findPassage(steps: Step[], turn: number, article: string): PassageRef | null {
   const positions = new Map<number, number>();
@@ -463,7 +465,7 @@ export function findPassage(steps: Step[], turn: number, article: string): Passa
     return { step, position };
   });
   for (const { step, position } of placed.reverse()) {
-    if (step.kind !== "tool" || step.turn > turn) continue;
+    if (step.turn > turn || !("passages" in step)) continue;
     const passage = step.passages?.findIndex((candidate) => candidate.article === article) ?? -1;
     if (passage >= 0) return { turn: step.turn, step: position, passage };
   }

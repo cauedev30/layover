@@ -543,6 +543,20 @@
             "title": "Output Tokens",
             "type": "integer"
           },
+          "passages": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/Passage"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Passages"
+          },
           "tool_calls": {
             "items": {
               "type": "string"
@@ -713,6 +727,20 @@
             ],
             "title": "Outcome",
             "type": "string"
+          },
+          "passages": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/Passage"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Passages"
           },
           "turn": {
             "title": "Turn",

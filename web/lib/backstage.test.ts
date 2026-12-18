@@ -774,6 +774,27 @@ describe("findPassage", () => {
     expect(findPassage(steps, 1, "21")).toBeNull();
   });
 
+  it("finds a passage the code attached to a model step", () => {
+    const written = model({ turn: 1, passages: [passage("21"), passage("28")] });
+    const steps = [model({ turn: 1, tool_calls: ["list_rebooking_options"] }), tool({ turn: 1 }), written];
+    expect(findPassage(steps, 1, "28")).toEqual({ turn: 1, step: 2, passage: 1 });
+  });
+
+  it("finds a passage the code attached to a policy step", () => {
+    const steps = [model({ turn: 1 }), policy({ turn: 1, passages: [passage("21")] })];
+    expect(findPassage(steps, 1, "21")).toEqual({ turn: 1, step: 1, passage: 0 });
+  });
+
+  it("keeps the order rules across kinds: the message's turn first, then the newest earlier one", () => {
+    const steps = [
+      policy({ turn: 1, passages: [passage("21")] }),
+      model({ turn: 2, passages: [passage("21")] }),
+      model({ turn: 3, passages: [passage("21")] }),
+    ];
+    expect(findPassage(steps, 2, "21")).toEqual({ turn: 2, step: 0, passage: 0 });
+    expect(findPassage(steps, 1, "21")).toEqual({ turn: 1, step: 0, passage: 0 });
+  });
+
   it("returns null when no search brought the article, matching it exactly", () => {
     const steps = [searching(1, "21", null, "25-A"), tool({ turn: 1 })];
     expect(findPassage(steps, 1, "28")).toBeNull();

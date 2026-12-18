@@ -198,10 +198,10 @@ export function Backstage({
   );
 }
 
-/** The passage a request points at: the turn's step has to be a rule search with that many passages. */
+/** The passage a request points at: the turn's step has to carry that many passages (a search, or one the code wrote). */
 function locate(turns: Turn[], focus: PassageFocus): boolean {
   const step = turns.find((turn) => turn.number === focus.turn)?.steps[focus.step];
-  return step?.kind === "tool" && (step.passages?.[focus.passage] ?? null) !== null;
+  return step !== undefined && "passages" in step && (step.passages?.[focus.passage] ?? null) !== null;
 }
 
 /** The phone's full-screen panel: whether it is shown, and where the focus goes back to when it closes. */

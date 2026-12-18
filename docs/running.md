@@ -142,7 +142,8 @@ Next to the booking strip the chat has a "Bastidores" panel. At the top it shows
 up while the agent works. Below, each turn has one row per step, in plain words ("Buscou na Resolução 400",
 "Conferiu o direito e o valor", "Uma pessoa aprovou", "Pagou R$ 1.240,00"), and the technical side of a row (the
 tool's name, its arguments and result, the rule passages) is folded under "Detalhes" or "Ver os N trechos". A click
-on an article under an answer opens the passage the agent read, in the panel. A fixed footer keeps the totals in
+on an article under an answer opens the passage the agent read, in the panel; for an article the code wrote itself
+(the choice, rebooking and approval notices) the code looked the passage up by number and the panel says so. A fixed footer keeps the totals in
 view: tokens, cost and model calls. It reads the `steps` the API already returns, so it works in scripted mode,
 without a key; there the footer says "Roteiro, sem modelo e sem custo" (no model, no cost). On a phone it opens
 full screen from a "Ver bastidores" button.

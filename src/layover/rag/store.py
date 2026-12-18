@@ -69,6 +69,28 @@ class RuleStore:
             for row in rows
         ]
 
+    def by_article(self, article: str) -> RuleChunk | None:
+        """The first stored chunk of `article` (a bare number) by insertion order, or None.
+
+        A plain lookup: no vector and no embedder, so it costs nothing and cannot fail for a
+        mismatched embedder. The score is 1.0.
+        """
+        with self._pool.connection() as conn:
+            row = conn.execute(
+                "SELECT source, article, heading, content FROM rule_chunks"
+                " WHERE article = %s ORDER BY id LIMIT 1",
+                (article,),
+            ).fetchone()
+        if row is None:
+            return None
+        return RuleChunk(
+            source=row["source"],
+            article=row["article"],
+            heading=row["heading"],
+            text=row["content"],
+            score=1.0,
+        )
+
     def embedder_name(self) -> str | None:
         """Which embedder made the stored vectors, or None when nothing was ingested yet.
 

@@ -21,6 +21,7 @@ from layover.agent.nodes import (
 )
 from layover.agent.prompts import build_system_prompt
 from layover.agent.scripted import ScriptedChatModel, call, say
+from layover.agent.steps import STEPS, ModelStep, PolicyStep, ToolStep
 from layover.agent.tools import (
     FLIGHTS_OFFERED,
     REFUND_DENIED,
@@ -43,6 +44,7 @@ from layover.domain.policy import (
 from layover.domain.refunds import InMemoryRefundLedger, RefundStatus
 from layover.domain.scenarios import alternative_flights, build_booking, make_booking
 from layover.rag.static import SAMPLE_RULES, StaticRetriever
+from layover.rag.types import RuleChunk
 
 NOW = datetime(2026, 12, 3, 15, 0, tzinfo=UTC)
 LIMIT_CENTS = 50_000
@@ -1228,3 +1230,179 @@ def test_the_notice_belongs_to_the_turn_of_the_rebooking_only():
     result = run_graph(graph, {"messages": [HumanMessage("Obrigado")]}, _config())
 
     assert result["messages"][-1].text == "De nada!"
+
+
+# -- the passage of an article the code wrote (task A1.4) ---------------------------------------
+# The sentences the code adds cite articles the rule search may never have brought, so the step
+# that wrote the sentence carries the passage of each article, fetched by number.
+
+
+def _steps_in(state: dict) -> list:
+    return STEPS.validate_python(state["steps"])
+
+
+def _final_model_step(state: dict) -> ModelStep:
+    return [step for step in _steps_in(state) if isinstance(step, ModelStep)][-1]
+
+
+def _articles_of(passages) -> list[str | None]:
+    return [passage.article for passage in passages or []]
+
+
+class _NoByArticle(StaticRetriever):
+    """A retriever whose lookup by number fails, as a database that went away would."""
+
+    def by_article(self, article: str) -> RuleChunk | None:
+        raise RuntimeError("database went away")
+
+
+def test_the_approval_notice_puts_the_passage_of_its_article_on_the_policy_step():
+    ledger = InMemoryRefundLedger()
+    graph = build_graph(
+        _deps(_model(LAY001=_refund_script("LAY001", "DELAY")), ledger), InMemorySaver()
+    )
+
+    state = run_graph(graph, _start("delay-5h"), _config())
+
+    (policy,) = [step for step in _steps_in(state) if isinstance(step, PolicyStep)]
+    assert policy.passages is not None
+    assert _articles_of(policy.passages) == ["21"]
+    assert policy.passages[0].heading == "Art. 21"
+    assert policy.passages[0].text.startswith("Art. 21. O transportador deverá oferecer")
+
+
+def test_a_withdrawal_notice_puts_art_11_on_the_policy_step():
+    booking = make_booking(NOW, fare_cents=90_000, purchased_hours_ago=2, departs_in_days=15)
+    graph = build_graph(
+        _deps(_model(**{booking.code: _refund_script(booking.code, "WITHDRAWAL")})),
+        InMemorySaver(),
+    )
+    start = {**_start("delay-5h"), "booking": booking.model_dump(mode="json")}
+
+    state = run_graph(graph, start, _config())
+
+    (policy,) = [step for step in _steps_in(state) if isinstance(step, PolicyStep)]
+    assert _articles_of(policy.passages) == ["11"]
+
+
+def test_a_refund_without_a_notice_leaves_the_policy_step_without_passages():
+    deps = replace(
+        _deps(_model(LAY002=_refund_script("LAY002", "CANCELLATION"))),
+        approval_limit_cents=1_000_000,
+    )
+    graph = build_graph(deps, InMemorySaver())
+
+    state = run_graph(graph, _start("cancelled"), _config())
+
+    (policy,) = [step for step in _steps_in(state) if isinstance(step, PolicyStep)]
+    assert policy.outcome == "auto"
+    assert policy.passages is None
+
+
+def test_the_choice_notice_puts_arts_21_and_28_on_the_model_step_of_the_reply():
+    graph = build_graph(
+        _deps(_model(LAY002=[_offer("LAY002"), say("Estes são os voos.")])), InMemorySaver()
+    )
+
+    state = run_graph(graph, _start("cancelled"), _config())
+
+    final = _final_model_step(state)
+    assert _articles_of(final.passages) == ["21", "28"]
+    assert final.passages is not None
+    assert final.passages[1].text.startswith("Art. 28. A reacomodação será gratuita")
+    # Only the reply that carries the notice has them: the step that asked for the flights has none.
+    asking = [step for step in _steps_in(state) if isinstance(step, ModelStep)][0]
+    assert asking.passages is None
+
+
+def test_the_rebooking_notice_puts_art_28_on_the_model_step():
+    script = [_offer("LAY002"), _rebook("LAY002"), say("Pelo Art. 21, a escolha é sua.")]
+    graph = build_graph(_deps(_model(LAY002=script)), InMemorySaver())
+
+    state = run_graph(graph, _start("cancelled"), _config())
+
+    assert _articles_of(_final_model_step(state).passages) == ["28"]
+
+
+def test_an_answer_that_needs_no_notice_has_no_passages_on_its_model_step():
+    text = "Art. 21: você escolhe o reembolso ou um voo sem custo (Art. 28)."
+    graph = build_graph(_deps(_model(LAY002=[_offer("LAY002"), say(text)])), InMemorySaver())
+
+    state = run_graph(graph, _start("cancelled"), _config())
+
+    assert _final_model_step(state).passages is None
+
+
+def test_an_article_an_earlier_search_already_brought_is_not_attached_again():
+    script = [
+        call("search_rules", query="atraso de voo superior a quatro horas reacomodação"),
+        _offer("LAY002"),
+        say("Estes são os voos."),
+    ]
+    graph = build_graph(_deps(_model(LAY002=script)), InMemorySaver())
+
+    state = run_graph(graph, _start("cancelled"), _config())
+
+    search = next(step for step in _steps_in(state) if isinstance(step, ToolStep))
+    found = set(_articles_of(search.passages))
+    assert {"21"} <= found
+    final = _final_model_step(state)
+    expected = [article for article in ("21", "28") if article not in found]
+    assert _articles_of(final.passages) == expected
+    assert "21" not in _articles_of(final.passages)
+
+
+def test_an_article_found_in_an_earlier_turn_is_not_attached_again():
+    script = [_offer("LAY002"), say("Qual voo?"), _rebook("LAY002"), say("Pronto.")]
+    graph = build_graph(_deps(_model(LAY002=script)), InMemorySaver())
+    run_graph(graph, _start("cancelled"), _config())
+
+    state = run_graph(graph, {"messages": [HumanMessage("O primeiro")]}, _config())
+
+    models = [step for step in _steps_in(state) if isinstance(step, ModelStep)]
+    # Turn 1 wrote the choice notice (21 and 28); turn 2 writes art. 28 again, already attached.
+    assert [_articles_of(step.passages) for step in models if step.turn == 1][-1] == ["21", "28"]
+    assert [step.passages for step in models if step.turn == 2][-1] is None
+
+
+def test_a_lookup_that_fails_still_ends_the_turn_with_the_notice_and_no_passages(caplog):
+    deps = replace(
+        _deps(_model(LAY002=[_offer("LAY002"), say("Estes são os voos.")])),
+        retriever=_NoByArticle(SAMPLE_RULES),
+    )
+    graph = build_graph(deps, InMemorySaver())
+
+    with caplog.at_level("ERROR", logger="layover.agent.nodes"):
+        state = run_graph(graph, _start("cancelled"), _config())
+
+    assert state["messages"][-1].text == f"Estes são os voos.\n\n{CHOICE_NOTICE_CANCELLED}"
+    assert _final_model_step(state).passages is None
+    assert any(record.exc_info for record in caplog.records)
+
+
+def test_a_failing_lookup_does_not_break_the_approval_pause():
+    deps = replace(
+        _deps(_model(LAY001=_refund_script("LAY001", "DELAY"))),
+        retriever=_NoByArticle(SAMPLE_RULES),
+    )
+    graph = build_graph(deps, InMemorySaver())
+
+    state = run_graph(graph, _start("delay-5h"), _config())
+
+    assert graph.get_state(_config()).next == ("human_approval",)
+    (policy,) = [step for step in _steps_in(state) if isinstance(step, PolicyStep)]
+    assert policy.passages is None
+    assert "Art. 21" in graph.get_state(_config()).values["messages"][-1].text
+
+
+def test_an_article_the_store_does_not_have_is_skipped():
+    only_28 = [chunk for chunk in SAMPLE_RULES if chunk.article == "28"]
+    deps = replace(
+        _deps(_model(LAY002=[_offer("LAY002"), say("Estes são os voos.")])),
+        retriever=StaticRetriever(only_28),
+    )
+    graph = build_graph(deps, InMemorySaver())
+
+    state = run_graph(graph, _start("cancelled"), _config())
+
+    assert _articles_of(_final_model_step(state).passages) == ["28"]

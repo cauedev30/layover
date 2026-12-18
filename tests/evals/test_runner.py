@@ -100,6 +100,17 @@ def test_a_chunk_found_twice_is_kept_once_in_the_order_it_first_came():
     assert result.tool_calls == ["search_rules", "search_rules"]
 
 
+def test_a_passage_the_code_fetched_for_its_notice_reaches_the_judge_in_retrieved():
+    # No search at all: art. 21 is only there because the approval notice cites it.
+    script = [_refund_call()]
+
+    result = run_case(CASES["aprov-atraso-5h"], _deps_for(script))
+
+    assert result.tool_calls == ["request_refund"]
+    assert [chunk.article for chunk in result.retrieved] == ["21"]
+    assert result.retrieved[0].text.startswith("Art. 21.")
+
+
 def test_citing_the_wrong_article_loses_the_citation_point_only():
     # An automatic refund (up to the limit): no pause, so no notice from the code names the article.
     case = CASES["auto-limite-500"]

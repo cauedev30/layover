@@ -61,11 +61,21 @@ class _RecordingRetriever:
     def search(self, query: str, k: int = 4) -> list[RuleChunk]:
         found = self._inner.search(query, k)
         for chunk in found:
-            key = (chunk.source, chunk.article, chunk.heading, chunk.text)
-            if key not in self._seen:
-                self._seen.add(key)
-                self.chunks.append(chunk)
+            self._keep(chunk)
         return found
+
+    def _keep(self, chunk: RuleChunk) -> None:
+        key = (chunk.source, chunk.article, chunk.heading, chunk.text)
+        if key not in self._seen:
+            self._seen.add(key)
+            self.chunks.append(chunk)
+
+    def by_article(self, article: str) -> RuleChunk | None:
+        # The passages the code attaches to its own notices are what the judge must see too.
+        chunk = self._inner.by_article(article)
+        if chunk is not None:
+            self._keep(chunk)
+        return chunk
 
 
 def observe_action(state: dict, ledger: RefundLedger) -> Action:

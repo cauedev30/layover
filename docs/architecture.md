@@ -300,9 +300,9 @@ model step (zero in `scripted` mode, like the conversation's usage).
 
 | `kind` | Node | What it records |
 |---|---|---|
-| `model` | `agent` | tokens in and out, the names of the tools asked for, and `limited` (the turn's call limit, the deadline or an exhausted credit stopped it: no call, zero tokens; the panel's row says "Parou no limite") |
+| `model` | `agent` | tokens in and out, the names of the tools asked for, and `limited` (the turn's call limit, the deadline or an exhausted credit stopped it: no call, zero tokens; the panel's row says "Parou no limite"), and `passages` when the code added a choice or rebooking notice to the reply: the passage of each article the notice cites, fetched by number (`Retriever.by_article`, no embedding), except an article an earlier step already carries |
 | `tool` | `tools` (or `agent`) | one per call: tool, arguments, `ok`, the result (cut at 600 characters) and, for `search_rules`, the passages (article, heading, text cut at 400). `ok` is false for a refused call: bad arguments, an unknown tool, `request_refund` next to another tool, a search past the deadline. A call whose JSON the provider could not parse is answered by `agent`, so its step says `node="agent"` |
-| `policy` | `check_refund` | the verdict: booking, basis, eligibility, denial, amount, article, the approval limit, and `outcome` (`denied`, `auto`, `needs_approval`, `already_paid`, `invalid`). The fields come from `RefundAssessment` and the request, never from the tool text |
+| `policy` | `check_refund` | the verdict: booking, basis, eligibility, denial, amount, article, the approval limit, and `outcome` (`denied`, `auto`, `needs_approval`, `already_paid`, `invalid`). The fields come from `RefundAssessment` and the request, never from the tool text. When the code wrote the approval notice, `passages` holds the passage of its article, fetched by number, so the badge under the answer opens it |
 | `approval` | `human_approval` | `approved`, the human's `note` as given, and `waited_seconds` |
 | `refund` | `execute_refund` | the amount and `outcome` (`executed`, `replayed` when the ledger had already paid it, `failed`) |
 

@@ -181,6 +181,9 @@ class _BrokenRetriever:
     def search(self, query: str, k: int = 4) -> list[RuleChunk]:
         raise RuntimeError("database went away")
 
+    def by_article(self, article: str) -> RuleChunk | None:
+        raise RuntimeError("database went away")
+
 
 def test_search_rules_answers_unavailable_and_logs_when_the_search_fails(caplog):
     deps = replace(_deps(), retriever=_BrokenRetriever())

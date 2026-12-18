@@ -355,6 +355,8 @@ export interface components {
             node: "agent";
             /** Output Tokens */
             output_tokens: number;
+            /** Passages */
+            passages?: components["schemas"]["Passage"][] | null;
             /** Tool Calls */
             tool_calls: string[];
             /** Turn */
@@ -414,6 +416,8 @@ export interface components {
              * @enum {string}
              */
             outcome: "denied" | "auto" | "needs_approval" | "already_paid" | "invalid";
+            /** Passages */
+            passages?: components["schemas"]["Passage"][] | null;
             /** Turn */
             turn: number;
         };

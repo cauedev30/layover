@@ -39,6 +39,10 @@ class StaticRetriever:
             for score, position in ranked[:k]
         ]
 
+    def by_article(self, article: str) -> RuleChunk | None:
+        chunk = next((chunk for chunk in self._chunks if chunk.article == article), None)
+        return None if chunk is None else chunk.model_copy(update={"score": 1.0})
+
 
 def _rule(article: str, paragraphs: list[str]) -> RuleChunk:
     return RuleChunk(

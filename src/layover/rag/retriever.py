@@ -43,6 +43,10 @@ class VectorRetriever:
         (vector,) = self._embedder.embed([query])
         return self._store.search(vector, k)
 
+    def by_article(self, article: str) -> RuleChunk | None:
+        # No embedder check: nothing is embedded, so any stored rules answer.
+        return self._store.by_article(article)
+
 
 def _first_line(text: str) -> str:
     return next((line.strip() for line in text.splitlines() if line.strip()), "")

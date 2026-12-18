@@ -53,7 +53,11 @@ class Passage(BaseModel):
 
 
 class ModelStep(BaseModel):
-    """One call to the model. `limited`: the turn's call limit or the deadline stopped it."""
+    """One call to the model. `limited`: the turn's call limit or the deadline stopped it.
+
+    `passages` are those of the articles in a sentence the code added to the reply (the choice or
+    rebooking notice), fetched by article number: the model did not search for them.
+    """
 
     kind: Literal["model"] = "model"
     turn: int
@@ -63,6 +67,7 @@ class ModelStep(BaseModel):
     output_tokens: int
     tool_calls: list[str]
     limited: bool
+    passages: list[Passage] | None = None
 
 
 class ToolStep(BaseModel):
@@ -105,6 +110,8 @@ class PolicyStep(BaseModel):
     article: str | None
     approval_limit_cents: int
     outcome: PolicyOutcome
+    # The passages of the articles in the approval notice the code wrote, fetched by number.
+    passages: list[Passage] | None = None
 
 
 class ApprovalStep(BaseModel):

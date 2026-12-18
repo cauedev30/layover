@@ -85,6 +85,33 @@ describe("ChatThread", () => {
     expect(onOpenPassage).toHaveBeenCalledExactlyOnceWith({ turn: 1, step: 0, passage: 0 });
   });
 
+  it("opens the passage of an article the code wrote, on the policy step or the model step", () => {
+    const written = { ...policy(50000), passages: [{ article: "21", heading: "Art. 21", text: "Texto." }] } as Step;
+    const reply = {
+      kind: "model",
+      node: "agent",
+      turn: 2,
+      duration_ms: 10,
+      input_tokens: 1,
+      output_tokens: 1,
+      cost_usd: 0,
+      tool_calls: [],
+      limited: false,
+      passages: [{ article: "28", heading: "Art. 28", text: "Texto." }],
+    } as Step;
+    const onOpenPassage = vi.fn();
+    thread({
+      messages: [passenger("Um"), agent("R1", ["21"]), passenger("Dois"), agent("R2", ["28"])],
+      steps: [written, reply],
+      onOpenPassage,
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /art\. 21/ }));
+    expect(onOpenPassage).toHaveBeenLastCalledWith({ turn: 1, step: 0, passage: 0 });
+    fireEvent.click(screen.getByRole("button", { name: /art\. 28/ }));
+    expect(onOpenPassage).toHaveBeenLastCalledWith({ turn: 2, step: 0, passage: 0 });
+  });
+
   it("leaves an article as a label when only a later turn searched it", () => {
     thread({
       messages: [passenger("Um"), agent("Pelo Art. 21.", ["21"]), passenger("Dois"), agent("Certo.")],

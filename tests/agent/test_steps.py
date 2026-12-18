@@ -359,6 +359,9 @@ def test_a_long_result_and_a_long_passage_are_cut():
         def search(self, query: str, k: int = 4) -> list[RuleChunk]:
             return [chunk]
 
+        def by_article(self, article: str) -> RuleChunk | None:
+            return None
+
     model = ScriptedChatModel(
         scripts={"LAY001": [call("search_rules", query="atraso"), say("Certo.")]}
     )
@@ -392,8 +395,14 @@ def test_a_search_that_finds_nothing_is_ok_with_no_passages_and_one_that_fails_h
         def search(self, query: str, k: int = 4) -> list[RuleChunk]:
             return []
 
+        def by_article(self, article: str) -> RuleChunk | None:
+            return None
+
     class Broken:
         def search(self, query: str, k: int = 4) -> list[RuleChunk]:
+            raise RuntimeError("database went away")
+
+        def by_article(self, article: str) -> RuleChunk | None:
             raise RuntimeError("database went away")
 
     for retriever, expected in ((Empty(), []), (Broken(), None)):
