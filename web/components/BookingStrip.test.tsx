@@ -60,11 +60,34 @@ describe("BookingStrip", () => {
   });
 
   it("states the departure in every scenario, after the price", () => {
-    for (const scenarioId of ["delay-5h", "cancelled", "withdrawal-24h", "no-show"]) {
-      const text = strip(scenarioId).textContent ?? "";
+    const onTime = { flight: { ...booking.flight, delay_minutes: 0, status: "ON_TIME" } } as const;
+    for (const scenarioId of ["cancelled", "withdrawal-24h", "no-show"]) {
+      const text = strip(scenarioId, onTime).textContent ?? "";
       const departure = `Partida ${formatDayTime("2026-12-15T09:00:00Z")}`;
       expect(text).toContain(departure);
       expect(text.indexOf("R$ 1.240,00")).toBeLessThan(text.indexOf(departure));
+      cleanup();
+    }
+  });
+
+  it("shows the expected departure of a delayed flight, the scheduled one plus the delay", () => {
+    const text = strip("delay-5h").textContent ?? "";
+    const expected = formatDayTime("2026-12-15T14:00:00Z");
+
+    expect(text).toContain(`Partida prevista ${expected}`);
+    expect(text).not.toContain(`Partida ${formatDayTime("2026-12-15T09:00:00Z")}`);
+    expect(text.indexOf("R$ 1.240,00")).toBeLessThan(text.indexOf("Partida prevista"));
+  });
+
+  it("shows the scheduled departure of a cancelled flight and of one on time", () => {
+    const scheduled = `Partida ${formatDayTime("2026-12-15T09:00:00Z")}`;
+    for (const [scenarioId, flight] of [
+      ["cancelled", { ...booking.flight, delay_minutes: 0, status: "CANCELLED" }],
+      ["withdrawal-24h", { ...booking.flight, delay_minutes: 0, status: "ON_TIME" }],
+    ] as const) {
+      const text = strip(scenarioId, { flight }).textContent ?? "";
+      expect(text).toContain(scheduled);
+      expect(text).not.toContain("Partida prevista");
       cleanup();
     }
   });

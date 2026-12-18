@@ -62,8 +62,10 @@ test("the pause shows the search, the decision and the waiting node; the approva
   await expect(panel.getByText("search_rules", { exact: true })).toBeHidden();
   await panel.getByRole("button", { name: /^Ver os \d+ trechos$/ }).click();
   await expect(panel.getByText("search_rules", { exact: true })).toBeVisible();
-  await expect(panel.getByText("citado na resposta")).toHaveCount(1);
-  await expect(panel.getByText("citado na resposta").locator("..")).toContainText("Resolução 400, art. 21");
+  // The booking lookup carries the art. 21 passage too (hidden, and also cited), so look at the search row only.
+  const search = firstTurn.locator('[data-node="tools"]', { hasText: "Buscou na Resolução 400" });
+  await expect(search.getByText("citado na resposta")).toHaveCount(1);
+  await expect(search.getByText("citado na resposta").locator("..")).toContainText("Resolução 400, art. 21");
 
   // The approver pays in the other tab; the passenger's panel (not reloaded) catches up by itself.
   const approvals = await context.newPage();

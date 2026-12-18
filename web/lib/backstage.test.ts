@@ -522,20 +522,34 @@ describe("rowsOf", () => {
     };
     const rag = { text: "RAG", tone: "aprovado" };
 
-    it("adds the art. 21 passage to the booking lookup's caption only when the step carries it", () => {
-      const withPassage = tool({ passages: [passage("21")] });
-      expect(only(withPassage)).toEqual([
-        "Consultou a reserva",
-        "Leu o voo, o preço, a data da compra e o que o Art. 21 diz sobre este voo.",
-        null,
-      ]);
-      for (const passages of [null, [], undefined]) {
-        expect(only(tool({ passages }))[1]).toBe("Leu o voo, o preço e a data da compra.");
+    const LONG = "Leu o voo, o preço, a data da compra e o que o Art. 21 diz sobre este voo.";
+    const PLAIN = "Leu o voo, o preço e a data da compra.";
+    const STATES_CHOICE =
+      "Booking LAY001, status CONFIRMED. Under Art. 21, I of Resolution 400 the passenger chooses between rebooking, a refund and another means of transport. Fare R$ 1.240,00.";
+    const SHORT_DELAY =
+      "Booking LAY004, status CONFIRMED. A delay of up to 4 hours gives no choice under Art. 21, I (it requires more than 4 hours). Fare R$ 640,00.";
+
+    it("adds the art. 21 read to the booking lookup's caption when the result states it", () => {
+      for (const result of [STATES_CHOICE, SHORT_DELAY]) {
+        expect(only(tool({ result, passages: [passage("21")] }))[1]).toBe(LONG);
       }
       // A booking that was not found has no passage and says so.
       expect(only(tool({ result: "Booking not found: LAY999", passages: [passage("21")] }))[1]).toBe(
         "Não achou reserva com esse código.",
       );
+    });
+
+    it("keeps the plain caption when the result states no art. 21 choice, whatever the passages", () => {
+      for (const passages of [null, [], undefined, [passage("21")]]) {
+        expect(only(tool({ passages }))[1]).toBe(PLAIN);
+      }
+    });
+
+    it("keeps the art. 21 caption for a later lookup that has no passage but states art. 21", () => {
+      // The code attaches a passage once per conversation; the sentence is in every lookup.
+      for (const passages of [null, []]) {
+        expect(only(tool({ turn: 2, result: STATES_CHOICE, passages }))[1]).toBe(LONG);
+      }
     });
 
     it("describes each tool", () => {

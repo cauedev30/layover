@@ -107,7 +107,7 @@ test("two approvers deciding at the same moment pay once", async ({ page, contex
   await expectPaidOnce(request, id);
 });
 
-test("a rejection on the approvals page reaches the passenger with the reason, and the next line is offered again", async ({
+test("a rejection on the approvals page reaches the passenger with the reason, and the script ends: no next line is offered", async ({
   page,
   context,
 }) => {

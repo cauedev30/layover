@@ -474,7 +474,8 @@ describe("Backstage passages the code wrote", () => {
       tool: "get_booking",
       args: { booking_code: "LAY001" },
       ok: true,
-      result: "Booking LAY001, passenger Ana, status CONFIRMED",
+      result:
+        "Booking LAY001, passenger Ana, status CONFIRMED. Under Art. 21, I of Resolution 400 the passenger chooses between rebooking, a refund and another means of transport.",
       passages: [art21],
     } as Step;
     show(conversation({ messages, steps: [model(1, ["get_booking"]), lookup] }));

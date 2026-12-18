@@ -79,8 +79,8 @@ describe("ScriptedComposer", () => {
     const { view, all } = setup({ sending: true });
     expect(screen.queryByRole("button")).toBeNull();
 
-    view.rerender(<ScriptedComposer {...all} sending={false} suggestion="Em quanto tempo?" />);
-    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Em quanto tempo?" }));
+    view.rerender(<ScriptedComposer {...all} sending={false} suggestion="Ainda não caiu, pode pagar de novo?" />);
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Ainda não caiu, pode pagar de novo?" }));
   });
 
   it("puts the focus on the next action when the human's decision ends the wait", () => {

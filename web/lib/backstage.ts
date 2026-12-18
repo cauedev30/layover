@@ -272,6 +272,11 @@ const RAG: RowTag = { text: "RAG", tone: "aprovado" };
 const CODE: RowTag = { text: "Código, não IA", tone: "aprovado" };
 const HUMAN: RowTag = { text: "Human-in-the-loop", tone: "aprovado" };
 
+/** The booking lookup's own sentences about art. 21 (`_choice_sentence` in the API's tools). */
+function statesArt21(result: string): boolean {
+  return result.includes("Under Art. 21") || result.includes("A delay of up to");
+}
+
 function toolRow(step: ToolStep): Pick<StepRow, "title" | "caption" | "tag"> {
   if (!step.ok) {
     return { title: toolName(step.tool), caption: "O código recusou este pedido do modelo.", tag: null };
@@ -282,8 +287,9 @@ function toolRow(step: ToolStep): Pick<StepRow, "title" | "caption" | "tag"> {
         ? { title: "Consultou a reserva", caption: "Não achou reserva com esse código.", tag: null }
         : {
             title: "Consultou a reserva",
-            // The code states the art. 21 choice in the lookup and attaches that article's passage.
-            caption: step.passages?.length
+            // The code states the art. 21 choice in the lookup, or that a short delay has none. The
+            // result says so on every lookup; the passage travels only with the first one.
+            caption: statesArt21(step.result)
               ? "Leu o voo, o preço, a data da compra e o que o Art. 21 diz sobre este voo."
               : "Leu o voo, o preço e a data da compra.",
             tag: null,
