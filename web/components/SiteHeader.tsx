@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ExternalIcon, HoldingPatternIcon } from "./icons";
 
-const REPO_URL = "https://github.com/cauedev30/layover";
+export const REPO_URL ="https://github.com/cauedev30/layover";
 
 const TABS = [
   { href: "/", label: "Atendimento" },

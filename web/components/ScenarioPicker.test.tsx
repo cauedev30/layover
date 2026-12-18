@@ -61,6 +61,18 @@ describe("ScenarioPicker", () => {
     ).toBeTruthy();
   });
 
+  it("tells a visitor who reads English where the overview is", async () => {
+    await renderPicker([delay5h, cancelled]);
+
+    const note = document.querySelector<HTMLElement>('[lang="en"]');
+    expect(note?.textContent).toBe(
+      "Demo in Portuguese: it follows Brazil's aviation rules (ANAC Resolution 400). English overview on GitHub →",
+    );
+    const link = screen.getByRole("link", { name: /English overview on GitHub/ });
+    expect(link.getAttribute("href")).toBe("https://github.com/cauedev30/layover#readme");
+    expect(link.getAttribute("target")).toBe("_blank");
+  });
+
   it("says that each card is a test case", async () => {
     await renderPicker([delay5h, cancelled]);
 

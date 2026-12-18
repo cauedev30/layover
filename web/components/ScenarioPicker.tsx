@@ -5,6 +5,7 @@ import { describeError, listScenarios } from "@/lib/api";
 import { useWaking } from "@/lib/useWaking";
 import type { Scenario } from "@/lib/api";
 import { Route } from "./Route";
+import { REPO_URL } from "./SiteHeader";
 import { WakingNotice } from "./WakingNotice";
 
 export function ScenarioPicker({
@@ -52,6 +53,18 @@ export function ScenarioPicker({
       <p className="mt-3 max-w-[60ch] text-[17px] text-tinta-2">
         Agente em LangGraph com RAG, human-in-the-loop e estado salvo em PostgreSQL. A companhia é
         fictícia, as regras são as da ANAC e o passageiro é você.
+      </p>
+      {/* For a visitor from abroad: the agent answers in Portuguese, and the README is in English. */}
+      <p lang="en" className="mt-2 max-w-[60ch] text-[14px] text-tinta-2">
+        Demo in Portuguese: it follows Brazil&apos;s aviation rules (ANAC Resolution 400).{" "}
+        <a
+          href={`${REPO_URL}#readme`}
+          target="_blank"
+          rel="noopener"
+          className="font-medium text-tinta underline-offset-2 hover:underline"
+        >
+          English overview on GitHub →
+        </a>
       </p>
 
       {shownError && (
