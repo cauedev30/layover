@@ -59,6 +59,31 @@ describe("BookingStrip", () => {
     expect(strip("cancelled").textContent).not.toContain("Comprada em");
   });
 
+  it("states the departure in every scenario, after the price", () => {
+    for (const scenarioId of ["delay-5h", "cancelled", "withdrawal-24h", "no-show"]) {
+      const text = strip(scenarioId).textContent ?? "";
+      const departure = `Partida ${formatDayTime("2026-12-15T09:00:00Z")}`;
+      expect(text).toContain(departure);
+      expect(text.indexOf("R$ 1.240,00")).toBeLessThan(text.indexOf(departure));
+      cleanup();
+    }
+  });
+
+  it("puts the departure before the purchase date in the withdrawal scenario", () => {
+    const text = strip("withdrawal-24h").textContent ?? "";
+    expect(text).toContain("Partida");
+    expect(text.indexOf("Partida")).toBeLessThan(text.indexOf("Comprada em"));
+  });
+
+  it("shows the new flight's departure after a rebooking", () => {
+    const text =
+      strip("cancelled", {
+        flight: { ...booking.flight, number: "VOO2002", departure: "2026-12-16T14:30:00Z", status: "ON_TIME" },
+      }).textContent ?? "";
+    expect(text).toContain(`Partida ${formatDayTime("2026-12-16T14:30:00Z")}`);
+    expect(text).not.toContain(`Partida ${formatDayTime("2026-12-15T09:00:00Z")}`);
+  });
+
   it("shows a settled booking as such", () => {
     expect(strip("delay-5h", { status: "REFUNDED" }).textContent).toContain("Reembolsado");
   });

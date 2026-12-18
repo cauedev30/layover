@@ -35,6 +35,7 @@ export function BookingStrip({
           Você é <b className="font-semibold text-tinta">{booking.passenger_name}</b>
         </span>
         <span>{formatBRL(booking.fare_cents)}</span>
+        <span>Partida {formatDayTime(booking.flight.departure)}</span>
         {scenarioId === SHOWS_PURCHASE && <span>Comprada em {formatDayTime(booking.purchased_at)}</span>}
       </div>
       <div className="flex shrink-0 flex-col items-end gap-1 self-stretch justify-center border-l-2 border-dashed border-borda px-[18px] py-[13px] min-[900px]:flex-row min-[900px]:items-center min-[900px]:gap-3">
