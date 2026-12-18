@@ -11,7 +11,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 
 from layover.agent.deps import Deps
 from layover.agent.graph import build_graph
-from layover.agent.scripted import ScriptedChatModel, say
+from layover.agent.scripted import ScriptedChatModel, call, say
 from layover.agent.scripts import SCENARIO_SCRIPTS
 from layover.config import Mode, Settings
 from layover.domain.refunds import InMemoryRefundLedger
@@ -153,3 +153,44 @@ def test_delay_40min_offers_the_second_line_right_after_the_first_and_then_none(
 
     assert first.suggested_messages == [LINES["delay-40min"][1]]
     assert second.suggested_messages == []
+
+
+def test_cancelled_still_offers_the_first_flight_after_a_free_text_turn_before_the_list():
+    # The model asks first and lists the flights only after the passenger's own words.
+    script = [
+        say("Posso ver os voos para você?"),
+        call("list_rebooking_options", booking_code="LAY002"),
+        say("Estes são os voos."),
+    ]
+    service = _service({"LAY002": script})
+    conversation_id = service.start("cancelled", None).id
+
+    asked = service.send(conversation_id, LINES["cancelled"][0])
+    listed = service.send(conversation_id, "Sim, mostre os voos, por favor.")
+
+    assert asked.suggested_messages == []
+    assert listed.booking.status == "CONFIRMED"
+    assert listed.suggested_messages == [LINES["cancelled"][1]]
+
+
+def test_delay_5h_still_offers_the_second_line_after_a_confirmation_turn():
+    refund = call(
+        "request_refund",
+        booking_code="LAY001",
+        basis="DELAY",
+        justification="O passageiro confirmou o pedido de reembolso.",
+    )
+    service = _service({"LAY001": [say("Posso pedir o reembolso, você confirma?"), refund]})
+    conversation_id = service.start("delay-5h", None).id
+
+    asked = service.send(conversation_id, LINES["delay-5h"][0])
+    paused = service.send(conversation_id, "Confirmo.")
+
+    assert asked.suggested_messages == []
+    assert paused.pending_refund is not None
+
+    service.decide(paused.pending_refund.request_id, True, "Atraso comprovado.")
+    done = service.get(conversation_id)
+
+    assert done.booking.status == "REFUNDED"
+    assert done.suggested_messages == [LINES["delay-5h"][1]]

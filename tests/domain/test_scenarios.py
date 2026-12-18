@@ -102,7 +102,36 @@ def test_every_scenario_has_one_when_per_line():
 
 
 def _due(scenario_id, said, status=BookingStatus.CONFIRMED, flights_listed=False):
-    return due_suggestions(scenario_id, said, status, flights_listed=flights_listed)
+    """`said` lines of the script, in order, were sent by the passenger."""
+    sent = [line.text for line in suggestions_of(scenario_id)[:said]]
+    return due_suggestions(scenario_id, sent, status, flights_listed=flights_listed)
+
+
+def test_free_text_does_not_use_up_a_suggested_line():
+    second = "Pode ser o primeiro voo."
+    sent = ["Cancelaram meu voo, preciso chegar a Porto Alegre.", "Mostre os voos, por favor."]
+
+    due = due_suggestions("cancelled", sent, BookingStatus.CONFIRMED, flights_listed=True)
+
+    assert due == [second]
+
+
+def test_the_texts_the_passenger_sent_are_compared_trimmed():
+    first = suggestions_of("delay-40min")[0].text
+
+    due = due_suggestions(
+        "delay-40min", [f"  {first}\n"], BookingStatus.CONFIRMED, flights_listed=False
+    )
+
+    assert due == ["Tenho direito a alguma coisa por esse atraso?"]
+
+
+def test_the_first_line_not_sent_is_offered_even_when_a_later_one_was_sent():
+    second = suggestions_of("delay-40min")[1].text
+
+    due = due_suggestions("delay-40min", [second], BookingStatus.CONFIRMED, flights_listed=False)
+
+    assert due == [suggestions_of("delay-40min")[0].text]
 
 
 def test_the_opening_line_shows_from_the_start_and_only_the_next_line_ever_shows():

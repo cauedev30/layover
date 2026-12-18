@@ -273,6 +273,9 @@ Each suggested line also has a moment (`When` in `domain/scenarios.py`): `start`
 shown and the booking is still `CONFIRMED`) or `refund_done` (the booking is `REFUNDED`). The conversation view's
 `suggested_messages` holds only the next line, and only when its moment has come, so "Pode ser o primeiro voo." waits
 for the list, and after a refund a human rejected the second line never shows (`demo.py` skips it too).
+"Next" means the first suggested line whose text the passenger has not sent yet (trimmed), not a count of
+messages: in `live` mode the model may ask first, and the passenger's own words before the moment of a line
+do not use it up (`due_suggestions` takes the texts the passenger sent; the demo does the same).
 
 `agent/demo.py` plays one scenario against the real graph with an in-memory checkpointer and ledger.
 When the graph pauses, it records the human's decision in the ledger and resumes, as the service will.

@@ -44,12 +44,12 @@ from layover.agent.steps import (
 )
 from layover.agent.tools import (
     DENIAL_TEXT,
-    FLIGHTS_OFFERED,
     NO_REASON_GIVEN,
     REFUND_DENIED,
     REFUND_EXECUTED,
     REFUND_FAILED,
     REFUND_REJECTED,
+    flights_were_listed,
     format_brl,
 )
 from layover.bootstrap import bootstrap
@@ -242,7 +242,7 @@ def play(
     for position, line in enumerate(scenario.suggested_messages):
         # As in the web app: a line whose moment has not come is not said (after a rejected
         # refund there is no "Ainda não caiu, pode pagar de novo?").
-        if position > 0 and not _offered(scenario_id, position, state):
+        if position > 0 and not _offered(scenario_id, line, state):
             continue
         emit("")
         for text in _wrap("Passageiro:", line):
@@ -282,14 +282,12 @@ def play(
     return Outcome(state=state, ledger=ledger, paused=paused)
 
 
-def _offered(scenario_id: str, said: int, state: dict) -> bool:
-    """Whether the passenger's next line is on offer after `said` lines, from the graph's state."""
+def _offered(scenario_id: str, line: str, state: dict) -> bool:
+    """Whether the passenger's `line` is on offer now, from the graph's state."""
     status = BookingStatus(state["booking"]["status"])
-    flights_listed = any(
-        isinstance(message, ToolMessage) and message.text.startswith(FLIGHTS_OFFERED)
-        for message in state["messages"]
-    )
-    return bool(due_suggestions(scenario_id, said, status, flights_listed=flights_listed))
+    said = [m.text for m in state["messages"] if isinstance(m, HumanMessage)]
+    flights_listed = flights_were_listed(state["messages"])
+    return line in due_suggestions(scenario_id, said, status, flights_listed=flights_listed)
 
 
 def _call_lines(call: str, args: dict, result: str | None) -> list[str]:

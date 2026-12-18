@@ -13,6 +13,7 @@ from layover.agent.scripted import ScriptedChatModel, call, say
 from layover.agent.steps import ApprovalStep, dump
 from layover.agent.tools import (
     DENIAL_TEXT,
+    FLIGHTS_OFFERED,
     HANDLERS,
     REFUND_DENIED,
     REFUND_EXECUTED,
@@ -24,6 +25,7 @@ from layover.agent.tools import (
     ListRebookingOptionsArgs,
     RebookArgs,
     SearchRulesArgs,
+    flights_were_listed,
     for_the_model,
     format_brl,
 )
@@ -608,3 +610,15 @@ def test_the_label_is_not_repeated_when_the_text_opens_with_an_ordinal():
     outcome = _run("search_rules", _state(), SearchRulesArgs(query="condições"), deps)
 
     assert outcome.content == "Art. 1º Estabelecer as condições."
+
+
+def test_flights_were_listed_looks_for_the_list_in_the_tool_messages_only():
+    listed = ToolMessage(
+        content=f"{FLIGHTS_OFFERED} (Brasília time):\n1. VOO7001", tool_call_id="1"
+    )
+    other = ToolMessage(content="Booking LAY002, status CONFIRMED.", tool_call_id="2")
+    said = AIMessage(content=f"{FLIGHTS_OFFERED}: ...")
+
+    assert flights_were_listed([HumanMessage("oi"), other, listed])
+    assert not flights_were_listed([HumanMessage("oi"), other, said])
+    assert not flights_were_listed([])

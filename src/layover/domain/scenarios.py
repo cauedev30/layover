@@ -1,3 +1,4 @@
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import StrEnum
@@ -245,17 +246,23 @@ def suggestions(scenario_id: str) -> tuple[Suggestion, ...]:
 
 
 def due_suggestions(
-    scenario_id: str, said: int, booking_status: BookingStatus, *, flights_listed: bool
+    scenario_id: str,
+    said: Iterable[str],
+    booking_status: BookingStatus,
+    *,
+    flights_listed: bool,
 ) -> list[str]:
-    """The line to offer now: the next one, after the `said` the passenger already sent.
+    """The line to offer now: the first suggested line the passenger has not sent yet.
 
-    It is offered only when its moment has come, and none is left after the last one. The list has
-    at most one line; the web takes the first.
+    `said` is the text of what the passenger sent, free text included: a line counts as said when
+    its text was sent (trimmed), so a turn of the passenger's own words before the moment of a line
+    does not use it up. The line is offered only when its moment has come, and none is left after
+    the last one. The list has at most one line; the web takes the first.
     """
-    lines = suggestions(scenario_id)
-    if said >= len(lines):
+    sent = {text.strip() for text in said}
+    line = next((line for line in suggestions(scenario_id) if line.text.strip() not in sent), None)
+    if line is None:
         return []
-    line = lines[said]
     due = {
         When.START: True,
         When.FLIGHTS_LISTED: flights_listed and booking_status == BookingStatus.CONFIRMED,

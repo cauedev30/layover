@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any
 
+from langchain_core.messages import ToolMessage
 from pydantic import BaseModel, ConfigDict, Field
 
 from layover.agent.deps import Deps
@@ -244,6 +245,14 @@ def notice_passages(deps: Deps, state: AgentState, notice: str) -> list[Passage]
         if chunk is not None:
             found.append(Passage(article=chunk.article, heading=chunk.heading, text=chunk.text))
     return found or None
+
+
+def flights_were_listed(messages: list) -> bool:
+    """Whether a tool result in `messages` is a list of alternative flights (`FLIGHTS_OFFERED`)."""
+    return any(
+        isinstance(message, ToolMessage) and message.text.startswith(FLIGHTS_OFFERED)
+        for message in messages
+    )
 
 
 def refund_was_refused(state: AgentState) -> bool:

@@ -27,7 +27,7 @@ from typing import Annotated, Any, Literal
 from uuid import uuid4
 
 from langchain_core.language_models import BaseChatModel
-from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+from langchain_core.messages import AIMessage, HumanMessage
 from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.postgres import PostgresSaver
 from langgraph.graph.state import CompiledStateGraph
@@ -41,7 +41,7 @@ from layover.agent.nodes import RUN_DEADLINE
 from layover.agent.scripted import ScriptedChatModel
 from layover.agent.scripts import SCENARIO_SCRIPTS
 from layover.agent.steps import STEPS, ApprovalStep, ModelStep, PolicyStep, RefundStep, ToolStep
-from layover.agent.tools import FLIGHTS_OFFERED
+from layover.agent.tools import flights_were_listed
 from layover.citations import extract_articles
 from layover.config import Mode, Settings
 from layover.domain.models import Booking
@@ -198,14 +198,6 @@ class ApprovalView(BaseModel):
     decided_at: AwareDatetime | None
     decision_note: str | None
     executed_at: AwareDatetime | None
-
-
-def _flights_listed(state: dict) -> bool:
-    """Whether a list of alternative flights was shown in this conversation."""
-    return any(
-        isinstance(message, ToolMessage) and message.text.startswith(FLIGHTS_OFFERED)
-        for message in state.get("messages", [])
-    )
 
 
 def _approval_view(request: RefundRequest) -> ApprovalView:
@@ -541,7 +533,7 @@ class ConversationService:
             elif isinstance(message, AIMessage) and message.text:
                 articles = extract_articles(message.text)
                 messages.append(MessageView(role="agent", text=message.text, articles=articles))
-        said = sum(message.role == "passenger" for message in messages)
+        said = [message.text for message in messages if message.role == "passenger"]
         pending = state.get("pending_refund")
         usage = state.get("usage", {})
         input_tokens = usage.get("input_tokens", 0)
@@ -571,7 +563,7 @@ class ConversationService:
                 conversation.scenario_id,
                 said,
                 current.status,
-                flights_listed=_flights_listed(state),
+                flights_listed=flights_were_listed(state.get("messages", [])),
             ),
             usage=UsageView(
                 input_tokens=input_tokens,
