@@ -465,6 +465,29 @@ describe("Backstage passages the code wrote", () => {
     expect(within(row).getByText("Art. 29. O reembolso será feito em até sete dias…")).toBeTruthy();
   });
 
+  it("shows the art. 21 passage on the booking lookup row, next to its details", () => {
+    const lookup = {
+      kind: "tool",
+      node: "tools",
+      turn: 1,
+      duration_ms: 12,
+      tool: "get_booking",
+      args: { booking_code: "LAY001" },
+      ok: true,
+      result: "Booking LAY001, passenger Ana, status CONFIRMED",
+      passages: [art21],
+    } as Step;
+    show(conversation({ messages, steps: [model(1, ["get_booking"]), lookup] }));
+    const row = screen.getByText("Consultou a reserva").closest("li") as HTMLElement;
+    expect(within(row).getByText(/o que o Art\. 21 diz sobre este voo/)).toBeTruthy();
+    const button = within(row).getByRole("button", { name: "Ver o trecho" });
+    fireEvent.click(button);
+    expect(button.getAttribute("aria-expanded")).toBe("true");
+    expect(within(row).getByText(WRITTEN)).toBeTruthy();
+    expect(within(row).getByText("Art. 21. O transportador deverá oferecer…")).toBeTruthy();
+    expect(within(row).getByRole("button", { name: "Detalhes" })).toBeTruthy();
+  });
+
   it("has no passage button on a step that has none", () => {
     show(conversation({ messages, steps: [model(2, ["request_refund"]), policy] }));
     expect(screen.queryByRole("button", { name: /Ver o trecho|Ver os \d+ trechos/ })).toBeNull();
@@ -595,11 +618,11 @@ describe("Backstage step copy", () => {
 
   it("promises a single payment on both paths, and the replay only where there was a pause", () => {
     show(conversation({ messages, steps: [model(2), policy, approval(2), refund(2)] }));
-    expect(screen.getByText("Uma vez só, mesmo que a aprovação chegue repetida.")).toBeTruthy();
+    expect(screen.getByText("Pago uma vez só: a trava impede pagar de novo, mesmo que a aprovação chegue repetida.")).toBeTruthy();
     cleanup();
 
     show(conversation({ messages, steps: [model(2), refund(2)] }));
-    expect(screen.getByText("Uma vez só.")).toBeTruthy();
+    expect(screen.getByText("Pago uma vez só: a trava impede pagar de novo.")).toBeTruthy();
     expect(screen.queryByText(/aprovação chegue repetida/)).toBeNull();
   });
 });

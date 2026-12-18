@@ -158,9 +158,13 @@ function Details({
       return <SearchDetails step={step} mode={mode} line={line} cited={cited} focus={focus} />;
     }
     return (
-      <Disclosure label="Detalhes">
-        <ToolDetails step={step} line={line} />
-      </Disclosure>
+      <>
+        <Disclosure label="Detalhes">
+          <ToolDetails step={step} line={line} />
+        </Disclosure>
+        {/* The booking lookup carries the art. 21 passage the code attached; nobody searched for it. */}
+        {step.tool === "get_booking" && <WrittenPassages passages={passages} cited={cited} focus={focus} />}
+      </>
     );
   }
   if (step?.kind === "policy") {

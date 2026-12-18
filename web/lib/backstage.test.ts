@@ -522,6 +522,22 @@ describe("rowsOf", () => {
     };
     const rag = { text: "RAG", tone: "aprovado" };
 
+    it("adds the art. 21 passage to the booking lookup's caption only when the step carries it", () => {
+      const withPassage = tool({ passages: [passage("21")] });
+      expect(only(withPassage)).toEqual([
+        "Consultou a reserva",
+        "Leu o voo, o preço, a data da compra e o que o Art. 21 diz sobre este voo.",
+        null,
+      ]);
+      for (const passages of [null, [], undefined]) {
+        expect(only(tool({ passages }))[1]).toBe("Leu o voo, o preço e a data da compra.");
+      }
+      // A booking that was not found has no passage and says so.
+      expect(only(tool({ result: "Booking not found: LAY999", passages: [passage("21")] }))[1]).toBe(
+        "Não achou reserva com esse código.",
+      );
+    });
+
     it("describes each tool", () => {
       expect(only(tool())).toEqual(["Consultou a reserva", "Leu o voo, o preço e a data da compra.", null]);
       expect(
@@ -674,12 +690,14 @@ describe("rowsOf", () => {
         kind: "refund",
         node: "execute_refund",
         title: "Pagou R$ 1.240,00",
-        caption: "Uma vez só.",
+        caption: "Pago uma vez só: a trava impede pagar de novo.",
         tag: null,
         model: null,
       });
       const approved = rowsOf(turn([model(), policy(), approval(), refund()]), "active").at(-1);
-      expect(approved?.caption).toBe("Uma vez só, mesmo que a aprovação chegue repetida.");
+      expect(approved?.caption).toBe(
+        "Pago uma vez só: a trava impede pagar de novo, mesmo que a aprovação chegue repetida.",
+      );
     });
 
     it("has its own texts for a refund already paid and one that failed", () => {
@@ -702,11 +720,31 @@ describe("rowsOf", () => {
         kind: "answer",
         node: "agent",
         title: "Respondeu ao passageiro",
-        caption: "Escreveu a resposta com o resultado em mãos.",
+        caption: "Escreveu a resposta sem consultar ferramentas.",
         tag: null,
         step: answer,
         model: null,
       });
+    });
+
+    it("says the answer had the result in hand only when a tool or a decision came before it in the turn", () => {
+      const answerCaption = (steps: Step[]) => rowsOf(turn(steps), "active").at(-1)?.caption;
+      const inHand = "Escreveu a resposta com o resultado em mãos.";
+      const without = "Escreveu a resposta sem consultar ferramentas.";
+      expect(answerCaption([model()])).toBe(without);
+      expect(answerCaption([model({ tool_calls: ["get_booking"] }), tool(), model()])).toBe(inHand);
+      expect(answerCaption([model({ tool_calls: ["request_refund"] }), policy({ outcome: "denied" }), model()])).toBe(
+        inHand,
+      );
+      expect(answerCaption([model({ tool_calls: ["request_refund"] }), policy(), approval(), model()])).toBe(inHand);
+      expect(answerCaption([model({ tool_calls: ["request_refund"] }), policy(), approval({ approved: false }), model()])).toBe(
+        inHand,
+      );
+    });
+
+    it("judges each turn on its own: an answer with no tool in its turn is not helped by an earlier turn", () => {
+      const second = turn([model({ turn: 2 })], { number: 2 });
+      expect(rowsOf(second, "active")[0].caption).toBe("Escreveu a resposta sem consultar ferramentas.");
     });
 
     it("makes a row for a model call stopped by a limit", () => {

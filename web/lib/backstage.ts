@@ -280,7 +280,14 @@ function toolRow(step: ToolStep): Pick<StepRow, "title" | "caption" | "tag"> {
     case "get_booking":
       return step.result.startsWith("Booking not found")
         ? { title: "Consultou a reserva", caption: "Não achou reserva com esse código.", tag: null }
-        : { title: "Consultou a reserva", caption: "Leu o voo, o preço e a data da compra.", tag: null };
+        : {
+            title: "Consultou a reserva",
+            // The code states the art. 21 choice in the lookup and attaches that article's passage.
+            caption: step.passages?.length
+              ? "Leu o voo, o preço, a data da compra e o que o Art. 21 diz sobre este voo."
+              : "Leu o voo, o preço e a data da compra.",
+            tag: null,
+          };
     case "search_rules": {
       const count = step.passages?.length ?? 0;
       const caption =
@@ -340,7 +347,9 @@ function refundRow(step: RefundStep, afterApproval: boolean): Pick<StepRow, "tit
     case "executed":
       return {
         title: `Pagou ${amount}`,
-        caption: afterApproval ? "Uma vez só, mesmo que a aprovação chegue repetida." : "Uma vez só.",
+        caption: afterApproval
+          ? "Pago uma vez só: a trava impede pagar de novo, mesmo que a aprovação chegue repetida."
+          : "Pago uma vez só: a trava impede pagar de novo.",
       };
     case "replayed":
       return { title: `${amount} já estava pago`, caption: "Nada foi pago de novo." };
@@ -357,6 +366,8 @@ export function rowsOf(turn: Turn, status: ConversationStatus): StepRow[] {
   const rows: StepRow[] = [];
   let asked: ModelStep | null = null;
   let approved = false;
+  // A tool ran or a decision was made earlier in this turn: the answer has a result to write from.
+  let hasResult = false;
   // The model call that asked for the step goes on the first row of that call only.
   const takeAsked = (): ModelStep | null => {
     const call = asked;
@@ -382,7 +393,9 @@ export function rowsOf(turn: Turn, status: ConversationStatus): StepRow[] {
             kind: "answer",
             node: step.node,
             title: "Respondeu ao passageiro",
-            caption: "Escreveu a resposta com o resultado em mãos.",
+            caption: hasResult
+              ? "Escreveu a resposta com o resultado em mãos."
+              : "Escreveu a resposta sem consultar ferramentas.",
             tag: null,
             step,
             model: null,
@@ -392,9 +405,11 @@ export function rowsOf(turn: Turn, status: ConversationStatus): StepRow[] {
         }
         break;
       case "tool":
+        hasResult = true;
         rows.push({ kind: "tool", node: step.node, ...toolRow(step), step, model: takeAsked() });
         break;
       case "policy":
+        hasResult = true;
         rows.push({
           kind: "policy",
           node: step.node,
@@ -407,6 +422,7 @@ export function rowsOf(turn: Turn, status: ConversationStatus): StepRow[] {
         break;
       case "approval":
         approved = true;
+        hasResult = true;
         rows.push({
           kind: "approval",
           node: step.node,
@@ -418,6 +434,7 @@ export function rowsOf(turn: Turn, status: ConversationStatus): StepRow[] {
         });
         break;
       case "refund":
+        hasResult = true;
         rows.push({
           kind: "refund",
           node: step.node,
