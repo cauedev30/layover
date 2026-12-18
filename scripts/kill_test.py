@@ -168,7 +168,8 @@ def run(base_url: str, kill: bool) -> None:
     expect("get the conversation at the end: HTTP status", 200, status)
     expect("final status", "active", final["status"])
     confirmation = last_agent_message(final)
-    if "reembolso" not in confirmation or "foi aprovado e enviado para pagamento" not in confirmation:
+    paid = "foi aprovado e enviado para pagamento"
+    if "reembolso" not in confirmation or paid not in confirmation:
         raise CheckFailed(
             mismatch_message("last agent message", "a text that confirms the refund", confirmation)
         )

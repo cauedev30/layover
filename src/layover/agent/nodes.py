@@ -299,9 +299,9 @@ def choice_notice(article: str) -> str:
     so the text sends it to the airport desk instead of promising it.
     """
     return (
-        f"Pelo {article} da Resolução 400, a escolha é sua: posso trocar seu voo por um dos voos disponíveis, "
-        f"sem custo ({ART_REBOOKING}), ou pedir o reembolso da passagem. Outro meio de transporte "
-        "é combinado no nosso balcão no aeroporto."
+        f"Pelo {article} da Resolução 400, a escolha é sua: posso trocar seu voo por um dos "
+        f"voos disponíveis, sem custo ({ART_REBOOKING}), ou pedir o reembolso da passagem. Outro "
+        "meio de transporte é combinado no nosso balcão no aeroporto."
     )
 
 
@@ -320,7 +320,7 @@ def _refund_was_refused(state: AgentState) -> bool:
     )
 
 
-# Words for the refund in an answer: "reembolso", "reembolsar", "reembolsado" ... all share the stem.
+# The refund in an answer: "reembolso", "reembolsar", "reembolsado" ... share the stem.
 _REFUND_WORDS = ("reembols", "devolução", "devolucao", "dinheiro de volta")
 
 
