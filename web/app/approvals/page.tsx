@@ -19,9 +19,9 @@ export default function ApprovalsPage() {
         <h1 className="text-[26px] leading-[1.2] font-semibold tracking-[-0.015em] min-[640px]:text-[32px]">
           Aprovações de reembolso
         </h1>
-        <p className="mt-2 max-w-[56ch] text-[17px] text-tinta-2">
+        <p className="mt-2 max-w-[64ch] text-[17px] text-tinta-2">
           Acima do limite, o agente não paga sozinho: ele registra o pedido e espera um atendente
-          decidir.
+          decidir. Fila única da demo: pedidos de todos os visitantes, cada um na sua conversa.
         </p>
 
         {error && (
@@ -69,7 +69,7 @@ export default function ApprovalsPage() {
 
             <h2 className="mt-10 mb-3.5 flex items-baseline gap-2.5 text-[18px] font-semibold">
               Decididos recentemente
-              <small className="text-[14px] font-medium text-tinta-2">os últimos 10</small>
+              <small className="text-[14px] font-medium text-tinta-2">até 10</small>
             </h2>
             {decided.length === 0 ? (
               <p className="text-tinta-2">Nenhum pedido decidido ainda.</p>

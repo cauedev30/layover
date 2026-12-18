@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { ApprovalView } from "./api";
-import { DECIDED_LIMIT, decidedByHuman, decisionLabel, oldestFirst } from "./approvals";
+import {
+  DECIDED_LIMIT,
+  decidedByHuman,
+  decisionLabel,
+  oldestFirst,
+  shortConversationCode,
+} from "./approvals";
 
 function approval(overrides: Partial<ApprovalView> = {}): ApprovalView {
   return {
@@ -110,5 +116,15 @@ describe("decisionLabel", () => {
   it("falls back to the decision time when an executed request has no execution time", () => {
     const request = approval({ status: "EXECUTED", decided_at: "2026-12-07T17:31:00Z" });
     expect(decisionLabel(request, zone).label).toBe("Pago em 07/12 às 14:31");
+  });
+});
+
+describe("shortConversationCode", () => {
+  it("is the first 6 characters of the id, uppercase", () => {
+    expect(shortConversationCode("3f9a1c2e-7b44-4d0a-9c11-0a1b2c3d4e5f")).toBe("3F9A1C");
+  });
+
+  it("returns a short id whole", () => {
+    expect(shortConversationCode("c1")).toBe("C1");
   });
 });
