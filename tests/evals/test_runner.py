@@ -14,9 +14,9 @@ from layover.domain.policy import RefundBasis, assess_refund
 from layover.domain.refunds import InMemoryRefundLedger, RefundStatus
 from layover.domain.scenarios import make_booking
 from layover.evals.cases import EVAL_NOW, Action, build_case_booking, load_cases
-from layover.evals.runner import CaseResult, observe_action, run_case
+from layover.evals.runner import CaseResult, _RecordingRetriever, observe_action, run_case
 from layover.evals.scorers import score_action, score_citation
-from layover.rag.static import SAMPLE_RULES
+from layover.rag.static import SAMPLE_RULES, StaticRetriever
 from layover.rag.types import RuleChunk
 
 CASES = {case.id: case for case in load_cases()}
@@ -100,15 +100,36 @@ def test_a_chunk_found_twice_is_kept_once_in_the_order_it_first_came():
     assert result.tool_calls == ["search_rules", "search_rules"]
 
 
-def test_a_passage_the_code_fetched_for_its_notice_reaches_the_judge_in_retrieved():
+def test_a_passage_the_code_fetched_for_its_notice_is_kept_apart_from_the_searched_ones():
     # No search at all: art. 21 is only there because the approval notice cites it.
     script = [_refund_call()]
 
     result = run_case(CASES["aprov-atraso-5h"], _deps_for(script))
 
     assert result.tool_calls == ["request_refund"]
-    assert [chunk.article for chunk in result.retrieved] == ["21"]
-    assert result.retrieved[0].text.startswith("Art. 21.")
+    assert result.retrieved == []  # the agent read nothing: faithfulness must not be asked
+    assert [chunk.article for chunk in result.attached] == ["21"]
+    assert result.attached[0].text.startswith("Art. 21.")
+
+
+def test_a_passage_the_agent_searched_is_not_also_listed_as_attached():
+    # The search brings art. 21 too, and the code's lookup for the notice returns the same chunk.
+    result = run_case(CASES["aprov-atraso-5h"], _deps_for(_approval_script()))
+
+    assert "21" in [chunk.article for chunk in result.retrieved]
+    assert "21" not in [chunk.article for chunk in result.attached]
+
+
+def test_a_passage_fetched_by_the_code_and_searched_later_counts_as_read():
+    recorder = _RecordingRetriever(StaticRetriever(SAMPLE_RULES))
+    recorder.by_article("21")
+    assert [chunk.article for chunk in recorder.attached] == ["21"]
+
+    found = recorder.search("atraso de voo superior a quatro horas reembolso")
+
+    assert "21" in [chunk.article for chunk in found]
+    assert "21" in [chunk.article for chunk in recorder.chunks]
+    assert "21" not in [chunk.article for chunk in recorder.attached]
 
 
 def test_citing_the_wrong_article_loses_the_citation_point_only():

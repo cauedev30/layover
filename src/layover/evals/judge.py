@@ -28,10 +28,12 @@ from layover.rag.types import RuleChunk
 class JudgeScores(BaseModel):
     """What the judge decided. Each score is exactly 0.0 or 1.0.
 
-    `faithfulness` is None when the case retrieved no passage: there was nothing to be faithful to,
-    so the judge is not asked. `input_tokens` and `output_tokens` are what the judge's call used
-    (output includes reasoning, as for the agent); 0 when the case was not sent to the model, and
-    in a results file written before they were counted.
+    `faithfulness` is None when the agent read no passage (`CaseResult.retrieved` is empty): there
+    was nothing to be faithful to, so the judge is not asked. Passages only the code attached to
+    its own sentences (`CaseResult.attached`) do not count: the agent did not read them.
+    `input_tokens` and `output_tokens` are what the judge's call used (output includes reasoning,
+    as for the agent); 0 when the case was not sent to the model, and in a results file written
+    before they were counted.
     """
 
     model_config = ConfigDict(frozen=True)
@@ -53,6 +55,11 @@ class JudgeScores(BaseModel):
 # What the model is asked to fill in. The reasoning comes before the score it justifies (the order
 # of the fields is the order the model writes them), and the score can only be 0 or 1.
 Score = Literal[0, 1]
+
+
+# The section for the passages the code fetched by number for its own sentences. They are shown so
+# the judge can read the article the sentence cites, but the agent never read them.
+ATTACHED_TITLE = "Trechos que o código anexou ao próprio aviso (o agente não os leu)"
 
 
 class _FullVerdict(BaseModel):
@@ -155,9 +162,9 @@ class _TokenCounter(BaseCallbackHandler):
 def judge(case: EvalCase, result: CaseResult, model: BaseChatModel) -> JudgeScores:
     """Grade one result with `model`; a case that failed to run is 0 without a model call.
 
-    Faithfulness is asked only when the agent retrieved a passage. With nothing retrieved there is
-    nothing to be faithful to, and a field the model must fill in anyway would invite an invented
-    verdict, so the schema simply leaves it out and `faithfulness` is None.
+    Faithfulness is asked only when the agent read a passage (it searched and got one). With
+    nothing read there is nothing to be faithful to, and a field the model must fill in anyway
+    would invite an invented verdict, so the schema simply leaves it out and `faithfulness` is None.
 
     The model call is not guarded: a failure to reach the model or to parse its answer raises, and
     the caller (the report, task 8.4) decides how a judge failure is reported.
@@ -209,6 +216,7 @@ def _case_prompt(case: EvalCase, result: CaseResult) -> str:
     turns = "\n".join(f"{number}. {line}" for number, line in enumerate(case.turns, start=1))
     facts = "\n".join(f"- {fact}" for fact in case.must_include)
     passages = "\n\n".join(_describe_chunk(chunk) for chunk in result.retrieved)
+    attached = "\n\n".join(_describe_chunk(chunk) for chunk in result.attached)
     sections = [
         ("Conversa (falas do passageiro)", turns),
         ("Reserva", _describe_booking(build_case_booking(case))),
@@ -217,6 +225,8 @@ def _case_prompt(case: EvalCase, result: CaseResult) -> str:
     ]
     if result.retrieved:
         sections.append(("Trechos da Resolução que o agente encontrou", passages))
+    if result.attached:
+        sections.append((ATTACHED_TITLE, attached))
     sections += [
         ("Resposta de referência", case.reference_answer.strip()),
         ("Fatos que a resposta precisa conter", facts),

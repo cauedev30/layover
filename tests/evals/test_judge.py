@@ -88,8 +88,19 @@ def _case() -> EvalCase:
     )
 
 
+ATTACHED_TEXT = "Art. 28. A reacomodação será gratuita ATTACHED-TAIL"
+ATTACHED_TITLE = "Trechos que o código anexou ao próprio aviso (o agente não os leu)"
+
+
+def _attached_chunk() -> RuleChunk:
+    return RuleChunk(
+        source="resolucao-400", article="28", heading="Art. 28", text=ATTACHED_TEXT, score=1.0
+    )
+
+
 def _result(
     retrieved: list[RuleChunk] | None = None,
+    attached: list[RuleChunk] | None = None,
     error: str | None = None,
     action: Action = Action.REFUND_PENDING_APPROVAL,
 ) -> CaseResult:
@@ -112,6 +123,7 @@ def _result(
         articles=["21"],
         answer="RESPOSTA-DO-AGENTE: seu pedido foi enviado para análise.",
         retrieved=chunks,
+        attached=attached or [],
         tool_calls=[],
         input_tokens=0,
         output_tokens=0,
@@ -181,6 +193,43 @@ def test_with_no_retrieved_passage_faithfulness_is_none_and_it_is_not_even_asked
     assert list(model.schemas[0].model_fields) == ["correctness_reasoning", "correctness"]
     assert "Fidelidade" not in model.prompt
     assert "RAZAO" not in scores.reasoning and "Bate com a referência." in scores.reasoning
+
+
+def test_a_passage_only_the_code_attached_is_not_something_the_agent_retrieved():
+    model = _model()
+
+    scores = judge(_case(), _result(retrieved=[], attached=[_attached_chunk()]), model)
+
+    # Nothing was read by the agent: faithfulness is not asked, as before the code attached any.
+    assert scores.faithfulness is None
+    assert list(model.schemas[0].model_fields) == ["correctness_reasoning", "correctness"]
+    assert "Fidelidade" not in model.prompt
+    # The judge still sees the text the notice cites, in a section that says nobody read it.
+    assert f"## {ATTACHED_TITLE}" in model.prompt
+    assert ATTACHED_TEXT in model.prompt
+    assert "## Trechos da Resolução que o agente encontrou" not in model.prompt
+
+
+def test_attached_passages_get_their_own_section_apart_from_the_retrieved_ones():
+    model = _model()
+
+    judge(_case(), _result(attached=[_attached_chunk()]), model)
+
+    prompt = model.prompt
+    assert list(model.schemas[0].model_fields)[0] == "faithfulness_reasoning"  # asked: it read one
+    found = prompt.index("## Trechos da Resolução que o agente encontrou")
+    attached = prompt.index(f"## {ATTACHED_TITLE}")
+    assert found < attached
+    assert prompt.index(TAIL_MARK) < attached < prompt.index(ATTACHED_TEXT)
+    assert prompt.index(ATTACHED_TEXT) < prompt.index("## Resposta de referência")
+
+
+def test_without_attached_passages_the_prompt_has_no_section_for_them():
+    model = _model()
+
+    judge(_case(), _result(), model)
+
+    assert "o código anexou" not in model.prompt
 
 
 def test_a_case_that_failed_to_run_scores_zero_without_calling_the_model():

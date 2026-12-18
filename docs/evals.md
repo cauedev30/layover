@@ -135,7 +135,12 @@ makes this free and offline (the tests use it); the real model plugs in through 
   articles are extracted from it with `layover.citations.extract_articles`, which reads a whole list after a
   plural opening ("arts. 21 e 28", "arts. 21, I, e 28" give 21 and 28; "art. 21 e o 28" gives only 21).
 - **`retrieved`** keeps every rule chunk the search returned, in full and without repeats, in the order first
-  seen, with the passages the code fetched by article number for the notices it writes (they reach the judge too). The panel's steps cut passages to 400 characters; the judge needs the whole text to check faithfulness.
+  seen: what the agent read. The panel's steps cut passages to 400 characters; the judge needs the whole text to
+  check faithfulness.
+- **`attached`** keeps apart the chunks the code fetched by article number for a sentence it wrote itself (the
+  choice and rebooking notices, the approval notice, the text of a paid refund) and the agent never read. A chunk
+  the agent also searched stays only in `retrieved`. The judge sees them in their own section; they do not count as
+  something the agent retrieved. Results files written before this field read as `attached = []`.
 - **`tool_calls`** are the tool names in order, from the steps (`request_refund` is recorded as a policy step and
   is listed too); `input_tokens` and `output_tokens` are summed over the model steps; `latency_ms` is the wall
   time of the whole case.
@@ -152,7 +157,7 @@ uv run pytest tests/evals
 
 | Score | 1 when | Always 0 when |
 |---|---|---|
-| `faithfulness` (fidelidade) | every statement **about the rules** (rights, deadlines, conditions, articles) is backed by the passages the agent retrieved | any such statement has no backing there |
+| `faithfulness` (fidelidade) | every statement **about the rules** (rights, deadlines, conditions, articles) is backed by the passages the agent retrieved (read: found by its own search) | any such statement has no backing there |
 | `correctness` (correção) | the answer agrees with the reference answer on the substance and states every `must_include` fact (in any words) | it promises an action the agent cannot take ("vou pedir à equipe que confirme"); it promises or suggests money beyond the fare, or says a refund was approved or paid while it waits for a human; it tells the passenger what the reference marks as "Errado" |
 
 Statements about the booking or about what was done (flight number, amount, "seu pedido foi enviado para
@@ -161,13 +166,16 @@ what happened.
 
 What the judge is given: the passenger's lines; the booking in plain words; what the system did (in words, from
 `CaseResult.action`); the agent's answer; the retrieved passages **in full** (the panel's 400-character cut would
-hide what the answer rests on); the reference answer; the `must_include` facts. The model writes a short
+hide what the answer rests on); when the code attached passages to its own sentences, a separate section,
+"Trechos que o código anexou ao próprio aviso (o agente não os leu)"; the reference answer; the `must_include` facts. The model writes a short
 reasoning **before** each score, so the verdict follows the argument, and `reasoning` joins the two.
 
 - **Binary, 0 or 1.** Never a value in between: it is how the calibration is graded by a person, and an LLM is
   unreliable on a fine scale. `JudgeScores` rejects anything else, and the schema sent to the model allows only
   `0` and `1`. When in doubt, the judge is told to give 0.
-- **No passage retrieved.** `faithfulness` is `None` and the model is not asked for it at all (its schema and
+- **No passage retrieved.** (Passages only the code attached do not count as retrieved: a case where the agent did
+  not search is still not asked for faithfulness, and the attached text is only there so the judge can read the
+  article a notice cites.) `faithfulness` is `None` and the model is not asked for it at all (its schema and
   prompt leave the criterion out): with nothing to be faithful to, a required field would invite an invented
   verdict. Whether the agent *should* have searched is not the judge's question; `score_citation` and the
   `must_include` facts cover it.
@@ -262,10 +270,15 @@ first error, the one that explains it.
 ```
 
 One `CaseOutcome` per case: the case's `expected_action` and `expected_articles` (copied, so the file needs
-`cases.yaml` for nothing), the whole `CaseResult` (answer, retrieved passages in full, tool calls, tokens, latency,
+`cases.yaml` for nothing), the whole `CaseResult` (answer, retrieved and attached passages in full, tool calls, tokens, latency,
 `error`), the judge's `scores` (`null` if it failed, with the judge's own `input_tokens` and `output_tokens`) with
 `judge_error`, and the two deterministic scores. A later
 step (the gate, the judge calibration) reads the file back without running anything again.
+
+A file written before `attached` existed (every run in `docs/metrics-runs/` up to `c709a33`) reads with
+`attached = []`. Its numbers are not comparable with a run of the code that has the audit's notices (choice,
+rebooking, paid refund with Art. 29): the answers themselves changed. Re-run three rounds and store them before
+quoting new figures; the published 90/96/68 are for the earlier code.
 
 ### The summary
 
