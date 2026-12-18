@@ -139,7 +139,31 @@ _FREE_FLIGHT_ROUTE = ("GRU", "SSA")
 _FREE_FLIGHT_CODE = "LAY999"
 
 _ALTERNATIVE_NUMBERS = ("VOO7001", "VOO7002", "VOO7003")
+# Departures leave on a quarter of an hour, purchases are stamped on a multiple of five minutes.
+_DEPARTURE_STEP_MINUTES = 15
+_PURCHASE_STEP_MINUTES = 5
+
 _ALTERNATIVE_OFFSETS = (timedelta(hours=2), timedelta(hours=5), timedelta(days=1))
+
+
+def _round_down(moment: datetime, minutes: int) -> datetime:
+    """`moment` moved back to a multiple of `minutes` of the hour, seconds and microseconds zero.
+
+    Round times look like a real schedule (a flight leaves at 11:30, not 11:24). The minute of
+    the hour is the same in UTC and in Brasília time, since the offset is whole hours. Aware
+    datetimes stay aware.
+    """
+    return moment.replace(minute=moment.minute - moment.minute % minutes, second=0, microsecond=0)
+
+
+def _round_up(moment: datetime, minutes: int) -> datetime:
+    """`moment` moved forward to a multiple of `minutes` of the hour; one already on it stays.
+
+    Same reason as `_round_down`. Rounding up never moves a time before `moment`, so a flight
+    set to leave after `now` still does.
+    """
+    floor = _round_down(moment, minutes)
+    return floor if floor == moment else floor + timedelta(minutes=minutes)
 
 
 def _build(
@@ -155,12 +179,18 @@ def _build(
     fare_cents: int,
     departs_in: timedelta,
     purchased_ago: timedelta,
+    round_times: bool = False,
 ) -> Booking:
+    departure = now + departs_in
+    purchased_at = now - purchased_ago
+    if round_times:
+        departure = _round_up(departure, _DEPARTURE_STEP_MINUTES)
+        purchased_at = _round_down(purchased_at, _PURCHASE_STEP_MINUTES)
     flight = Flight(
         number=flight_number,
         origin=origin,
         destination=destination,
-        departure=now + departs_in,
+        departure=departure,
         status=flight_status,
         delay_minutes=delay_minutes,
     )
@@ -169,7 +199,7 @@ def _build(
         passenger_name=passenger_name,
         flight=flight,
         fare_cents=fare_cents,
-        purchased_at=now - purchased_ago,
+        purchased_at=purchased_at,
         status=BookingStatus.CONFIRMED,
     )
 
@@ -180,7 +210,12 @@ def list_scenarios() -> list[Scenario]:
 
 
 def build_booking(scenario_id: str, now: datetime) -> Booking:
-    """The scenario's booking with every date relative to `now`; `KeyError` if unknown."""
+    """The scenario's booking with every date relative to `now`; `KeyError` if unknown.
+
+    The departure is rounded up to a quarter of an hour and the purchase down to five minutes,
+    so the times look like a real schedule. It stays deterministic for a given `now`: the
+    service rebuilds the booking later from the stored `created_at`.
+    """
     spec = _SPECS_BY_ID[scenario_id]
     return _build(
         now,
@@ -194,6 +229,7 @@ def build_booking(scenario_id: str, now: datetime) -> Booking:
         fare_cents=spec.fare_cents,
         departs_in=spec.departs_in,
         purchased_ago=spec.purchased_ago,
+        round_times=True,
     )
 
 
@@ -232,13 +268,13 @@ def make_booking(
 
 
 def alternative_flights(booking: Booking, now: datetime) -> list[Flight]:
-    """Three on-time flights on the booking's route, departing after `now`."""
+    """Three on-time flights on the booking's route, after `now`, on a quarter of an hour."""
     return [
         Flight(
             number=number,
             origin=booking.flight.origin,
             destination=booking.flight.destination,
-            departure=now + offset,
+            departure=_round_up(now + offset, _DEPARTURE_STEP_MINUTES),
             status=FlightStatus.ON_TIME,
             delay_minutes=0,
         )

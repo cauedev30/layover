@@ -4,6 +4,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from layover.domain.models import BookingStatus, FlightStatus
+from layover.domain.policy import RefundBasis, assess_rebooking, assess_refund
 from layover.domain.scenarios import (
     Scenario,
     alternative_flights,
@@ -260,3 +261,113 @@ def test_scenario_route_is_the_route_of_its_flight():
     for scenario in list_scenarios():
         flight = build_booking(scenario.id, NOW).flight
         assert (scenario.origin, scenario.destination) == (flight.origin, flight.destination)
+
+
+ROUNDING_NOWS = [
+    datetime(2026, 12, 2, 10, 0, 0, tzinfo=UTC),
+    datetime(2026, 12, 2, 10, 7, 31, tzinfo=UTC),
+    datetime(2026, 12, 2, 10, 14, 59, 900_000, tzinfo=UTC),
+    datetime(2026, 12, 2, 10, 15, 0, tzinfo=UTC),
+    datetime(2026, 12, 2, 23, 58, 12, 345_678, tzinfo=UTC),
+    datetime(2026, 12, 31, 23, 59, 59, tzinfo=UTC),
+]
+
+
+@pytest.mark.parametrize("now", ROUNDING_NOWS)
+@pytest.mark.parametrize("scenario_id", [s.id for s in list_scenarios()])
+def test_scenario_times_are_round_like_a_real_schedule(scenario_id, now):
+    booking = build_booking(scenario_id, now)
+
+    departure, purchase = booking.flight.departure, booking.purchased_at
+    assert departure.minute in {0, 15, 30, 45}
+    assert purchase.minute % 5 == 0
+    assert departure.second == departure.microsecond == 0
+    assert purchase.second == purchase.microsecond == 0
+    assert departure.tzinfo is not None and purchase.tzinfo is not None
+    assert build_booking(scenario_id, now) == booking
+
+
+@pytest.mark.parametrize("now", ROUNDING_NOWS)
+def test_departure_rounds_up_by_less_than_one_step(now):
+    spec_departs_in = {
+        "delay-5h": timedelta(hours=1),
+        "cancelled": timedelta(hours=1),
+        "withdrawal-24h": timedelta(days=15),
+        "delay-40min": timedelta(minutes=30),
+    }
+    for scenario_id, departs_in in spec_departs_in.items():
+        departure = build_booking(scenario_id, now).flight.departure
+        assert timedelta(0) <= departure - (now + departs_in) < timedelta(minutes=15)
+
+
+@pytest.mark.parametrize("now", ROUNDING_NOWS)
+def test_purchase_rounds_down_by_less_than_one_step(now):
+    purchased = build_booking("withdrawal-24h", now).purchased_at
+
+    assert timedelta(0) <= (now - timedelta(hours=20)) - purchased < timedelta(minutes=5)
+
+
+def test_a_time_already_on_the_step_stays():
+    now = datetime(2026, 12, 2, 10, 15, 0, tzinfo=UTC)
+
+    assert build_booking("delay-5h", now).flight.departure == datetime(
+        2026, 12, 2, 11, 15, tzinfo=UTC
+    )
+    assert build_booking("delay-5h", now).purchased_at == datetime(2026, 11, 2, 10, 15, tzinfo=UTC)
+
+
+def test_rounding_crosses_midnight_forward():
+    now = datetime(2026, 12, 2, 23, 58, tzinfo=UTC)
+
+    assert build_booking("delay-40min", now).flight.departure == datetime(
+        2026, 12, 3, 0, 30, tzinfo=UTC
+    )
+
+
+@pytest.mark.parametrize("now", ROUNDING_NOWS)
+def test_rounding_keeps_each_scenario_on_its_side_of_the_rule(now):
+    delay = build_booking("delay-5h", now)
+    assert delay.flight.delay_minutes == 300
+    assert assess_refund(delay, RefundBasis.DELAY, now, 50_000).eligible
+    assert assess_rebooking(delay, now).eligible
+
+    cancelled = build_booking("cancelled", now)
+    assert assess_rebooking(cancelled, now).eligible
+
+    withdrawal = build_booking("withdrawal-24h", now)
+    assessment = assess_refund(withdrawal, RefundBasis.WITHDRAWAL, now, 50_000)
+    assert assessment.eligible
+    assert assessment.denial is None
+    assert withdrawal.flight.departure - withdrawal.purchased_at >= timedelta(days=7)
+
+    short = build_booking("delay-40min", now)
+    assert short.flight.delay_minutes == 40
+    assert not assess_rebooking(short, now).eligible
+    assert not assess_refund(short, RefundBasis.DELAY, now, 50_000).eligible
+
+
+@pytest.mark.parametrize("now", ROUNDING_NOWS)
+def test_alternative_flights_leave_on_round_minutes_after_now_in_order(now):
+    booking = build_booking("cancelled", now)
+
+    flights = alternative_flights(booking, now)
+
+    departures = [f.departure for f in flights]
+    assert all(d.minute in {0, 15, 30, 45} for d in departures)
+    assert all(d.second == d.microsecond == 0 for d in departures)
+    assert all(d > now for d in departures)
+    assert departures == sorted(departures)
+    assert len(set(departures)) == 3
+    for departure, offset in zip(
+        departures, (timedelta(hours=2), timedelta(hours=5), timedelta(days=1)), strict=True
+    ):
+        assert timedelta(0) <= departure - (now + offset) < timedelta(minutes=15)
+
+
+def test_make_booking_does_not_round():
+    now = datetime(2026, 12, 2, 10, 7, 31, tzinfo=UTC)
+
+    booking = make_booking(now, fare_cents=1, purchased_hours_ago=24, departs_in_days=7)
+
+    assert booking.purchased_at == now - timedelta(hours=24)
+    assert booking.flight.departure == now + timedelta(days=7)
