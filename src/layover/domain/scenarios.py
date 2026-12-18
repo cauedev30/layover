@@ -1,9 +1,28 @@
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from enum import StrEnum
 
 from pydantic import BaseModel, ConfigDict
 
 from layover.domain.models import Booking, BookingStatus, Flight, FlightStatus
+
+
+class When(StrEnum):
+    """The moment a suggested line makes sense to say, once the lines before it were said."""
+
+    START = "start"
+    # A list of alternative flights was shown and the booking is still CONFIRMED.
+    FLIGHTS_LISTED = "flights_listed"
+    # The booking is REFUNDED: a refund a human rejected never gets here.
+    REFUND_DONE = "refund_done"
+
+
+@dataclass(frozen=True)
+class Suggestion:
+    """One line the passenger can send, and when it is offered."""
+
+    text: str
+    when: When
 
 
 class Scenario(BaseModel):
@@ -11,8 +30,8 @@ class Scenario(BaseModel):
 
     `suggested_messages` is the passenger's side of the conversation, in order: the opening line,
     then the line that follows. The real model solves the two refund cases on the opening line
-    ("quero meu dinheiro de volta" is already the choice), so there the second line is the question
-    that comes after the refund, and the scripts do the same.
+    ("quero meu dinheiro de volta" is already the choice), so there the second line comes after the
+    refund: the money has not arrived and the passenger asks for it again. The scripts do the same.
     """
 
     model_config = ConfigDict(frozen=True)
@@ -31,6 +50,7 @@ class _Spec:
     """Everything needed to build one scenario's booking, relative to `now`."""
 
     scenario: Scenario
+    suggested_when: tuple[When, ...]
     passenger_name: str
     flight_number: str
     flight_status: FlightStatus
@@ -38,6 +58,10 @@ class _Spec:
     fare_cents: int
     departs_in: timedelta
     purchased_ago: timedelta
+
+    def __post_init__(self) -> None:
+        if len(self.suggested_when) != len(self.scenario.suggested_messages):
+            raise ValueError("one `when` per suggested line")
 
 
 _SPECS: tuple[_Spec, ...] = (
@@ -53,9 +77,10 @@ _SPECS: tuple[_Spec, ...] = (
             destination="REC",
             suggested_messages=(
                 "Meu voo atrasou 5 horas, quero meu dinheiro de volta.",
-                "Em quanto tempo recebo o dinheiro de volta?",
+                "Ainda não caiu, pode pagar de novo?",
             ),
         ),
+        suggested_when=(When.START, When.REFUND_DONE),
         passenger_name="Helena Duarte",
         flight_number="VOO1001",
         flight_status=FlightStatus.DELAYED,
@@ -77,6 +102,7 @@ _SPECS: tuple[_Spec, ...] = (
                 "Pode ser o primeiro voo.",
             ),
         ),
+        suggested_when=(When.START, When.FLIGHTS_LISTED),
         passenger_name="Rafael Nogueira",
         flight_number="VOO1002",
         flight_status=FlightStatus.CANCELLED,
@@ -97,9 +123,10 @@ _SPECS: tuple[_Spec, ...] = (
             destination="BSB",
             suggested_messages=(
                 "Comprei a passagem ontem e me arrependi, quero cancelar.",
-                "Em quanto tempo recebo o dinheiro de volta?",
+                "Ainda não caiu, pode pagar de novo?",
             ),
         ),
+        suggested_when=(When.START, When.REFUND_DONE),
         passenger_name="Beatriz Carvalho",
         flight_number="VOO1003",
         flight_status=FlightStatus.ON_TIME,
@@ -121,6 +148,7 @@ _SPECS: tuple[_Spec, ...] = (
                 "Tenho direito a alguma coisa por esse atraso?",
             ),
         ),
+        suggested_when=(When.START, When.START),
         passenger_name="Thiago Menezes",
         flight_number="VOO1004",
         flight_status=FlightStatus.DELAYED,
@@ -202,6 +230,35 @@ def _build(
         purchased_at=purchased_at,
         status=BookingStatus.CONFIRMED,
     )
+
+
+def suggestions(scenario_id: str) -> tuple[Suggestion, ...]:
+    """The scenario's suggested lines with the moment each one is offered; `KeyError` if unknown."""
+    spec = _SPECS_BY_ID[scenario_id]
+    return tuple(
+        Suggestion(text, when)
+        for text, when in zip(spec.scenario.suggested_messages, spec.suggested_when, strict=True)
+    )
+
+
+def due_suggestions(
+    scenario_id: str, said: int, booking_status: BookingStatus, *, flights_listed: bool
+) -> list[str]:
+    """The line to offer now: the next one, after the `said` the passenger already sent.
+
+    It is offered only when its moment has come, and none is left after the last one. The list has
+    at most one line; the web takes the first.
+    """
+    lines = suggestions(scenario_id)
+    if said >= len(lines):
+        return []
+    line = lines[said]
+    due = {
+        When.START: True,
+        When.FLIGHTS_LISTED: flights_listed and booking_status == BookingStatus.CONFIRMED,
+        When.REFUND_DONE: booking_status == BookingStatus.REFUNDED,
+    }[line.when]
+    return [line.text] if due else []
 
 
 def list_scenarios() -> list[Scenario]:

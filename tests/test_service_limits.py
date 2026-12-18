@@ -377,7 +377,7 @@ def test_the_traces_are_flushed_once_per_graph_run():
 
     rig.service.decide(paused.pending_refund.request_id, True, None)  # the resume is a run
     assert flushes.count == 2
-    rig.service.send(conversation_id, "Em quanto tempo recebo o dinheiro de volta?")
+    rig.service.send(conversation_id, "Ainda não caiu, pode pagar de novo?")
     assert flushes.count == 3
 
 

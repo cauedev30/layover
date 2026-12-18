@@ -475,8 +475,8 @@ export interface components {
          *
          *     `suggested_messages` is the passenger's side of the conversation, in order: the opening line,
          *     then the line that follows. The real model solves the two refund cases on the opening line
-         *     ("quero meu dinheiro de volta" is already the choice), so there the second line is the question
-         *     that comes after the refund, and the scripts do the same.
+         *     ("quero meu dinheiro de volta" is already the choice), so there the second line comes after the
+         *     refund: the money has not arrived and the passenger asks for it again. The scripts do the same.
          */
         Scenario: {
             /** Booking Code */

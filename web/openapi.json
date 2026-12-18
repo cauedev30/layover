@@ -845,7 +845,7 @@
         "type": "object"
       },
       "Scenario": {
-        "description": "A demo case the web UI offers; texts are in Portuguese.\n\n`suggested_messages` is the passenger's side of the conversation, in order: the opening line,\nthen the line that follows. The real model solves the two refund cases on the opening line\n(\"quero meu dinheiro de volta\" is already the choice), so there the second line is the question\nthat comes after the refund, and the scripts do the same.",
+        "description": "A demo case the web UI offers; texts are in Portuguese.\n\n`suggested_messages` is the passenger's side of the conversation, in order: the opening line,\nthen the line that follows. The real model solves the two refund cases on the opening line\n(\"quero meu dinheiro de volta\" is already the choice), so there the second line comes after the\nrefund: the money has not arrived and the passenger asks for it again. The scripts do the same.",
         "properties": {
           "booking_code": {
             "title": "Booking Code",

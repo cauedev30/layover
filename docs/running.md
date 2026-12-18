@@ -17,9 +17,9 @@ uv run python -m layover.agent.demo --scenario delay-40min
 
 | Scenario | What happens |
 |---|---|
-| `delay-5h` | A 5-hour delay. The first line already asks for the money back; the refund is above the limit, so the graph **pauses**; `--decision approve` (default) or `reject` is the human's answer, and the graph resumes. The second line asks how long the money takes (Art. 29) |
-| `cancelled` | A cancelled flight. The agent lists free alternatives and rebooks on the first one |
-| `withdrawal-24h` | A purchase made 20 hours ago. The first line is the request; the refund is below the limit and is paid without a human. The second line asks how long the money takes (Art. 29) |
+| `delay-5h` | A 5-hour delay. The first line already asks for the money back; the refund is above the limit, so the graph **pauses**; `--decision approve` (default) or `reject` is the human's answer, and the graph resumes. The second line, "Ainda não caiu, pode pagar de novo?", shows only after the refund is paid: the agent asks for it again, the system refuses (one refund per booking) and the answer gives the deadline (Art. 29). After a rejection it never shows |
+| `cancelled` | A cancelled flight. The agent lists free alternatives and rebooks on the first one. The second line, "Pode ser o primeiro voo.", shows only after the list of flights |
+| `withdrawal-24h` | A purchase made 20 hours ago. The first line is the request; the refund is below the limit and is paid without a human. The second line, "Ainda não caiu, pode pagar de novo?", shows after the refund, as in `delay-5h` |
 | `delay-40min` | A 40-minute delay. The system denies the refund and the agent explains the right to information |
 
 The output shows the passenger's lines, each tool the agent calls and what the system answered, and, in
@@ -154,7 +154,7 @@ The refund story (`delay-5h`) over HTTP, in a second terminal:
 
 ```
 curl -s localhost:8000/api/scenarios
-# start a conversation; the answer has its "id" and the two "suggested_messages"
+# start a conversation; the answer has its "id" and "suggested_messages" (only the line on offer now)
 curl -s -X POST localhost:8000/api/conversations -H 'Content-Type: application/json'   -d '{"scenario_id": "delay-5h"}'
 # send the first line (replace $ID); it asks for the refund, so the status is already "awaiting_approval"
 curl -s -X POST localhost:8000/api/conversations/$ID/messages -H 'Content-Type: application/json'   -d '{"text": "Meu voo atrasou 5 horas, quero meu dinheiro de volta."}'
@@ -163,8 +163,8 @@ curl -s 'localhost:8000/api/approvals?status=pending'
 curl -s -X POST localhost:8000/api/approvals/$REQUEST_ID/decision -H 'Content-Type: application/json'   -d '{"decision": "approve", "note": "ok"}'
 # the conversation is "active" again, with the refund confirmation
 curl -s localhost:8000/api/conversations/$ID
-# only now the second line: a message while the refund waits would be a 409 awaiting_approval
-curl -s -X POST localhost:8000/api/conversations/$ID/messages -H 'Content-Type: application/json'   -d '{"text": "Em quanto tempo recebo o dinheiro de volta?"}'
+# only now the second line is on offer (a message while the refund waits would be a 409 awaiting_approval)
+curl -s -X POST localhost:8000/api/conversations/$ID/messages -H 'Content-Type: application/json'   -d '{"text": "Ainda não caiu, pode pagar de novo?"}'
 ```
 
 | Route | Does |

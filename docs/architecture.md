@@ -259,12 +259,17 @@ Amounts and flight times in the answers are copied from what the system returned
 The scripts tell the story the real model tells. With the real model the two refund cases are solved on
 the passenger's first line ("quero meu dinheiro de volta" already is the choice), so `delay-5h` and
 `withdrawal-24h` ask for the refund at once: `delay-5h` pauses for a human on line 1 (the code writes the notice,
-with the right and its article) and `withdrawal-24h` is paid on the spot. Their second suggested line, "Em quanto
-tempo recebo o dinheiro de volta?", comes after the refund and is answered from Art. 29 alone, conditionally
-("Quando o reembolso é aprovado, ..."), because in `delay-5h` a human may have rejected it. A message sent while
-the refund waits is a `409 awaiting_approval`, so a client (or `scripts/kill_test.py`) sends only the first line
-to reach the pause. The search for Art. 29 finds it first with both retrievers (the keyword one and the hashing
-one; `tests/agent/test_scripts.py`).
+with the right and its article) and `withdrawal-24h` is paid on the spot. Their second suggested line, "Ainda não caiu, pode
+pagar de novo?", comes after the refund: the script asks for the refund again, `check_refund` refuses it (a booking
+is refunded once, the airline's rule, no article) and the script answers that the refund was already approved and
+cannot be paid again, with the deadline of Art. 29 (its passage came with the first refund's step). A message sent
+while the refund waits is a `409 awaiting_approval`, so a client (or `scripts/kill_test.py`) sends only the first
+line to reach the pause.
+
+Each suggested line also has a moment (`When` in `domain/scenarios.py`): `start`, `flights_listed` (a flight list was
+shown and the booking is still `CONFIRMED`) or `refund_done` (the booking is `REFUNDED`). The conversation view's
+`suggested_messages` holds only the next line, and only when its moment has come, so "Pode ser o primeiro voo." waits
+for the list, and after a refund a human rejected the second line never shows (`demo.py` skips it too).
 
 `agent/demo.py` plays one scenario against the real graph with an in-memory checkpointer and ledger.
 When the graph pauses, it records the human's decision in the ledger and resumes, as the service will.
@@ -499,7 +504,7 @@ What the screen does with the demo's limits (see "The demo's limits"):
   conversation is empty it is a card (`FirstMessage`, "Comece com esta mensagem:") with one button,
   "Enviar mensagem". From the second line on, the one action is a button with the next line under the label
   "Próxima fala do roteiro". The composer says "Esperando a sua decisão" while a refund waits,
-  "O agente está trabalhando" while the agent runs with no line left to offer, and "Fim do roteiro." with a link,
+  "O agente está trabalhando" while the agent runs (no line shows while it works, so a line never shows disabled), and "Fim do roteiro." with a link,
   "Trocar de caso", when no line is left (the same link is at the top of the page). A `live` conversation keeps the
   `Composer`, with the line as a shortcut; its first line is also the card, with the text field under it. The banner
   under the header (`ModeBanner`) says the conversation follows a script and asks for the suggested line; it does

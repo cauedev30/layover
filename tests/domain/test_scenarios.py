@@ -7,11 +7,14 @@ from layover.domain.models import BookingStatus, FlightStatus
 from layover.domain.policy import RefundBasis, assess_rebooking, assess_refund
 from layover.domain.scenarios import (
     Scenario,
+    When,
     alternative_flights,
     build_booking,
+    due_suggestions,
     list_scenarios,
     make_booking,
 )
+from layover.domain.scenarios import suggestions as suggestions_of
 
 NOW = datetime(2026, 12, 2, 12, 0, tzinfo=UTC)
 
@@ -38,41 +41,97 @@ def test_scenarios_have_portuguese_texts_and_two_passenger_lines():
 
 
 @pytest.mark.parametrize(
-    ("scenario_id", "lines"),
+    ("scenario_id", "suggestions"),
     [
         (
             "delay-5h",
             (
-                "Meu voo atrasou 5 horas, quero meu dinheiro de volta.",
-                "Em quanto tempo recebo o dinheiro de volta?",
+                ("Meu voo atrasou 5 horas, quero meu dinheiro de volta.", When.START),
+                ("Ainda não caiu, pode pagar de novo?", When.REFUND_DONE),
             ),
         ),
         (
             "cancelled",
-            ("Cancelaram meu voo, preciso chegar a Porto Alegre.", "Pode ser o primeiro voo."),
+            (
+                ("Cancelaram meu voo, preciso chegar a Porto Alegre.", When.START),
+                ("Pode ser o primeiro voo.", When.FLIGHTS_LISTED),
+            ),
         ),
         (
             "withdrawal-24h",
             (
-                "Comprei a passagem ontem e me arrependi, quero cancelar.",
-                "Em quanto tempo recebo o dinheiro de volta?",
+                ("Comprei a passagem ontem e me arrependi, quero cancelar.", When.START),
+                ("Ainda não caiu, pode pagar de novo?", When.REFUND_DONE),
             ),
         ),
         (
             "delay-40min",
             (
-                "Meu voo atrasou 40 minutos, quero reembolso.",
-                "Tenho direito a alguma coisa por esse atraso?",
+                ("Meu voo atrasou 40 minutos, quero reembolso.", When.START),
+                ("Tenho direito a alguma coisa por esse atraso?", When.START),
             ),
         ),
     ],
 )
-def test_the_suggested_lines_follow_what_the_real_model_does(scenario_id, lines):
+def test_the_suggested_lines_and_when_each_shows(scenario_id, suggestions):
     # With the real model the refund cases are solved on the first line, so their second line is
-    # the question that comes after the refund.
+    # the question that comes after the refund, and it shows only once the refund is done.
     scenario = next(s for s in list_scenarios() if s.id == scenario_id)
 
-    assert scenario.suggested_messages == lines
+    assert tuple((s.text, s.when) for s in suggestions_of(scenario_id)) == suggestions
+    assert scenario.suggested_messages == tuple(text for text, _ in suggestions)
+
+
+def test_the_when_is_internal_and_the_public_shape_keeps_only_the_lines():
+    scenario = list_scenarios()[0]
+
+    assert sorted(scenario.model_dump(mode="json")) == [
+        "booking_code",
+        "description",
+        "destination",
+        "id",
+        "origin",
+        "suggested_messages",
+        "title",
+    ]
+
+
+def test_every_scenario_has_one_when_per_line():
+    for scenario in list_scenarios():
+        assert len(suggestions_of(scenario.id)) == len(scenario.suggested_messages)
+
+
+def _due(scenario_id, said, status=BookingStatus.CONFIRMED, flights_listed=False):
+    return due_suggestions(scenario_id, said, status, flights_listed=flights_listed)
+
+
+def test_the_opening_line_shows_from_the_start_and_only_the_next_line_ever_shows():
+    for scenario in list_scenarios():
+        assert _due(scenario.id, 0) == [scenario.suggested_messages[0]]
+
+
+def test_the_cancelled_second_line_waits_for_a_flight_list_and_goes_when_rebooked():
+    second = "Pode ser o primeiro voo."
+
+    assert _due("cancelled", 1) == []
+    assert _due("cancelled", 1, flights_listed=True) == [second]
+    assert _due("cancelled", 1, BookingStatus.REBOOKED, flights_listed=True) == []
+    assert _due("cancelled", 2, flights_listed=True) == []
+
+
+@pytest.mark.parametrize("scenario_id", ["delay-5h", "withdrawal-24h"])
+def test_the_refund_second_line_shows_only_when_the_booking_is_refunded(scenario_id):
+    second = "Ainda não caiu, pode pagar de novo?"
+
+    assert _due(scenario_id, 1) == []
+    assert _due(scenario_id, 1, BookingStatus.REFUNDED) == [second]
+    assert _due(scenario_id, 1, BookingStatus.REBOOKED) == []
+    assert _due(scenario_id, 2, BookingStatus.REFUNDED) == []
+
+
+def test_the_delay_40min_second_line_shows_right_after_the_first():
+    assert _due("delay-40min", 1) == ["Tenho direito a alguma coisa por esse atraso?"]
+    assert _due("delay-40min", 2) == []
 
 
 @pytest.mark.parametrize(

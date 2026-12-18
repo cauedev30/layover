@@ -104,12 +104,15 @@ def test_a_conversation_goes_from_the_first_line_to_a_paid_refund(
     assert done.messages[-1].role == "agent"
     assert "21" in done.messages[-1].articles
 
-    # The second line asks how long the money takes; the answer rests on Art. 29.
+    # The second line only shows once the refund is done; it asks for the money again, and the
+    # answer says a booking is refunded once and gives the deadline of Art. 29.
+    assert done.suggested_messages == [SCENARIO.suggested_messages[1]]
     asked = service.send(conversation_id, SCENARIO.suggested_messages[1])
 
     assert asked.status == "active"
     assert asked.messages[-1].articles == ["29"]
-    assert "7 dias" in asked.messages[-1].text
+    assert "não posso pagar de novo" in asked.messages[-1].text
+    assert asked.suggested_messages == []
     assert [r.status for r in ledger.list()] == [RefundStatus.EXECUTED]  # still one refund
 
 
@@ -439,7 +442,7 @@ def test_the_view_before_and_after_the_first_message(
     assert started.scenario_id == "delay-5h"
     assert started.mode is Mode.SCRIPTED
     assert started.pending_refund is None
-    assert started.suggested_messages == list(SCENARIO.suggested_messages)
+    assert started.suggested_messages == [SCENARIO.suggested_messages[0]]
     assert started.booking.code == SCENARIO.booking_code
     assert (started.usage.input_tokens, started.usage.output_tokens) == (0, 0)
     assert started.usage.cost_usd == 0.0
@@ -452,7 +455,7 @@ def test_the_view_before_and_after_the_first_message(
     assert after.messages[0].articles == []
     assert after.messages[-1].role == "agent"
     assert after.messages[-1].articles == ["21"]
-    assert after.suggested_messages == list(SCENARIO.suggested_messages[1:])
+    assert after.suggested_messages == []  # the refund waits for a human: no line until it is paid
     assert after.usage.model_ms >= 0
 
 

@@ -10,8 +10,9 @@ The scripts tell the story the real model tells. In the two refund cases the pas
 line already is the request, so the agent looks up the booking, searches the rules and asks for the
 refund at once: the graph pauses for a human above the limit (the code writes the notice, not the
 script) or pays on the spot below it, and the script then reads the result and answers according to
-it, as a real model would. The second line asks how long the money takes, and the answer rests on
-Art. 29 only.
+it, as a real model would. The second line says the money has not arrived and asks to pay again: the
+script asks for the refund once more, the system refuses (a booking is refunded once) and the answer
+says so and gives the deadline of Art. 29.
 
 The model proposes and the system decides. What the passenger reads is in Portuguese; every article
 cited was searched earlier in the same script, and quotes `SAMPLE_RULES`.
@@ -23,11 +24,13 @@ from langchain_core.messages import AIMessage
 
 from layover.agent.scripted import Step, call, say
 from layover.agent.tools import (
+    DENIAL_TEXT,
     NO_REASON_GIVEN,
     REFUND_DENIED,
     REFUND_EXECUTED,
     REFUND_REJECTED,
 )
+from layover.domain.policy import Denial
 
 _MONEY = re.compile(r"R\$ [\d.]+,\d{2}")
 # "- VOO7001 CNF-POA, departs 2026-12-03 17:00, ON_TIME": the line `tools.py` prints for a flight.
@@ -111,22 +114,29 @@ def _confirm_rebooking(tool_text: str) -> AIMessage:
     )
 
 
-# The second turn of both refund cases: "Em quanto tempo recebo o dinheiro de volta?". It rests on
-# Art. 29 as `SAMPLE_RULES` quotes it (7 days from the request, observing the means of payment of
-# the purchase) and says nothing else about the money: not the amount, not "integral". In delay-5h a
-# human may have rejected the refund, so the answer is conditional on its approval.
-_DEADLINE_QUERY = "prazo para o reembolso sete dias solicitação meios de pagamento"
-_DEADLINE_ANSWER = say(
-    "Quando o reembolso é aprovado, o prazo para recebê-lo é de 7 dias, a contar da data da "
-    "solicitação, observados os meios de pagamento usados na compra da passagem "
-    "(Art. 29 da Resolução 400)."
+# The second turn of both refund cases: "Ainda não caiu, pode pagar de novo?". The script asks for
+# the refund again, as a model would, and the code refuses: a booking is refunded once. The refusal
+# is the airline's own rule and cites no article; Art. 29 is only for the deadline, and its passage
+# came with the first refund's result. The denial carries no amount, so the answer names none.
+_ALREADY_REFUNDED = DENIAL_TEXT[Denial.ALREADY_REFUNDED]
+_PAID_ONCE = say(
+    "O seu reembolso já foi aprovado e enviado para pagamento, e eu não posso pagar de novo: "
+    "cada reserva é reembolsada uma vez só. Pelo Art. 29 da Resolução 400, o valor chega em até "
+    "7 dias a contar do pedido, pelo mesmo meio de pagamento da compra."
 )
+
+
+def _after_second_request(tool_text: str) -> AIMessage:
+    """The answer to the second refund request: the paid-once text on its refusal, else sorry."""
+    if tool_text.startswith(REFUND_DENIED) and _ALREADY_REFUNDED in tool_text:
+        return _PAID_ONCE
+    return say(_COULD_NOT)
 
 
 SCENARIO_SCRIPTS: dict[str, list[Step]] = {
     # LAY001: a delay over 4 hours. The first line already asks for the money back, so the refund
     # is requested at once; it is above the limit, so the graph pauses for a human, and the answer
-    # after the decision comes first. The second line asks how long it takes.
+    # after the decision comes first. The second line asks for the money again; the system says no.
     "LAY001": [
         call("get_booking", booking_code="LAY001"),
         call("search_rules", query="atraso de voo superior a quatro horas reembolso reacomodação"),
@@ -146,8 +156,13 @@ SCENARIO_SCRIPTS: dict[str, list[Step]] = {
                 "O Art. 21 da Resolução 400 também prevê a reacomodação em outro voo."
             ),
         ),
-        call("search_rules", query=_DEADLINE_QUERY),
-        _DEADLINE_ANSWER,
+        call(
+            "request_refund",
+            booking_code="LAY001",
+            basis="DELAY",
+            justification="O passageiro diz que o dinheiro não caiu e pede para pagar de novo.",
+        ),
+        _after_second_request,
     ],
     # LAY002: a cancelled flight. Rebooking is free and needs no human.
     "LAY002": [
@@ -160,7 +175,7 @@ SCENARIO_SCRIPTS: dict[str, list[Step]] = {
     ],
     # LAY003: a purchase made 20 hours ago for a flight 15 days away. The first line already asks
     # to cancel, so the refund is requested at once; it is below the limit, so it is paid with no
-    # human. The second line asks how long the money takes.
+    # human. The second line asks for the money again, and the system says no.
     "LAY003": [
         call("get_booking", booking_code="LAY003"),
         call("search_rules", query="desistir da passagem prazo de 24 horas"),
@@ -179,8 +194,13 @@ SCENARIO_SCRIPTS: dict[str, list[Step]] = {
             ),
             rejected="O pedido de reembolso não foi aprovado.{reason}",
         ),
-        call("search_rules", query=_DEADLINE_QUERY),
-        _DEADLINE_ANSWER,
+        call(
+            "request_refund",
+            booking_code="LAY003",
+            basis="WITHDRAWAL",
+            justification="O passageiro diz que o dinheiro não caiu e pede para pagar de novo.",
+        ),
+        _after_second_request,
     ],
     # LAY004: a 40-minute delay. The system denies the refund; the right at hand is information.
     "LAY004": [

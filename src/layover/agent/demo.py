@@ -44,6 +44,7 @@ from layover.agent.steps import (
 )
 from layover.agent.tools import (
     DENIAL_TEXT,
+    FLIGHTS_OFFERED,
     NO_REASON_GIVEN,
     REFUND_DENIED,
     REFUND_EXECUTED,
@@ -53,8 +54,9 @@ from layover.agent.tools import (
 )
 from layover.bootstrap import bootstrap
 from layover.config import Mode, Settings, get_settings
+from layover.domain.models import BookingStatus
 from layover.domain.refunds import InMemoryRefundLedger, RefundRequest
-from layover.domain.scenarios import build_booking, list_scenarios
+from layover.domain.scenarios import build_booking, due_suggestions, list_scenarios
 from layover.rag.types import Retriever
 from layover.service import (
     ConversationService,
@@ -238,6 +240,10 @@ def play(
         steps_shown = len(state["steps"])
 
     for position, line in enumerate(scenario.suggested_messages):
+        # As in the web app: a line whose moment has not come is not said (after a rejected
+        # refund there is no "Ainda não caiu, pode pagar de novo?").
+        if position > 0 and not _offered(scenario_id, position, state):
+            continue
         emit("")
         for text in _wrap("Passageiro:", line):
             emit(text)
@@ -274,6 +280,16 @@ def play(
     if not ledger.list():
         emit("Nenhum pedido de reembolso foi aberto.")
     return Outcome(state=state, ledger=ledger, paused=paused)
+
+
+def _offered(scenario_id: str, said: int, state: dict) -> bool:
+    """Whether the passenger's next line is on offer after `said` lines, from the graph's state."""
+    status = BookingStatus(state["booking"]["status"])
+    flights_listed = any(
+        isinstance(message, ToolMessage) and message.text.startswith(FLIGHTS_OFFERED)
+        for message in state["messages"]
+    )
+    return bool(due_suggestions(scenario_id, said, status, flights_listed=flights_listed))
 
 
 def _call_lines(call: str, args: dict, result: str | None) -> list[str]:

@@ -75,8 +75,8 @@ def test_delay_5h_records_the_search_the_policy_and_after_approving_the_approval
         (1, "approval", True),
         (1, "refund", "executed"),
         (1, "model", ()),
-        (2, "model", ("search_rules",)),
-        (2, "tool", "search_rules"),
+        (2, "model", ("request_refund",)),
+        (2, "policy", "denied"),
         (2, "model", ()),
     ]
     search = steps[3]
@@ -96,11 +96,10 @@ def test_delay_5h_records_the_search_the_policy_and_after_approving_the_approval
     refund = steps[7]
     assert isinstance(refund, RefundStep)
     assert refund.amount_cents == 124_000
-    deadline_search = steps[10]  # the second line: how long until the money arrives
-    assert isinstance(deadline_search, ToolStep)
-    assert deadline_search.ok
-    assert deadline_search.passages
-    assert deadline_search.passages[0].article == "29"
+    # The second line asks to be paid again: the code refuses, by the airline's rule (no article).
+    again = steps[10]
+    assert isinstance(again, PolicyStep)
+    assert (again.eligible, again.denial, again.article) == (False, "ALREADY_REFUNDED", None)
 
 
 def test_delay_40min_records_a_denied_policy_with_the_reason_and_no_approval():
@@ -139,7 +138,7 @@ def test_withdrawal_24h_records_an_automatic_policy_and_the_refund_with_no_appro
         ("refund", "executed"),
         ("model", None),
         ("model", None),
-        ("tool", None),
+        ("policy", "denied"),
         ("model", None),
     ]
     assert [step.turn for step in steps] == [1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2]

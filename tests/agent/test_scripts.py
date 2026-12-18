@@ -9,17 +9,20 @@ from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from layover.agent.demo import Outcome, main, play
 from layover.agent.scripted import SCRIPT_ENDED, call, say
 from layover.agent.scripts import PAID_PHRASE, SCENARIO_SCRIPTS
-from layover.agent.tools import NO_REASON_GIVEN, REFUND_REJECTED
+from layover.agent.tools import (
+    DENIAL_TEXT,
+    NO_REASON_GIVEN,
+    REFUND_DENIED,
+    REFUND_REJECTED,
+    for_the_model,
+)
 from layover.citations import extract_articles
 from layover.domain.models import BookingStatus
+from layover.domain.policy import Denial
 from layover.domain.refunds import RefundStatus
 from layover.domain.scenarios import list_scenarios
-from layover.rag.chunking import split_articles
-from layover.rag.embeddings import HashingEmbedder
-from layover.rag.ingest import embedding_text
-from layover.rag.static import SAMPLE_RULES, StaticRetriever
+from layover.rag.static import SAMPLE_RULES
 
-DATA = Path(__file__).parents[2] / "data" / "anac"
 NOW = datetime(2026, 12, 3, 15, 0, tzinfo=UTC)
 LIMIT_CENTS = 50_000
 KNOWN_ARTICLES = {chunk.article for chunk in SAMPLE_RULES}
@@ -138,77 +141,65 @@ def test_delay_5h_pauses_on_the_first_line_and_the_notice_comes_before_the_secon
     assert "Art. 21" in messages[notice].text  # the code's notice cites the right it rests on
 
 
-@pytest.mark.parametrize(
-    ("scenario_id", "decision"),
-    [("delay-5h", "approve"), ("delay-5h", "reject"), ("withdrawal-24h", "approve")],
+# What `check_refund` answers to a second request on a booking this conversation already refunded.
+REFUND_DENIED_ALREADY = (
+    f"{REFUND_DENIED}: "
+    f"{for_the_model(DENIAL_TEXT[Denial.ALREADY_REFUNDED], Denial.ALREADY_REFUNDED)}."
 )
-def test_the_second_line_asks_about_the_deadline_and_the_answer_rests_on_art_29(
-    scenario_id, decision
-):
-    outcome = _play(scenario_id, decision)
-
-    assert _passenger_lines(outcome)[1] == "Em quanto tempo recebo o dinheiro de volta?"
-    answer = _agent_texts(outcome)[-1]
-    assert extract_articles(answer) == ["29"]
-    assert "7 dias" in answer
-    assert "a contar da data da solicitação" in answer
-    assert "meios de pagamento" in answer
-    # A human may have rejected the refund (delay-5h), so the answer does not say it was granted.
-    assert answer.startswith("Quando o reembolso é aprovado")
-    assert "integral" not in answer
-    # It searched for the article first, in the same turn.
-    searches = [
-        m.text
-        for m in outcome.state["messages"][-3:]
-        if isinstance(m, ToolMessage) and m.name == "search_rules"
-    ]
-    assert len(searches) == 1 and "Art. 29." in searches[0]
+COULD_NOT = "Peço desculpas, não consegui concluir isso agora. Tente novamente em instantes."
+PAID_ONCE_ANSWER = (
+    "O seu reembolso já foi aprovado e enviado para pagamento, e eu não posso pagar de novo: "
+    "cada reserva é reembolsada uma vez só. Pelo Art. 29 da Resolução 400, o valor chega em até "
+    "7 dias a contar do pedido, pelo mesmo meio de pagamento da compra."
+)
 
 
 @pytest.mark.parametrize("scenario_id", ["delay-5h", "withdrawal-24h"])
-@pytest.mark.parametrize("retriever_kind", ["static", "hashing"])
-def test_the_deadline_search_finds_art_29_with_both_retrievers(scenario_id, retriever_kind):
-    queries = _search_queries(scenario_id)
+def test_the_second_line_asks_for_the_refund_again_and_is_told_it_is_paid_once(scenario_id):
+    outcome = _play(scenario_id, "approve")
 
-    found = {
-        "static": _static_articles,
-        "hashing": _hashing_articles,
-    }[retriever_kind](queries[-1])
-
-    assert found[0] == "29"
-
-
-def _search_queries(scenario_id: str) -> list[str]:
-    scenario = next(s for s in list_scenarios() if s.id == scenario_id)
-    script = SCENARIO_SCRIPTS[scenario.booking_code]
-    return [
-        step.tool_calls[0]["args"]["query"]
-        for step in script
-        if isinstance(step, AIMessage)
-        and step.tool_calls
-        and step.tool_calls[0]["name"] == "search_rules"
+    assert _passenger_lines(outcome)[1] == "Ainda não caiu, pode pagar de novo?"
+    answer = _agent_texts(outcome)[-1]
+    assert answer == PAID_ONCE_ANSWER
+    assert extract_articles(answer) == ["29"]
+    # The second request is a tool call of its own, refused by the company's rule (no article).
+    requests = [
+        m.text
+        for m in outcome.state["messages"]
+        if isinstance(m, ToolMessage) and m.name == "request_refund"
     ]
+    assert len(requests) == 2
+    assert requests[0].startswith("REFUND_EXECUTED")
+    assert requests[1].startswith("REFUND_DENIED: the booking was already refunded")
+    # One refund was paid; the second line moved no money.
+    assert _statuses(outcome) == [RefundStatus.EXECUTED]
+    assert outcome.state["booking"]["status"] == BookingStatus.REFUNDED
 
 
-def _static_articles(query: str) -> list[str]:
-    return [chunk.article for chunk in StaticRetriever(SAMPLE_RULES).search(query)]
+def test_a_rejected_refund_ends_the_play_without_the_second_line():
+    # As in the web app: the second line is offered only when the refund was paid.
+    outcome = _play("delay-5h", "reject")
+
+    assert _passenger_lines(outcome) == [
+        next(s for s in list_scenarios() if s.id == "delay-5h").suggested_messages[0]
+    ]
+    assert _statuses(outcome) == [RefundStatus.REJECTED]
 
 
-def _hashing_articles(query: str) -> list[str]:
-    """The articles the scripted mode's own retriever would rank first: the hashing embedder over
-    every article of the Resolution, ordered by cosine like the database does (no database here)."""
-    embedder = HashingEmbedder()
-    chunks = split_articles((DATA / "resolucao-400.md").read_text(encoding="utf-8"))
-    vectors = embedder.embed([embedding_text(chunk) for chunk in chunks])
-    (question,) = embedder.embed([query])
-    scored = sorted(
-        (
-            (sum(a * b for a, b in zip(question, vector, strict=True)), chunk)
-            for vector, chunk in zip(vectors, chunks, strict=True)
-        ),
-        key=lambda pair: -pair[0],
-    )
-    return [chunk.article for _, chunk in scored[:4]]
+@pytest.mark.parametrize("booking_code", ["LAY001", "LAY003"])
+def test_the_paid_once_step_answers_only_to_the_already_refunded_denial(booking_code):
+    # The step right after the second request_refund reads the code's denial, not a loose word.
+    react = [step for step in SCENARIO_SCRIPTS[booking_code] if callable(step)][1]
+    already = REFUND_DENIED_ALREADY
+
+    assert react(already).text == PAID_ONCE_ANSWER
+    for other in (
+        "REFUND_DENIED: the delay is not over 4 hours (Art. 21).",
+        "REFUND_EXECUTED: R$ 380,00 approved and sent for payment for booking X.",
+        f"{REFUND_REJECTED}: {NO_REASON_GIVEN}",
+        "",
+    ):
+        assert react(other).text == COULD_NOT
 
 
 def test_cancelled_ends_rebooked_on_the_first_alternative_without_a_refund():
@@ -246,7 +237,6 @@ def test_delay_5h_can_end_rebooked_with_a_test_only_script():
         "LAY001": [
             call("get_booking", booking_code="LAY001"),
             call("list_rebooking_options", booking_code="LAY001"),
-            say("Posso reacomodar você no primeiro voo."),
             call("rebook", booking_code="LAY001", flight_number="VOO7001"),
             say("Reacomodado."),
         ]
@@ -344,9 +334,11 @@ def _every_scripted_line() -> list[str]:
     lines = []
     for steps in SCENARIO_SCRIPTS.values():
         for step in steps:
-            message = step(executed) if callable(step) else step
-            if message.text:
-                lines.append(message.text)
+            for message in (
+                (step(executed), step(REFUND_DENIED_ALREADY)) if callable(step) else (step,)
+            ):
+                if message.text:
+                    lines.append(message.text)
     return lines
 
 
@@ -356,6 +348,7 @@ def test_no_scripted_line_says_the_refund_was_concluded():
     assert lines
     assert not [line for line in lines if "foi concluído" in line]
     assert any(PAID_PHRASE in line for line in lines)
+    assert PAID_ONCE_ANSWER in lines
 
 
 def test_the_paid_phrase_is_the_one_the_kill_test_and_the_e2e_specs_wait_for():
@@ -381,8 +374,8 @@ def test_no_scripted_line_says_paid_next_to_the_deadline():
     assert offenders == []
 
 
-def test_the_refund_line_that_is_not_followed_by_the_deadline_answer_gives_the_deadline():
-    # delay-5h and withdrawal-24h answer the deadline in the second line; delay-40min has none.
+def test_the_delay_40min_paid_refund_line_gives_the_deadline():
+    # delay-5h and withdrawal-24h give the deadline again in the second line; delay-40min has none.
     executed = (
         "REFUND_EXECUTED: R$ 100,00 approved and sent for payment for booking X on 03/12/2026."
     )
