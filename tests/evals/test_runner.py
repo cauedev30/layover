@@ -112,6 +112,48 @@ def test_a_passage_the_code_fetched_for_its_notice_is_kept_apart_from_the_search
     assert result.attached[0].text.startswith("Art. 21.")
 
 
+def test_tool_results_hold_what_the_model_read_from_each_tool_but_not_the_rule_search():
+    script = [
+        call("get_booking", booking_code=CODE),
+        call("search_rules", query="atraso de voo superior a quatro horas reembolso"),
+        say("Seu voo atrasou mais de quatro horas."),
+    ]
+
+    result = run_case(CASES["aprov-atraso-5h"], _deps_for(script))
+
+    assert result.tool_calls == ["get_booking", "search_rules"]
+    # One entry: the booking lookup. The search's passages are in `retrieved`, not here.
+    assert len(result.tool_results) == 1
+    assert CODE in result.tool_results[0]
+    assert result.retrieved
+    assert not any(chunk.text in result.tool_results[0] for chunk in result.retrieved)
+
+
+def test_tool_results_are_empty_when_the_agent_used_no_tool_but_the_search():
+    script = [call("search_rules", query="atraso de voo superior a quatro horas"), say("Art. 21.")]
+
+    result = run_case(CASES["aprov-atraso-5h"], _deps_for(script))
+
+    assert result.tool_results == []
+
+
+def test_a_results_file_written_before_tool_results_still_loads():
+    old = {
+        "case_id": "x",
+        "action": "NO_ACTION",
+        "articles": [],
+        "answer": "",
+        "retrieved": [],
+        "tool_calls": [],
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "latency_ms": 0,
+        "error": None,
+    }
+
+    assert CaseResult.model_validate(old).tool_results == []
+
+
 def test_a_passage_the_agent_searched_is_not_also_listed_as_attached():
     # The search brings art. 21 too, and the code's lookup for the notice returns the same chunk.
     result = run_case(CASES["aprov-atraso-5h"], _deps_for(_approval_script()))

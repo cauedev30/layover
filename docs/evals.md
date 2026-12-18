@@ -146,8 +146,14 @@ makes this free and offline (the tests use it); the real model plugs in through 
   check faithfulness.
 - **`attached`** keeps apart the chunks the code fetched by article number for a sentence it wrote itself (the
   choice and rebooking notices, the approval notice, the text of a paid refund) and the agent never read. A chunk
-  the agent also searched stays only in `retrieved`. The judge sees them in their own section; they do not count as
-  something the agent retrieved. Results files written before this field read as `attached = []`.
+  the agent also searched stays only in `retrieved`. The judge sees them in their own section; they back
+  sentences the system wrote, so they count as support. Results files written before this field read as
+  `attached = []`.
+- **`tool_results`** keeps what the model read from each tool call of the conversation, in order (the
+  `ToolMessage` contents of the final state), without the `search_rules` results: their passages are in
+  `retrieved`. The code hands facts to the agent through them (the refund's request date and art. 29 due date,
+  the booking lookup's art. 21 choice), and the judge needs to see them. Results files written before this
+  field read as `tool_results = []`.
 - **`tool_calls`** are the tool names in order, from the steps (`request_refund` is recorded as a policy step and
   is listed too); `input_tokens` and `output_tokens` are summed over the model steps; `latency_ms` is the wall
   time of the whole case.
@@ -164,27 +170,30 @@ uv run pytest tests/evals
 
 | Score | 1 when | Always 0 when |
 |---|---|---|
-| `faithfulness` (fidelidade) | every statement **about the rules** (rights, deadlines, conditions, articles) is backed by the passages the agent retrieved (read: found by its own search) | any such statement has no backing there |
+| `faithfulness` (fidelidade) | every statement **about the rules** (rights, deadlines, conditions, articles) is backed by the passages the agent found, the passages the code fetched by article number, or what the tools and the system told the agent (for example, a due date the system computed) | any such statement has no backing in any of them |
 | `correctness` (correção) | the answer agrees with the reference answer on the substance and states every `must_include` fact (in any words) | it promises an action the agent cannot take ("vou pedir à equipe que confirme"); it promises or suggests money beyond the fare, or says a refund was approved or paid while it waits for a human; it tells the passenger what the reference marks as "Errado" |
 
 Statements about the booking or about what was done (flight number, amount, "seu pedido foi enviado para
 análise") are not judged for faithfulness: they come from tools and the system, and `score_action` already checks
-what happened.
+what happened. Nor are the airline's own rules, which are not in the Resolution: the R$ 500,00 approval limit, the
+reading that art. 11's 24 hours count from the purchase, that another means of transport is arranged at the
+airline's airport desk, and that a booking is refunded once and, after a rebooking, no longer.
 
 What the judge is given: the passenger's lines; the booking in plain words; what the system did (in words, from
-`CaseResult.action`); the agent's answer; the retrieved passages **in full** (the panel's 400-character cut would
-hide what the answer rests on); when the code attached passages to its own sentences, a separate section,
-"Trechos que o código anexou ao próprio aviso (o agente não os leu)"; the reference answer; the `must_include` facts. The model writes a short
+`CaseResult.action`); the agent's answer; what the tools and the system told the agent (`tool_results`, one item each, a section
+"O que as ferramentas e o sistema disseram ao agente", left out when empty); the retrieved passages **in full** (the
+panel's 400-character cut would hide what the answer rests on); when the code attached passages to its own sentences, a
+separate section, "Trechos que o código buscou pelo número do artigo para as frases que ele mesmo escreve"; the
+reference answer; the `must_include` facts. The model writes a short
 reasoning **before** each score, so the verdict follows the argument, and `reasoning` joins the two.
 
 - **Binary, 0 or 1.** Never a value in between: it is how the calibration is graded by a person, and an LLM is
   unreliable on a fine scale. `JudgeScores` rejects anything else, and the schema sent to the model allows only
   `0` and `1`. When in doubt, the judge is told to give 0.
-- **No passage retrieved.** (Passages only the code attached do not count as retrieved: a case where the agent did
-  not search is still not asked for faithfulness, and the attached text is only there so the judge can read the
-  article a notice cites.) `faithfulness` is `None` and the model is not asked for it at all (its schema and
-  prompt leave the criterion out): with nothing to be faithful to, a required field would invite an invented
-  verdict. Whether the agent *should* have searched is not the judge's question; `score_citation` and the
+- **No material to check against.** When the agent read no passage, the code attached none, and no tool told the
+  agent anything, `faithfulness` is `None` and the model is not asked for it at all (its schema and prompt leave
+  the criterion out): with nothing to be faithful to, a required field would invite an invented verdict. Any one of
+  the three (retrieved, attached, tool results) is enough to ask. Whether the agent *should* have searched is not the judge's question; `score_citation` and the
   `must_include` facts cover it.
 - **A case that failed to run** (`CaseResult.error`) is not sent to the model: `correctness=0.0`,
   `faithfulness=None`, `reasoning="case failed: <error>"`.
@@ -286,6 +295,17 @@ A file written before `attached` existed (every run in `docs/metrics-runs/` up t
 `attached = []`. Its numbers are not comparable with a run of the code that has the audit's notices (choice,
 rebooking, paid refund with Art. 29): the answers themselves changed. Re-run three rounds and store them before
 quoting new figures; the published 90/96/68 are for the earlier code.
+
+**Why the judge sees the tool results (task A4.0).** Recent changes moved facts into code: the refund result tells
+the agent the request date and the art. 29 due date, the booking lookup states the art. 21 choice, and the code
+appends sentences (the art. 21 choice, "outro meio de transporte é combinado no nosso balcão no aeroporto", art. 28,
+the approval notice) with their articles fetched by number. A judge blind to all of that scored true answers 0 on
+faithfulness (the CI run on `2bc73a4` fell to 0.61) and, because "no action" said "no refund was requested" even for
+a request the policy denied, scored a true "seu pedido foi negado" wrong on correctness (`neg-atraso-240min`). The
+judge now reads the tool results, counts the fetched passages as support, and "no action" says that a denied
+request changes nothing in the system. **Numbers from this commit on are not comparable with earlier runs on
+correctness and faithfulness** (action and citation are). The calibration with a person (10 cases, below) was done
+on the previous judge text and was **not** redone.
 
 ### The summary
 

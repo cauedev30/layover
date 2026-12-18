@@ -11,12 +11,13 @@ from collections.abc import Callable
 from dataclasses import replace
 
 from langchain_core.callbacks import BaseCallbackHandler
-from langchain_core.messages import AIMessage, HumanMessage
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langgraph.checkpoint.memory import InMemorySaver
 from pydantic import BaseModel, ConfigDict, Field
 
 from layover.agent.deps import Deps
 from layover.agent.graph import build_graph, run_graph
+from layover.agent.nodes import SEARCH_RULES
 from layover.agent.steps import STEPS, ModelStep, PolicyStep, ToolStep
 from layover.citations import extract_articles
 from layover.domain.models import BookingStatus
@@ -47,6 +48,11 @@ class CaseResult(BaseModel):
     # text of a paid refund) and the agent never read, without those it also searched. Kept apart so
     # faithfulness is asked only about what the agent read. Absent in results written before it.
     attached: list[RuleChunk] = Field(default_factory=list)
+    # What the model read from each tool call of the conversation, in order (the `ToolMessage`
+    # contents), without `search_rules`: its passages are in `retrieved`. The judge needs them
+    # because the code hands facts to the agent through them (the refund's dates, the booking's
+    # art. 21 choice). Absent in results written before it.
+    tool_results: list[str] = Field(default_factory=list)
     # The tools the agent used, in order, one entry per call.
     tool_calls: list[str]
     input_tokens: int
@@ -125,6 +131,15 @@ def _said(state: dict) -> str:
     return "\n\n".join(texts)
 
 
+def _tool_read(state: dict) -> list[str]:
+    """What the model read from its tool calls, in order, without the rule searches."""
+    return [
+        message.text
+        for message in state.get("messages", [])
+        if isinstance(message, ToolMessage) and message.name != SEARCH_RULES
+    ]
+
+
 def _read_steps(state: dict) -> tuple[list[str], int, int]:
     """The tool names in order, and the input and output tokens summed over the model calls."""
     tool_calls: list[str] = []
@@ -193,6 +208,7 @@ def run_case(
         answer=answer,
         retrieved=[] if recorder is None else list(recorder.chunks),
         attached=[] if recorder is None else recorder.attached,
+        tool_results=_tool_read(state),
         tool_calls=tool_calls,
         input_tokens=input_tokens,
         output_tokens=output_tokens,
