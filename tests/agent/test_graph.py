@@ -820,6 +820,7 @@ def _assert_the_airlines_rule_without_an_article(tool_text: str) -> None:
     assert "airline's rule, not Resolution 400" in tool_text
     assert "Art." not in tool_text
     assert "None" not in tool_text
+    assert tool_text.rstrip(".").endswith("so cite no article for it")
 
 
 def _write_again() -> dict:
@@ -883,6 +884,25 @@ def test_a_refund_asked_after_a_rebooking_is_denied_as_the_airlines_rule():
     denial = _tool_texts(result)[-1]
     assert denial.startswith(f"{REFUND_DENIED}: the booking was already rebooked")
     _assert_the_airlines_rule_without_an_article(denial)
+
+
+def test_a_rebooking_denial_keeps_the_instruction_for_the_model_out_of_the_panels_step():
+    ledger = InMemoryRefundLedger()
+    script = _rebook_after_a_crash_script("LAY003", "WITHDRAWAL")
+    graph = build_graph(_deps(_model(LAY003=script), ledger), InMemorySaver())
+    result = run_graph(graph, _start("withdrawal-24h"), _config())
+
+    result = run_graph(graph, {"messages": [HumanMessage(content="Quero outro voo.")]}, _config())
+
+    tool_steps = [step for step in _steps_in(result) if step.kind == "tool"]
+    denied = [step for step in tool_steps if step.result.startswith("Rebooking is not allowed")]
+    assert denied
+    for step in denied:
+        assert "airline's rule, not Resolution 400" in step.result
+        assert "cite no article" not in step.result
+    told = [t for t in _tool_texts(result) if t.startswith("Rebooking is not allowed")]
+    assert told
+    assert all(t.endswith("so cite no article for it.") for t in told)
 
 
 def _rebook_after_a_crash_script(booking_code: str, basis: str) -> list:

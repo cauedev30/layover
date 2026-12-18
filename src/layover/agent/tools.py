@@ -50,16 +50,28 @@ DENIAL_TEXT: dict[Denial, str] = {
     Denial.WITHDRAWAL_TOO_CLOSE_TO_DEPARTURE: (
         "the purchase was made less than 7 days before departure"
     ),
-    # The two status denials are the airline's rule, not ANAC's: the model must not cite an article.
+    # The two status denials are the airline's rule, not ANAC's. Only the reason lives here, because
+    # the panel and the demo CLI show it; the instruction to the model is `for_the_model`.
     Denial.ALREADY_REFUNDED: (
-        "the booking was already refunded; this is our airline's rule, not Resolution 400, "
-        "so cite no article for it"
+        "the booking was already refunded; this is our airline's rule, not Resolution 400"
     ),
     Denial.ALREADY_REBOOKED: (
-        "the booking was already rebooked; this is our airline's rule, not Resolution 400, "
-        "so cite no article for it"
+        "the booking was already rebooked; this is our airline's rule, not Resolution 400"
     ),
 }
+
+# The two denials that are the airline's own rule: no article of Resolution 400 backs them.
+_STATUS_DENIALS = frozenset({Denial.ALREADY_REFUNDED, Denial.ALREADY_REBOOKED})
+CITE_NO_ARTICLE = "so cite no article for it"
+
+
+def for_the_model(reason: str, denial: Denial | None) -> str:
+    """The reason as the model reads it: a status denial adds the order not to cite an article.
+
+    The instruction is for the model only. The step record, the panel and the demo CLI show
+    `reason` alone.
+    """
+    return f"{reason}, {CITE_NO_ARTICLE}" if denial in _STATUS_DENIALS else reason
 
 
 class GetBookingArgs(BaseModel):
@@ -126,12 +138,20 @@ class ToolOutcome:
     """What a handler returns: the text for the model and the state keys to change.
 
     `detail` is structured data for the steps record (the panel), never for the model:
-    `search_rules` puts the passages it found there.
+    `search_rules` puts the passages it found there. `content` is what the panel shows as the
+    result; `for_model` is the text the model reads when it differs (an instruction the panel
+    should not show), and `None` when the model reads `content`.
     """
 
     content: str
     update: dict[str, Any] = field(default_factory=dict)
     detail: dict[str, Any] | None = None
+    for_model: str | None = None
+
+    @property
+    def model_text(self) -> str:
+        """What goes to the model in the tool message."""
+        return self.content if self.for_model is None else self.for_model
 
 
 def format_brl(cents: int) -> str:
@@ -180,7 +200,11 @@ def _rebooking_denial(booking: Booking, now: datetime) -> ToolOutcome | None:
         return None
     reason = DENIAL_TEXT.get(assessment.denial, "the booking is not eligible")
     cited = f" ({assessment.article})" if assessment.article else ""
-    return ToolOutcome(f"Rebooking is not allowed: {reason}{cited}.")
+    told = for_the_model(reason, assessment.denial)
+    return ToolOutcome(
+        f"Rebooking is not allowed: {reason}{cited}.",
+        for_model=f"Rebooking is not allowed: {told}{cited}.",
+    )
 
 
 def get_booking(state: AgentState, args: GetBookingArgs, deps: Deps) -> ToolOutcome:

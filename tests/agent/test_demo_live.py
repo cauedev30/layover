@@ -206,7 +206,8 @@ def test_live_play_prints_a_status_denial_without_an_article() -> None:
 
     result = next(line for line in out if line.startswith("  <- resultado: REFUND_DENIED"))
     assert "the booking was already rebooked" in result
-    assert "None" not in result
+    assert "the booking was already rebooked" in result
+    assert "cite no article" not in result
     assert "(" not in result
 
 

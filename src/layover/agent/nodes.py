@@ -50,6 +50,7 @@ from layover.agent.tools import (
     TOOL_SCHEMAS,
     RequestRefundArgs,
     booking_for,
+    for_the_model,
     format_brl,
     not_found,
 )
@@ -507,9 +508,16 @@ def make_nodes(deps: Deps) -> dict[str, Node]:
         turn = current_turn(state)
 
         def answer(
-            call: dict, content: str, started: float, *, ok: bool, detail: dict | None = None
+            call: dict,
+            content: str,
+            started: float,
+            *,
+            ok: bool,
+            detail: dict | None = None,
+            to_model: str | None = None,
         ) -> None:
-            messages.append(_tool_message(content, call))
+            # `content` is what the step (the panel) records; the model reads `to_model` if set.
+            messages.append(_tool_message(content if to_model is None else to_model, call))
             passages = None
             if detail is not None and "passages" in detail:
                 passages = [Passage.model_validate(item) for item in detail["passages"]]
@@ -557,9 +565,16 @@ def make_nodes(deps: Deps) -> dict[str, Node]:
             except BaseException as error:
                 run.on_tool_error(error)
                 raise
-            run.on_tool_end(outcome.content)
+            run.on_tool_end(outcome.model_text)
             updates.update(outcome.update)
-            answer(call, outcome.content, started, ok=True, detail=outcome.detail)
+            answer(
+                call,
+                outcome.content,
+                started,
+                ok=True,
+                detail=outcome.detail,
+                to_model=outcome.for_model,
+            )
         return {**updates, "messages": messages, "steps": dump(*steps)}
 
     def check_refund(state: AgentState, config: RunnableConfig) -> dict[str, Any]:
@@ -626,7 +641,8 @@ def make_nodes(deps: Deps) -> dict[str, Node]:
         if not assessment.eligible:
             reason = DENIAL_TEXT.get(assessment.denial, "the booking is not eligible")
             cited = f" ({assessment.article})" if assessment.article else ""
-            text = f"{REFUND_DENIED}: {reason}{cited}."
+            told = for_the_model(reason, assessment.denial)
+            text = f"{REFUND_DENIED}: {told}{cited}."
             if assessment.denial == Denial.BASIS_MISMATCH:
                 text += (
                     " Check the booking with get_booking and retry request_refund "

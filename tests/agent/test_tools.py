@@ -23,6 +23,7 @@ from layover.agent.tools import (
     ListRebookingOptionsArgs,
     RebookArgs,
     SearchRulesArgs,
+    for_the_model,
     format_brl,
 )
 from layover.domain.models import Booking, BookingStatus, Flight
@@ -274,12 +275,25 @@ def test_every_denial_has_a_reason_text():
         (Denial.ALREADY_REBOOKED, "already rebooked"),
     ],
 )
-def test_the_status_denials_tell_the_model_it_is_the_airlines_rule(denial, wording):
+def test_the_status_denials_say_it_is_the_airlines_rule_without_a_prompt_fragment(denial, wording):
     text = DENIAL_TEXT[denial]
 
     assert wording in text
     assert "airline's rule, not Resolution 400" in text
-    assert "cite no article" in text
+    assert "cite no article" not in text
+
+
+@pytest.mark.parametrize("denial", [Denial.ALREADY_REFUNDED, Denial.ALREADY_REBOOKED])
+def test_the_instruction_not_to_cite_an_article_is_added_for_the_model_only(denial):
+    assert for_the_model(DENIAL_TEXT[denial], denial) == (
+        f"{DENIAL_TEXT[denial]}, so cite no article for it"
+    )
+
+
+def test_a_policy_denial_has_no_instruction_for_the_model():
+    reason = DENIAL_TEXT[Denial.DELAY_NOT_OVER_4H]
+
+    assert for_the_model(reason, Denial.DELAY_NOT_OVER_4H) == reason
 
 
 def test_rebook_before_listing_is_an_error_and_changes_nothing():
@@ -360,6 +374,11 @@ def test_a_second_rebook_of_the_same_booking_is_denied():
     assert "airline's rule, not Resolution 400" in second.content
     assert "Art." not in second.content
     assert "None" not in second.content
+    # The panel shows `content`; the model also reads the order not to cite an article.
+    assert "cite no article" not in second.content
+    assert second.for_model is not None
+    assert second.for_model.endswith("so cite no article for it.")
+    assert second.model_text == second.for_model
 
 
 def test_the_tools_the_model_receives():
