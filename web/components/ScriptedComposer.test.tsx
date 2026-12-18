@@ -32,12 +32,20 @@ describe("ScriptedComposer", () => {
     expect(onSend).toHaveBeenCalledExactlyOnceWith(LINE);
   });
 
-  it("disables the button while a message is in flight, and sends nothing on a click", () => {
+  it("hides the line while the agent works on a message, and says so", () => {
     const { onSend } = setup({ sending: true });
-    const button = screen.getByRole("button", { name: LINE }) as HTMLButtonElement;
-    expect(button.disabled).toBe(true);
-    fireEvent.click(button);
+
+    expect(screen.getByText("O agente está trabalhando")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: LINE })).toBeNull();
+    expect(screen.queryByText("Próxima fala do roteiro")).toBeNull();
+    expect(screen.queryByText("Fim do roteiro.")).toBeNull();
     expect(onSend).not.toHaveBeenCalled();
+  });
+
+  it("shows the working state, not the end of the script, when no line is on offer and the agent works", () => {
+    setup({ suggestion: null, sending: true });
+    expect(screen.getByText("O agente está trabalhando")).toBeTruthy();
+    expect(screen.queryByText("Fim do roteiro.")).toBeNull();
   });
 
   it("says it waits for the visitor's decision, with no line on offer, while the conversation is not active", () => {
@@ -69,7 +77,7 @@ describe("ScriptedComposer", () => {
 
   it("puts the focus on the next action once an answer arrives", () => {
     const { view, all } = setup({ sending: true });
-    expect(document.activeElement).not.toBe(screen.getByRole("button", { name: LINE }));
+    expect(screen.queryByRole("button")).toBeNull();
 
     view.rerender(<ScriptedComposer {...all} sending={false} suggestion="Em quanto tempo?" />);
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "Em quanto tempo?" }));

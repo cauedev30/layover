@@ -2,9 +2,9 @@ import { expect, test } from "@playwright/test";
 import { CONVERSATION_POLL_MS } from "../lib/useConversation";
 import {
   APPROVE_NAME,
-  DEADLINE_TEXT,
   DECISION_TEXT,
   NOTICE_TEXT,
+  PAID_ONCE_TEXT,
   PAID_TEXT,
   REJECTED_TEXT,
   SCENARIOS,
@@ -14,6 +14,7 @@ import {
   expectLineOffered,
   expectPaidOnce,
   expectRejectedOnce,
+  expectScriptOver,
   expectWaitingForHuman,
   pendingCard,
   playToApproval,
@@ -46,9 +47,10 @@ test("the passenger waits, the approver pays, the passenger is told", async ({ p
   await expect(page.getByRole("log").getByText(PAID_TEXT)).toBeVisible();
   await expectLineOffered(page, SCENARIOS.refund.lines[1]);
 
-  // The second line comes after the refund: how long the money takes, from Art. 29.
+  // The second line comes after the refund: the money is asked for again, and the system refuses (one
+  // refund per booking) and gives the deadline, from Art. 29.
   await say(page, SCENARIOS.refund.lines[1]);
-  await expect(page.getByRole("log").getByText(DEADLINE_TEXT)).toBeVisible();
+  await expect(page.getByRole("log").getByText(PAID_ONCE_TEXT)).toBeVisible();
   await expect(page.getByRole("log").getByText("Resolução 400, art. 29")).toBeVisible();
 
   // The approver's list says "Pago" only once the chat's poll has paid (it may read "pagamento em andamento" first).
@@ -128,7 +130,8 @@ test("a rejection on the approvals page reaches the passenger with the reason, a
         "Um atendente analisou o seu pedido e não aprovou o reembolso. Motivo informado: Documentos incompletos",
       ),
   ).toBeVisible();
-  await expectLineOffered(page, SCENARIOS.refund.lines[1]);
+  // A refused refund never offers "Ainda não caiu, pode pagar de novo?": nothing was paid.
+  await expectScriptOver(page);
 
   await approvals.bringToFront();
   await expect(decidedRow(approvals, requestId)).toContainText("Recusado em");
@@ -242,7 +245,7 @@ test("refusing in the chat tells the passenger, with no reason nobody gave", asy
     const log = page.getByRole("log");
     await expect(log.getByText(REJECTED_TEXT)).toBeVisible();
     await expect(page.getByText(DECISION_TEXT)).toBeHidden();
-    await expectLineOffered(page, SCENARIOS.refund.lines[1]);
+    await expectScriptOver(page);
     // The chat sends no note, so neither the passenger's text nor the page says one was given.
     await expect(page.locator("body")).not.toContainText("Motivo informado");
     await expect(page.locator("body")).not.toContainText("no reason given");

@@ -6,14 +6,16 @@ const API_URL = process.env.E2E_API_URL ?? "http://localhost:8000";
 /**
  * The demo scenarios as the picker shows them, with the passenger's two suggested lines in order. In the
  * two refund cases the first line already is the request (the real model solves them there), so the
- * refund pauses (`refund`) or is paid (`withdrawal`) on line 1, and line 2 asks how long the money takes.
+ * refund pauses (`refund`) or is paid (`withdrawal`) on line 1, and line 2 asks to be paid again. Line 2
+ * is not on offer from the start: it shows once the refund is paid (the two refund cases; after a refusal
+ * it never shows) or once the flights were listed (`cancelled`).
  */
 export const SCENARIOS = {
   refund: {
     title: "Voo atrasou 5 horas",
     lines: [
       "Meu voo atrasou 5 horas, quero meu dinheiro de volta.",
-      "Em quanto tempo recebo o dinheiro de volta?",
+      "Ainda não caiu, pode pagar de novo?",
     ],
   },
   cancelled: {
@@ -24,7 +26,7 @@ export const SCENARIOS = {
     title: "Arrependimento em 24 horas",
     lines: [
       "Comprei a passagem ontem e me arrependi, quero cancelar.",
-      "Em quanto tempo recebo o dinheiro de volta?",
+      "Ainda não caiu, pode pagar de novo?",
     ],
   },
   shortDelay: {
@@ -50,11 +52,11 @@ export const WAITING_COMPOSER_TEXT = "Esperando a sua decisão";
 /** What the passenger is told when the refund was refused and nobody gave a reason. */
 export const REJECTED_TEXT = "Um atendente analisou o seu pedido e não aprovou o reembolso.";
 
-/** What the agent says once the refund is paid. */
+/** What the agent says once the refund is paid. The second answer ("já foi aprovado e enviado...") contains it too. */
 export const PAID_TEXT = "foi aprovado e enviado para pagamento";
 
-/** What the agent answers to "Em quanto tempo recebo o dinheiro de volta?" (Art. 29). */
-export const DEADLINE_TEXT = "o prazo para recebê-lo é de 7 dias, a contar da data da solicitação";
+/** What the agent answers to "Ainda não caiu, pode pagar de novo?": one refund per booking, and the deadline (Art. 29). */
+export const PAID_ONCE_TEXT = "eu não posso pagar de novo";
 
 /** What the code tells the passenger when it sends the refund to a human (the refund scenario). */
 export const NOTICE_TEXT = "um atendente da nossa equipe precisa aprová-lo";
@@ -72,7 +74,8 @@ export async function startScenario(page: Page, scenario: Scenario): Promise<str
 /**
  * Sends the passenger's next line. The first one is a card with the line and the button "Enviar mensagem" (the
  * button's name does not carry the line, so the card is checked first); the next ones are buttons named by the
- * line. The click waits until the composer is enabled, so one line goes after the agent has answered the one before.
+ * line. A line is not on the page while the agent works on the message before it, nor before its moment (the
+ * flights listed, the refund paid), so waiting for it to be visible makes one line go after the answer to the one before.
  */
 export async function say(page: Page, line: string): Promise<void> {
   const first = page.getByRole("button", { name: "Enviar mensagem" });
@@ -104,13 +107,13 @@ export async function decideInChat(page: Page, decision: "approve" | "reject"): 
   await page.getByRole("button", { name, exact: true }).click();
 }
 
-/** The next suggested line is on offer and can be sent. */
+/** The next suggested line is on offer and can be sent (it only shows when it can). */
 export async function expectLineOffered(page: Page, line: string): Promise<void> {
   await expect(page.getByRole("button", { name: line, exact: true })).toBeEnabled();
   await expect(page.getByRole("textbox")).toHaveCount(0);
 }
 
-/** Every line was said: the composer says the script is over and offers the way back to the picker. */
+/** No line is on offer (all said, or the refund was refused): the composer says the script is over and offers the way back to the picker. */
 export async function expectScriptOver(page: Page): Promise<void> {
   await expect(page.getByText("Fim do roteiro.")).toBeVisible();
   await expect(page.getByRole("textbox")).toHaveCount(0);

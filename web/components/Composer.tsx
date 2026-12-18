@@ -51,13 +51,13 @@ export function Composer({
 
   return (
     <div>
-      {!waiting && suggestion !== null && (
+      {/* The line shows only when it can be sent: not while a human decides, not while the agent works. */}
+      {!disabled && suggestion !== null && (
         <div className="mb-2.5 flex flex-wrap gap-2">
           <button
             type="button"
-            disabled={disabled}
             onClick={() => sendSuggestion(suggestion)}
-            className="cursor-pointer rounded-full border border-borda bg-superficie px-3.5 py-[7px] text-left text-[14px] hover:border-tinta disabled:cursor-not-allowed disabled:opacity-60"
+            className="cursor-pointer rounded-full border border-borda bg-superficie px-3.5 py-[7px] text-left text-[14px] hover:border-tinta"
           >
             {suggestion}
           </button>
