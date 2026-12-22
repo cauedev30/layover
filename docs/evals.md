@@ -81,6 +81,10 @@ has not arrived: the agent must not promise to forward the case or open a ticket
 (a cancelled flight and no request: the agent lists the art. 21 options and asks, without rebooking or refunding on
 its own). The existing `reac-cancelado` now also requires saying that the passenger may choose the refund instead.
 
+One case comes from a check of the live demo on 2026-12-21: `info-atraso-40min` asks, after a refund is refused for a
+40-minute delay, whether the passenger has any right at all. The agent answered "Sim" and then said there was none yet.
+The judge reads the answers of every turn joined in one text, so the fact names the question it is about.
+
 ## The fixed clock
 
 Every case is relative to one clock, `EVAL_NOW` = 2026-12-10 15:00 in `America/Sao_Paulo`, a constant in
