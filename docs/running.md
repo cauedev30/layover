@@ -18,7 +18,7 @@ uv run python -m layover.agent.demo --scenario delay-40min
 | Scenario | What happens |
 |---|---|
 | `delay-5h` | A 5-hour delay. The first line already asks for the money back; the refund is above the limit, so the graph **pauses**; `--decision approve` (default) or `reject` is the human's answer, and the graph resumes. The second line, "Ainda não caiu, pode pagar de novo?", shows only after the refund is paid: the agent asks for it again, the system refuses (one refund per booking) and the answer gives the deadline (Art. 29). After a rejection it never shows |
-| `cancelled` | A cancelled flight. The agent lists free alternatives and rebooks on the first one. The second line, "Pode ser o primeiro voo.", shows only after the list of flights |
+| `cancelled` | A cancelled flight. The agent lists free alternatives and rebooks on the first one. The second line, "Quero o primeiro voo disponível.", shows right after the first answer, until the booking is changed |
 | `withdrawal-24h` | A purchase made 20 hours ago. The first line is the request; the refund is below the limit and is paid without a human. The second line, "Ainda não caiu, pode pagar de novo?", shows after the refund, as in `delay-5h` |
 | `delay-40min` | A 40-minute delay. The system denies the refund and the agent explains the right to information |
 

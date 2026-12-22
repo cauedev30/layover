@@ -41,7 +41,6 @@ from layover.agent.nodes import RUN_DEADLINE
 from layover.agent.scripted import ScriptedChatModel
 from layover.agent.scripts import SCENARIO_SCRIPTS
 from layover.agent.steps import STEPS, ApprovalStep, ModelStep, PolicyStep, RefundStep, ToolStep
-from layover.agent.tools import flights_were_listed
 from layover.citations import extract_articles
 from layover.config import Mode, Settings
 from layover.domain.models import Booking
@@ -559,12 +558,7 @@ class ConversationService:
                 if status == "awaiting_approval" and pending
                 else None
             ),
-            suggested_messages=due_suggestions(
-                conversation.scenario_id,
-                said,
-                current.status,
-                flights_listed=flights_were_listed(state.get("messages", [])),
-            ),
+            suggested_messages=due_suggestions(conversation.scenario_id, said, current.status),
             usage=UsageView(
                 input_tokens=input_tokens,
                 output_tokens=output_tokens,

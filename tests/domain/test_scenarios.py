@@ -54,7 +54,7 @@ def test_scenarios_have_portuguese_texts_and_two_passenger_lines():
             "cancelled",
             (
                 ("Cancelaram meu voo, preciso chegar a Porto Alegre.", When.START),
-                ("Pode ser o primeiro voo.", When.FLIGHTS_LISTED),
+                ("Quero o primeiro voo disponível.", When.BOOKING_OPEN),
             ),
         ),
         (
@@ -101,17 +101,17 @@ def test_every_scenario_has_one_when_per_line():
         assert len(suggestions_of(scenario.id)) == len(scenario.suggested_messages)
 
 
-def _due(scenario_id, said, status=BookingStatus.CONFIRMED, flights_listed=False):
+def _due(scenario_id, said, status=BookingStatus.CONFIRMED):
     """`said` lines of the script, in order, were sent by the passenger."""
     sent = [line.text for line in suggestions_of(scenario_id)[:said]]
-    return due_suggestions(scenario_id, sent, status, flights_listed=flights_listed)
+    return due_suggestions(scenario_id, sent, status)
 
 
 def test_free_text_does_not_use_up_a_suggested_line():
-    second = "Pode ser o primeiro voo."
+    second = "Quero o primeiro voo disponível."
     sent = ["Cancelaram meu voo, preciso chegar a Porto Alegre.", "Mostre os voos, por favor."]
 
-    due = due_suggestions("cancelled", sent, BookingStatus.CONFIRMED, flights_listed=True)
+    due = due_suggestions("cancelled", sent, BookingStatus.CONFIRMED)
 
     assert due == [second]
 
@@ -119,25 +119,21 @@ def test_free_text_does_not_use_up_a_suggested_line():
 def test_the_texts_the_passenger_sent_are_compared_trimmed():
     first = suggestions_of("delay-40min")[0].text
 
-    due = due_suggestions(
-        "delay-40min", [f"  {first}\n"], BookingStatus.CONFIRMED, flights_listed=False
-    )
+    due = due_suggestions("delay-40min", [f"  {first}\n"], BookingStatus.CONFIRMED)
 
     assert due == ["Tenho direito a alguma coisa por esse atraso?"]
 
 
 def test_an_empty_conversation_still_offers_the_opener():
     for scenario in list_scenarios():
-        due = due_suggestions(scenario.id, [], BookingStatus.CONFIRMED, flights_listed=False)
+        due = due_suggestions(scenario.id, [], BookingStatus.CONFIRMED)
 
         assert due == [scenario.suggested_messages[0]]
 
 
 def test_any_first_message_counts_as_the_opener_so_it_is_never_offered_again():
     for scenario in list_scenarios():
-        due = due_suggestions(
-            scenario.id, ["Com as minhas palavras."], BookingStatus.CONFIRMED, flights_listed=False
-        )
+        due = due_suggestions(scenario.id, ["Com as minhas palavras."], BookingStatus.CONFIRMED)
 
         assert scenario.suggested_messages[0] not in due
 
@@ -147,18 +143,17 @@ def test_cancelled_offers_the_second_line_after_an_opening_in_free_text():
         "cancelled",
         ["meu voo foi cancelado, e agora?"],
         BookingStatus.CONFIRMED,
-        flights_listed=True,
     )
 
-    assert due == ["Pode ser o primeiro voo."]
+    assert due == ["Quero o primeiro voo disponível."]
 
 
 @pytest.mark.parametrize("scenario_id", ["delay-5h", "withdrawal-24h"])
 def test_the_refund_second_line_is_offered_after_an_opening_in_free_text(scenario_id):
     said = ["Quero meu dinheiro de volta."]
 
-    waiting = due_suggestions(scenario_id, said, BookingStatus.CONFIRMED, flights_listed=False)
-    paid = due_suggestions(scenario_id, said, BookingStatus.REFUNDED, flights_listed=False)
+    waiting = due_suggestions(scenario_id, said, BookingStatus.CONFIRMED)
+    paid = due_suggestions(scenario_id, said, BookingStatus.REFUNDED)
 
     assert waiting == []
     assert paid == ["Ainda não caiu, pode pagar de novo?"]
@@ -169,13 +164,13 @@ def test_the_opening_line_shows_from_the_start_and_only_the_next_line_ever_shows
         assert _due(scenario.id, 0) == [scenario.suggested_messages[0]]
 
 
-def test_the_cancelled_second_line_waits_for_a_flight_list_and_goes_when_rebooked():
-    second = "Pode ser o primeiro voo."
+def test_the_cancelled_second_line_shows_while_the_booking_is_open():
+    second = "Quero o primeiro voo disponível."
 
-    assert _due("cancelled", 1) == []
-    assert _due("cancelled", 1, flights_listed=True) == [second]
-    assert _due("cancelled", 1, BookingStatus.REBOOKED, flights_listed=True) == []
-    assert _due("cancelled", 2, flights_listed=True) == []
+    assert _due("cancelled", 1) == [second]
+    assert _due("cancelled", 1, BookingStatus.REBOOKED) == []
+    assert _due("cancelled", 1, BookingStatus.REFUNDED) == []
+    assert _due("cancelled", 2) == []
 
 
 @pytest.mark.parametrize("scenario_id", ["delay-5h", "withdrawal-24h"])

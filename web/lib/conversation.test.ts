@@ -137,10 +137,10 @@ describe("nextSuggestion", () => {
   it("shows the line the API sends after an opening in the passenger's own words", () => {
     // The API sends only the due line, and never the opener once anything was said.
     const view = conversation({
-      suggested_messages: ["Pode ser o primeiro voo."],
+      suggested_messages: ["Quero o primeiro voo disponível."],
       messages: [said("meu voo foi cancelado, e agora?")],
     });
-    expect(nextSuggestion(view)).toBe("Pode ser o primeiro voo.");
+    expect(nextSuggestion(view)).toBe("Quero o primeiro voo disponível.");
   });
 
   it("is null when every line was sent or there are none", () => {

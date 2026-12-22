@@ -49,7 +49,6 @@ from layover.agent.tools import (
     REFUND_EXECUTED,
     REFUND_FAILED,
     REFUND_REJECTED,
-    flights_were_listed,
     format_brl,
 )
 from layover.bootstrap import bootstrap
@@ -286,8 +285,7 @@ def _offered(scenario_id: str, line: str, state: dict) -> bool:
     """Whether the passenger's `line` is on offer now, from the graph's state."""
     status = BookingStatus(state["booking"]["status"])
     said = [m.text for m in state["messages"] if isinstance(m, HumanMessage)]
-    flights_listed = flights_were_listed(state["messages"])
-    return line in due_suggestions(scenario_id, said, status, flights_listed=flights_listed)
+    return line in due_suggestions(scenario_id, said, status)
 
 
 def _call_lines(call: str, args: dict, result: str | None) -> list[str]:
