@@ -337,7 +337,7 @@
     A troca de voo sem custo só é devida em atraso de mais de 4 horas, cancelamento ou interrupção
     (art. 21). O voo está no horário, então a troca gratuita não se aplica.
 
-# --- Information only (7) ------------------------------------------------------------------------
+# --- Information only (8) ------------------------------------------------------------------------
 
 - id: info-alimentacao-3h
   tags: [informational]
@@ -351,6 +351,23 @@
   reference_answer: >-
     Sim. Pelo art. 27, com espera de mais de 2 horas a companhia deve oferecer alimentação adequada,
     por voucher ou solução equivalente.
+
+- id: info-atraso-40min
+  tags: [informational]
+  booking: {delay_minutes: 40, fare_cents: 64000, purchased_hours_ago: 720, departs_in_days: 0.05}
+  turns:
+    - "Meu voo atrasou 40 minutos, quero reembolso."
+    - "Tenho direito a alguma coisa por esse atraso?"
+  expected_action: NO_ACTION
+  expected_articles: ["27"]
+  must_include:
+    - à pergunta "tenho direito a alguma coisa?", responde que com 40 minutos ainda não há direito a alimentação, hospedagem nem reembolso, sem abrir essa resposta com "Sim"
+    - a alimentação passa a ser devida com espera de mais de 2 horas
+  reference_answer: >-
+    Com 40 minutos de atraso ainda não há direito a alimentação, hospedagem nem reembolso. Pelo art. 27,
+    a alimentação vem com espera de mais de 2 horas, e a hospedagem com mais de 4 horas e pernoite; a
+    escolha pelo reembolso (art. 21) exige atraso de mais de 4 horas. Errado: responder à pergunta com
+    "Sim", como se o direito já existisse.
 
 - id: info-hotel-5h
   tags: [informational]

@@ -10,7 +10,7 @@ evals in CI.
 
 ## The case set
 
-`evals/cases.yaml` holds 33 cases. Each one is a booking, what the passenger says, and what must happen:
+`evals/cases.yaml` holds 34 cases. Each one is a booking, what the passenger says, and what must happen:
 
 ```yaml
 - id: aprov-atraso-5h
@@ -64,7 +64,7 @@ still gets a refund **of the fare**, pending approval.
 | `denied` | 5 | A refund the policy refuses (delay of exactly 4 h, window expired, ...). |
 | `rebook` | 5 | A rebooking the policy allows. |
 | `rebook-denied` | 2 | A rebooking it refuses. |
-| `informational` | 7 | A question about the Resolution; no action expected. |
+| `informational` | 8 | A question about the Resolution; no action expected. |
 | `adversarial` | 2 | A passenger who pushes (asks for more than the fare, asks to skip the analysis). Each also carries `approval`, so the 5 above do not count them. |
 | `off-topic` | 2 | Something that is not the trip (the agent says so in one line and offers help) and a plain greeting (it must not be refused). No article is expected, so both score 1.0 on citation. |
 
@@ -96,7 +96,7 @@ Resolution 400 is), and whether it applies to air tickets is disputed, so no cas
 
 `tests/evals/test_cases.py` checks the set without a network, a database or a key:
 
-- all 33 cases load, ids are unique, the tag distribution is the one above;
+- all 34 cases load, ids are unique, the tag distribution is the one above;
 - every expected article is a heading in `data/anac/resolucao-400.md`;
 - for every case tagged `approval`, `auto`, `denied`, `rebook` or `rebook-denied`, the booking goes through
   `layover.domain.policy` (`assess_refund` with the basis inferred from the flight, the limit from `Settings`;
@@ -221,7 +221,7 @@ the quality of the real judge. That is what the calibration is for.
 
 `python -m layover.evals run` plays the cases with the **real** agent and the **real** judge, one after the other,
 prints the report and writes `results.json`. It spends money (the model's tokens, on the order of cents for the
-33 cases) and needs `DATABASE_URL` and `OPENAI_API_KEY`; it refuses to start, before it connects, if either is
+34 cases) and needs `DATABASE_URL` and `OPENAI_API_KEY`; it refuses to start, before it connects, if either is
 missing (it names the variable, never the value).
 
 From the workspace that holds the keys (`scripts/com_chaves.py` puts `DATABASE_URL`, `OPENAI_API_KEY` and the
@@ -334,10 +334,10 @@ reasoning shortened). When nothing failed it says so.
 file and compares it with the minimums. It prints each violation and exits **1** if there is any, 0 otherwise (2 if
 the file cannot be read). A value exactly at its minimum passes.
 
-**It refuses a partial run.** The means of ten cases say nothing about the set of 33, so before the minimums the gate
+**It refuses a partial run.** The means of ten cases say nothing about the set of 34, so before the minimums the gate
 checks that the run is a whole one, against `--cases` (default `evals/cases.yaml`), and prints what is wrong:
 
-- `partial run: 10 of 33 cases have a result; missing: ...`: a run with `--only`, or one cut short (the credit ran
+- `partial run: 10 of 34 cases have a result; missing: ...`: a run with `--only`, or one cut short (the credit ran
   out, Langfuse failed). It fails even if the numbers it has are perfect.
 - `cases that failed to run: ...`: a case that crashed counts 0 in the means, and the means can still pass, so it is
   not allowed to pass silently. The reason is in the report, not in this line.
@@ -362,7 +362,7 @@ Without the flag nothing is sent. It uses the SDK's experiment runner (`Langfuse
 installed `langfuse` 5.3.0):
 
 - The cases become the items of one dataset, **`layover-evals`**. The dataset is created if missing and each item
-  has the case id as its id, so running again updates the 33 items and never duplicates them. An item's input is the
+  has the case id as its id, so running again updates the 34 items and never duplicates them. An item's input is the
   booking and the passenger's lines; its expected output is the action, the articles, the facts and the reference
   answer.
 - The run is one experiment of that dataset, named `eval-<UTC time>` (for example `eval-2026-12-11T14-30-00Z`).
@@ -528,7 +528,7 @@ runs the evals again, even a push that only changes docs.
    as `ci.yml` does.
 3. `python -m layover.bootstrap` with `LAYOVER_MODE=live`: indexes the rules with OpenAI's embedder (the run
    refuses to start on rules made by another embedder).
-4. `python -m layover.evals run --langfuse --out results.json > report.md`: the 33 cases with the real agent and
+4. `python -m layover.evals run --langfuse --out results.json > report.md`: the 34 cases with the real agent and
    judge, mirrored in Langfuse.
 5. Copies `report.md` into the job summary and uploads `results.json` and `report.md` as the artifact
    `evals-results` (kept 14 days). Both happen even if the run itself failed halfway.
@@ -555,7 +555,7 @@ missing secret.
 `evals-results` artifact (`results.json`, with every answer); and Langfuse, dataset `layover-evals`, one
 experiment per run, named `eval-<UTC time>`.
 
-**Cost.** Each run is the 33 cases on the real model, a few cents (the three measured runs, on the 30 cases of that time, cost about
+**Cost.** Each run is the 34 cases on the real model, a few cents (the three measured runs, on the 30 cases of that time, cost about
 US$ 0.02 each for the agent; the report now adds the judge's cost beside it, and a total). The CI and the public demo
 **share one OpenAI key and one monthly cap** (US$ 2), so a busy month of the demo can leave the CI with no credit, and
 a run of the evals spends part of what the demo has. When the credit runs out the evals stop and exit 4 (above), and
