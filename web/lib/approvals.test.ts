@@ -4,7 +4,7 @@ import {
   DECIDED_LIMIT,
   decidedByHuman,
   decisionLabel,
-  oldestFirst,
+  newestFirst,
   shortConversationCode,
 } from "./approvals";
 
@@ -72,13 +72,13 @@ describe("decidedByHuman", () => {
   });
 });
 
-describe("oldestFirst", () => {
+describe("newestFirst", () => {
   it("orders by the time of the request", () => {
     const list = [
-      approval({ id: "late", created_at: "2026-12-07T18:00:00Z" }),
       approval({ id: "early", created_at: "2026-12-07T17:00:00Z" }),
+      approval({ id: "late", created_at: "2026-12-07T18:00:00Z" }),
     ];
-    expect(oldestFirst(list).map((r) => r.id)).toEqual(["early", "late"]);
+    expect(newestFirst(list).map((r) => r.id)).toEqual(["late", "early"]);
   });
 });
 

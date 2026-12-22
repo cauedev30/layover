@@ -81,7 +81,7 @@ export function ApprovalCard({
           <span className="sr-only">(abre em nova aba)</span>
         </Link>
         <label htmlFor={noteId} className="sr-only">
-          Motivo para o passageiro (opcional)
+          Motivo exibido no chat (opcional)
         </label>
         <input
           id={noteId}
@@ -90,7 +90,7 @@ export function ApprovalCard({
           maxLength={500} // the API refuses a longer one
           autoComplete="off"
           disabled={deciding}
-          placeholder="Motivo para o passageiro (opcional)" // a refusal shows it in the chat
+          placeholder="Motivo exibido no chat (opcional)" // a refusal shows it in the chat
           onChange={(event) => setNote(event.target.value)}
           className="min-w-0 flex-[1_1_260px] rounded-controle border border-borda bg-superficie px-3.5 py-[11px] text-tinta placeholder:text-tinta-2 focus:border-tinta disabled:bg-[#F4F6F8]"
         />

@@ -74,8 +74,8 @@ afterEach(() => {
 describe("useApprovals loading and polling", () => {
   it("loads one list and derives the waiting and the decided requests from it", async () => {
     server.all = [
-      approval({ id: "late", created_at: "2026-12-07T18:00:00Z" }),
       approval({ id: "early" }),
+      approval({ id: "late", created_at: "2026-12-07T18:00:00Z" }),
       approval({ id: "done", status: "REJECTED", decided_at: "2026-12-07T16:05:00Z" }),
       approval({ id: "auto", status: "AUTO_APPROVED" }),
     ];
@@ -86,7 +86,7 @@ describe("useApprovals loading and polling", () => {
     expect(listMock).toHaveBeenCalledTimes(1);
     expect(listMock).toHaveBeenCalledWith();
     expect(result.current.loaded).toBe(true);
-    expect(result.current.pending.map((r) => r.id)).toEqual(["early", "late"]);
+    expect(result.current.pending.map((r) => r.id)).toEqual(["late", "early"]);
     expect(result.current.decided.map((r) => r.id)).toEqual(["done"]);
     expect(result.current.error).toBeNull();
   });

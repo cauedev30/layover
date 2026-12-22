@@ -35,6 +35,13 @@ describe("ApprovalCard", () => {
     expect(container.textContent).not.toContain("Pedido às");
   });
 
+  it("names the reason field without saying who the passenger is, and says it shows in the chat", () => {
+    render(<ApprovalCard request={request} deciding={false} onDecide={() => {}} />);
+
+    const field = screen.getByLabelText("Motivo exibido no chat (opcional)");
+    expect(field.getAttribute("placeholder")).toBe("Motivo exibido no chat (opcional)");
+  });
+
   it("shows the short conversation code next to the booking code, in the code font", () => {
     render(<ApprovalCard request={request} deciding={false} onDecide={() => {}} />);
 

@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { decide as decideRequest, describeError, listApprovals } from "./api";
 import type { ApprovalView } from "./api";
-import { decidedByHuman, oldestFirst } from "./approvals";
+import { decidedByHuman, newestFirst } from "./approvals";
 import { pollWhileVisible } from "./pollWhileVisible";
 import { useWaking } from "./useWaking";
 
@@ -56,7 +56,7 @@ export function useApprovals() {
             if (!alive.current) return;
             if (again.current) continue; // a fresher answer is already on its way
             const waiting = all.filter((request) => request.status === "PENDING");
-            setPending(oldestFirst(waiting));
+            setPending(newestFirst(waiting));
             setDecided(decidedByHuman(all));
             setLoaded(true);
             setLoadError(null);
