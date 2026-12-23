@@ -59,6 +59,7 @@ from layover.agent.tools import (
 from layover.citations import extract_articles
 from layover.domain.models import Booking, BookingStatus
 from layover.domain.policy import (
+    ART_DISRUPTION,
     ART_REBOOKING,
     BOARDING_DATE_TZ,
     REFUND_DEADLINE_DAYS,
@@ -260,6 +261,27 @@ def approval_notice(basis: RefundBasis, article: str, amount_cents: int) -> str:
     """
     right = _RIGHT_BY_BASIS[basis].format(art=article)
     return f"{right} {_APPROVAL_WAIT.format(amount=format_brl(amount_cents))}"
+
+
+def _refusal_answer(state: AgentState) -> str | None:
+    """What the passenger reads when a human refused the refund, or None when that is not the case.
+
+    The code writes it, not the model, and the note goes in as the human wrote it. The model read
+    `REFUND_REJECTED: <note>` as a call that failed ("Não consegui solicitar o reembolso", of a
+    request that was made and refused) and dropped a note it did not take for a reason, although
+    the form says the note is shown in the chat. Without a note it says nothing about a reason.
+    When the flight itself gives the choice of art. 21, the rebooking is still open and is named.
+    """
+    last = state["messages"][-1]
+    if not isinstance(last, ToolMessage) or not last.text.startswith(REFUND_REJECTED):
+        return None
+    note = last.text.removeprefix(f"{REFUND_REJECTED}: ")
+    text = "Um atendente analisou o seu pedido e não aprovou o reembolso."
+    if note != NO_REASON_GIVEN:
+        text += f" Motivo informado: {note}"
+    if choice_article(Booking.model_validate(state["booking"])) is not None:
+        text += f"\nO {ART_DISRUPTION} da Resolução 400 também prevê a reacomodação em outro voo."
+    return text
 
 
 def _with_notice(reply: AIMessage, notice: str) -> AIMessage:
@@ -484,6 +506,10 @@ def make_nodes(deps: Deps) -> dict[str, Node]:
     model = deps.model.bind_tools(TOOL_SCHEMAS, parallel_tool_calls=False)
 
     def agent(state: AgentState, config: RunnableConfig) -> dict[str, Any]:
+        # A refusal needs no model: it is said even past the deadline or with the credit gone.
+        refusal = _refusal_answer(state)
+        if refusal is not None:
+            return {"messages": [AIMessage(content=refusal)]}
         # Past the deadline the turn ends the way it ends at the call limit: with the apology.
         turn = current_turn(state)
         if _model_calls_this_turn(state) >= MAX_MODEL_CALLS_PER_TURN or _past_deadline(
@@ -773,6 +799,7 @@ def make_nodes(deps: Deps) -> dict[str, Node]:
         answer = interrupt({"request_id": pending["request_id"]})
         approved = answer["approved"]
         note = answer.get("note")
+        reason = (note or "").strip() or NO_REASON_GIVEN
         step = ApprovalStep(
             turn=current_turn(state),
             duration_ms=elapsed_ms(started),
@@ -783,7 +810,7 @@ def make_nodes(deps: Deps) -> dict[str, Node]:
         if approved:
             return {"steps": dump(step)}
         message = ToolMessage(
-            content=f"{REFUND_REJECTED}: {note or NO_REASON_GIVEN}",
+            content=f"{REFUND_REJECTED}: {reason}",
             tool_call_id=pending["tool_call_id"],
             name=REQUEST_REFUND,
         )

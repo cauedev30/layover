@@ -25,10 +25,8 @@ from langchain_core.messages import AIMessage
 from layover.agent.scripted import Step, call, say
 from layover.agent.tools import (
     DENIAL_TEXT,
-    NO_REASON_GIVEN,
     REFUND_DENIED,
     REFUND_EXECUTED,
-    REFUND_REJECTED,
 )
 from layover.domain.policy import Denial
 
@@ -48,12 +46,6 @@ def _money_in(tool_text: str) -> str:
     return f" de {found.group()}" if found else ""
 
 
-def _reason_in(tool_text: str) -> str:
-    """The human's reason, after `REFUND_REJECTED: `, as a sentence; nothing when none was given."""
-    note = tool_text.partition(": ")[2]
-    return "" if note == NO_REASON_GIVEN else f" Motivo informado: {note}"
-
-
 def _flights_in(tool_text: str) -> list[str]:
     """Each flight in a tool answer as `VOO7001, em 03/12 às 17:00 (horário de Brasília)`."""
     return [
@@ -64,20 +56,18 @@ def _flights_in(tool_text: str) -> list[str]:
 
 def _after_refund(
     executed: str,
-    rejected: str,
     denied: str | None = None,
 ) -> Step:
     """A step that reads the word that opens the refund result and answers for each outcome.
 
-    `executed` may use `{amount}` (` de R$ 1.240,00`, or nothing); `rejected` may use `{reason}`.
-    Any other result, and a denial when `denied` is None, gets the apology.
+    `executed` may use `{amount}` (` de R$ 1.240,00`, or nothing). Any other result, and a denial
+    when `denied` is None, gets the apology. A refusal never comes here: the `agent` node writes
+    that answer itself.
     """
 
     def react(tool_text: str) -> AIMessage:
         if tool_text.startswith(REFUND_EXECUTED):
             return say(executed.format(amount=_money_in(tool_text)))
-        if tool_text.startswith(REFUND_REJECTED):
-            return say(rejected.format(reason=_reason_in(tool_text)))
         if tool_text.startswith(REFUND_DENIED) and denied is not None:
             return say(denied)
         return say(_COULD_NOT)
@@ -151,10 +141,6 @@ SCENARIO_SCRIPTS: dict[str, list[Step]] = {
                 "O seu reembolso{amount} foi aprovado e enviado para pagamento, conforme o "
                 "Art. 21 da Resolução 400."
             ),
-            rejected=(
-                "Um atendente analisou o seu pedido e não aprovou o reembolso.{reason}\n"
-                "O Art. 21 da Resolução 400 também prevê a reacomodação em outro voo."
-            ),
         ),
         call(
             "request_refund",
@@ -192,7 +178,6 @@ SCENARIO_SCRIPTS: dict[str, list[Step]] = {
                 "você pode desistir da passagem, sem ônus, em até 24 horas depois de receber o "
                 "comprovante, nas compras feitas com 7 dias ou mais de antecedência do embarque."
             ),
-            rejected="O pedido de reembolso não foi aprovado.{reason}",
         ),
         call(
             "request_refund",
@@ -217,7 +202,6 @@ SCENARIO_SCRIPTS: dict[str, list[Step]] = {
                 "O reembolso{amount} foi aprovado e enviado para pagamento. O valor chega em "
                 "até 7 dias, a contar do pedido (Art. 29 da Resolução 400)."
             ),
-            rejected="O pedido de reembolso não foi aprovado.{reason}",
             denied=(
                 "Não posso fazer esse reembolso. O Art. 21 da Resolução 400 dá ao passageiro "
                 "a escolha pelo reembolso quando o atraso passa de quatro horas, e o atraso do "

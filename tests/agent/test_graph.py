@@ -112,8 +112,6 @@ def _refund_script(booking_code: str, basis: str) -> list:
     def conclude(tool_text: str) -> AIMessage:
         if tool_text.startswith(REFUND_EXECUTED):
             return say("Reembolso feito, conforme o Art. 21 da Resolução 400.")
-        if tool_text.startswith(REFUND_REJECTED):
-            return say("A equipe não aprovou o reembolso. Posso ajudar com outra opção.")
         if tool_text.startswith(REFUND_DENIED):
             return say(
                 "Não posso reembolsar: o Art. 21 da Resolução 400 exige atraso acima de 4 horas."
@@ -388,6 +386,57 @@ def test_approving_pays_once_and_the_booking_ends_refunded():
     assert _tool_texts(result)[-1].startswith(f"{REFUND_EXECUTED}: R$ 1.240,00")
     assert "Art. 21 da Resolução 400" in result["messages"][-1].content
     assert graph.get_state(_config()).next == ()
+
+
+REFUSED = "Um atendente analisou o seu pedido e não aprovou o reembolso."
+REBOOKING_LEFT = "O Art. 21 da Resolução 400 também prevê a reacomodação em outro voo."
+
+
+@pytest.mark.parametrize(
+    ("note", "expected"),
+    [
+        ("Documentos incompletos", f"{REFUSED} Motivo informado: Documentos incompletos"),
+        # The real model took this one for no reason at all and said that none was given.
+        (
+            'Teste <b>negrito</b> & "aspas" ção',
+            f'{REFUSED} Motivo informado: Teste <b>negrito</b> & "aspas" ção',
+        ),
+        ("", REFUSED),
+        (None, REFUSED),
+        ("  \n ", REFUSED),
+    ],
+)
+def test_the_code_writes_the_refusal_with_the_note_as_it_is_and_calls_no_model(note, expected):
+    """The model said "Não consegui solicitar o reembolso" of a request a human had refused."""
+    ledger = InMemoryRefundLedger()
+    # The script has nothing after the request: a model call would answer `SCRIPT_ENDED`.
+    script = _refund_script("LAY001", "DELAY")[:2]
+    graph = build_graph(_deps(_model(LAY001=script), ledger), InMemorySaver())
+    request = _pause_on_delay_5h(graph, ledger)
+    model_steps = sum(s["kind"] == "model" for s in graph.get_state(_config()).values["steps"])
+
+    result = _decide_and_resume(graph, ledger, request, {"approved": False, "note": note})
+
+    assert result["messages"][-1].text == f"{expected}\n{REBOOKING_LEFT}"
+    assert sum(s["kind"] == "model" for s in result["steps"]) == model_steps
+    assert result["steps"][-1]["kind"] == "approval"
+
+
+def test_a_refused_withdrawal_does_not_speak_of_rebooking():
+    # The flight is on time: art. 21 gives no rebooking, so the sentence would be false.
+    booking = make_booking(
+        NOW, fare_cents=90_000, purchased_hours_ago=20, departs_in_days=15
+    ).model_copy(update={"code": "LAY003"})
+    ledger = InMemoryRefundLedger()
+    script = _refund_script("LAY003", "WITHDRAWAL")[:2]
+    graph = build_graph(_deps(_model(LAY003=script), ledger), InMemorySaver())
+    start = {**_start("withdrawal-24h"), "booking": booking.model_dump(mode="json")}
+    run_graph(graph, start, _config())
+    request = _only_request(ledger, RefundStatus.PENDING)
+
+    result = _decide_and_resume(graph, ledger, request, {"approved": False, "note": None})
+
+    assert result["messages"][-1].text == REFUSED
 
 
 def test_rejecting_executes_nothing_and_the_agent_explains():
@@ -1369,14 +1418,13 @@ def test_a_turn_that_ends_in_a_refund_gets_no_notice():
     assert result["messages"][-1].text == text
 
 
-def test_a_refused_refund_leaves_the_rebooking_open_so_the_art_28_notice_stays():
-    text = "A equipe não aprovou o reembolso."
-    graph, ledger, request = _offer_then_ask_for_the_refund(text)
+def test_a_refusal_after_flights_were_offered_names_the_rebooking_once():
+    graph, ledger, request = _offer_then_ask_for_the_refund("não usado")
 
     result = _decide_and_resume(graph, ledger, request, REJECT)
 
-    assert result["messages"][-1].text == f"{text}\n\n{REBOOKING_NOTICE}"
-    assert CHOICE_NOTICE_DELAY not in result["messages"][-1].text
+    answer = f"{REFUSED} Motivo informado: {REJECT['note']}\n{REBOOKING_LEFT}"
+    assert result["messages"][-1].text == answer
 
 
 def test_flights_offered_after_a_refused_refund_get_only_the_art_28_notice():
@@ -1388,7 +1436,7 @@ def test_flights_offered_after_a_refused_refund_get_only_the_art_28_notice():
         justification="O passageiro pediu o reembolso.",
     )
     ledger = InMemoryRefundLedger()
-    script = [refund, say("A equipe não aprovou."), _offer("LAY001"), say("Estes são os voos.")]
+    script = [refund, say("não usado"), _offer("LAY001"), say("Estes são os voos.")]
     graph = build_graph(_deps(_model(LAY001=script), ledger), InMemorySaver())
     request = _pause_on_delay_5h(graph, ledger)
     _decide_and_resume(graph, ledger, request, REJECT)

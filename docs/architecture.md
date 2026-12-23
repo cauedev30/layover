@@ -259,7 +259,7 @@ still queued then is lost. `docs/observability.md` has the rest.
 Tests and the keyless demo plug a `ScriptedChatModel` into `Deps.model`. `agent/scripts.py` holds one
 script per booking code: the agent's side of each scenario. The passenger's side is the scenario's
 `suggested_messages`, in order. After a refund request the script reads the word that opens the result
-(`REFUND_EXECUTED`, `REFUND_REJECTED`, `REFUND_DENIED`) and answers for each, as a real model would.
+(`REFUND_EXECUTED`, `REFUND_DENIED`) and answers for each, as a real model would; a human's refusal is answered by the code in both modes.
 Amounts and flight times in the answers are copied from what the system returned, never calculated.
 
 The scripts tell the story the real model tells. With the real model the two refund cases are solved on
@@ -365,6 +365,12 @@ change was checked with `demo --live` on `delay-5h`, three runs in a row.
   days to the policy's constants. For a withdrawal the sentence counts the 24 hours "do recebimento do
   comprovante da compra", as Art. 11 does. Why: the first evals (8.5) scored the approval cases 0 on citation and correctness, because the
   last words the passenger read named neither the right nor the article.
+- **The answer to a human's refusal is written by the code, with no model call.** The model read `REFUND_REJECTED: <note>` as a call
+  that failed and told the passenger "Não consegui solicitar o reembolso", of a request that was made and refused (2026-12-23); a note it did not
+  take for a reason (`Teste <b>negrito</b>`) became "não informa o motivo". The `agent` node now answers (`_refusal_answer`): "Um atendente
+  analisou o seu pedido e não aprovou o reembolso.", then "Motivo informado: " with the note exactly as written, or nothing about a
+  reason when there is none, and, on a cancellation or a delay over 4 hours, that art. 21 also gives the rebooking. The page escapes the note, so HTML in
+  it is shown as text. The graph is the same and the turn's last step is the `approval`.
 - **The article of a rebooking, and the passenger's choice, are written by the code too.** The model writes its own search, and when art. 28 does not
   come back it cites only art. 21: the same code scored 0.96 and 0.79 on citation on the same day (2026-12-15). Art. 21 says the airline
   offers rebooking, refund and another transport and the passenger chooses, and the agent listed flights on a cancelled flight without
