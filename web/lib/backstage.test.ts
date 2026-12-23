@@ -727,6 +727,17 @@ describe("rowsOf", () => {
   });
 
   describe("answer and limit rows", () => {
+    it("does not call an answer the message the code dropped before asking the model again", () => {
+      const dropped = model();
+      const rows = rowsOf(turn([dropped, model({ tool_calls: ["request_refund"] }), policy()]), "active");
+      expect(rows.map((row) => row.kind)).toEqual(["answer", "policy"]);
+      expect(rows[0]).toMatchObject({
+        title: "Prometeu o pedido sem fazê-lo",
+        tag: { text: "Código, não IA" },
+        step: dropped,
+      });
+    });
+
     it("makes a row from the model call that answered, with no extra model", () => {
       const answer = model();
       const [row] = rowsOf(turn([answer]), "active");

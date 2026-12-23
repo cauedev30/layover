@@ -8,6 +8,7 @@ again from its first line, so any side effect before `interrupt()` would happen 
 """
 
 import logging
+import re
 import time
 from collections.abc import Callable
 from datetime import datetime, timedelta
@@ -103,6 +104,16 @@ RUN_DEADLINE = "run_deadline"
 # What the model reads when `search_rules` is asked after the deadline (an unanswered tool call
 # breaks the next call).
 DEADLINE_TOOL_TEXT = "Rule search was skipped: the time for this answer ran out."
+
+# What the model reads, once, after a message that only announced the refund (`announces_refund`).
+# The order alone does not protect a passenger who only asked about their rights: the model believed
+# its own promise and refunded 10 of 10 of them (2026-12-23). `asks_for_refund` is what does.
+ACT_OR_ASK_ORDER = (
+    "Sua última mensagem não foi enviada ao passageiro: ela anuncia um pedido de reembolso que "
+    "você não fez. Se o passageiro já pediu ou confirmou o reembolso, chame request_refund agora, "
+    "sem escrever texto. Se ainda falta a confirmação dele, pergunte, sem dizer que vai fazer o "
+    "pedido."
+)
 
 _SCHEMAS: dict[str, type[BaseModel]] = {
     schema.model_config["title"]: schema for schema in TOOL_SCHEMAS
@@ -374,6 +385,90 @@ def _states_the_choice(text: str) -> bool:
     return "21" in extract_articles(text) and any(word in lowered for word in _REFUND_WORDS)
 
 
+# "vou solicitar", "vou solicitá-lo", "vou já pedir": the first person, about to ask for it.
+_PROMISE = re.compile(
+    r"\bvou\s+(?:\w+\s+)?"
+    r"(?:solicit|ped|encaminh|envi|abr|registr|faz)(?:[aei]r\b|[áêí]-l[oa]\b|i-l[oa]\b)"
+)
+# What makes the sentence something else: a refusal, or a promise that waits for the passenger.
+_NOT_A_PROMISE = re.compile(r"\bnão\s+vou\b|\b(?:se|caso|quando|assim que)\b|\bconfirm")
+_SENTENCE_END = re.compile(r"(?<=[.!?])\s+|\n+")
+
+
+def announces_refund(text: str) -> bool:
+    """Whether the message tells the passenger that a refund request is about to be made.
+
+    A message that ends in a question waits for the passenger, so it is not one; neither is a
+    sentence that refuses or that depends on a confirmation. The sentence must name the refund.
+    """
+    lowered = text.lower().strip()
+    if lowered.endswith("?"):
+        return False
+    return any(
+        _PROMISE.search(sentence)
+        and not sentence.endswith("?")
+        and not _NOT_A_PROMISE.search(sentence)
+        and any(word in sentence for word in _REFUND_WORDS)
+        for sentence in _SENTENCE_END.split(lowered)
+    )
+
+
+# The passenger's own request, in the first person: "quero o reembolso", "quero cancelar".
+_REQUEST = re.compile(
+    r"(?<!não )\b(?:quero|queria|gostaria de|prefiro|solicito|peço|exijo)\s+(?:\S+\s+){0,2}?"
+    r"(?:reembols|dinheiro|devolução|devolucao|cancelar\b|desistir\b)"
+)
+# A doubt, a condition or the opposite, in the same sentence.
+_NOT_A_REQUEST = re.compile(
+    r"\b(?:se|caso|quando|saber|entender|pensando em|talvez|dúvida)\b|\bsem (?:cancelar|desistir)\b"
+)
+
+
+def asks_for_refund(text: str) -> bool:
+    """Whether the passenger's message asks for the refund (or to cancel) in so many words.
+
+    Strict on purpose: a question, a doubt or a condition is not a request. When it misses one the
+    turn just ends as it always did; when it accepts too much, a ticket could be refunded that
+    nobody asked to refund.
+    """
+    return any(
+        _REQUEST.search(sentence)
+        and not sentence.rstrip().endswith("?")
+        and not _NOT_A_REQUEST.search(sentence)
+        for sentence in _SENTENCE_END.split(text.lower().strip())
+    )
+
+
+def _passenger_said(state: AgentState) -> str:
+    """The passenger's last message, the one this turn answers."""
+    return next((m.text for m in reversed(state["messages"]) if isinstance(m, HumanMessage)), "")
+
+
+def _promise_to_keep(reply: AIMessage, state: AgentState, turn: int) -> bool:
+    """Whether `reply` would end the turn on a refund it announced and never asked for.
+
+    With reasoning off the model either writes or calls a tool, almost never both, so "vou
+    solicitar agora" ended the turn and nothing happened (4 of 62 runs of the live demo's first
+    line, 2026-12-23). Only when the passenger's own message asks for the refund: the extra call
+    makes the model act, and a small refund is paid with no human. Not when a request was already
+    checked in this turn or refused by a human in this conversation. One extra call per turn: a
+    model step of this turn that asked for no tool did not end it, so it is a promise already
+    dropped.
+    """
+    if reply.tool_calls or refund_was_refused(state):
+        return False
+    if not (announces_refund(reply.text) and asks_for_refund(_passenger_said(state))):
+        return False
+    return not any(
+        step["turn"] == turn
+        and (
+            step["kind"] == "policy"
+            or (step["kind"] == "model" and not step["limited"] and not step["tool_calls"])
+        )
+        for step in state.get("steps", [])
+    )
+
+
 def _choice_or_rebooking_notice(reply: AIMessage, state: AgentState, turn: int) -> str | None:
     """The sentence the answer that ends a turn about rebooking lacks, or None when it lacks none.
 
@@ -505,6 +600,40 @@ def make_nodes(deps: Deps) -> dict[str, Node]:
     """The graph's nodes, by name, closed over the dependencies."""
     model = deps.model.bind_tools(TOOL_SCHEMAS, parallel_tool_calls=False)
 
+    def ask(messages: list[Any], turn: int) -> tuple[AIMessage, ModelStep]:
+        """One model call and its step; `limited` when OpenAI says the credit is over."""
+        started = time.perf_counter()
+        try:
+            reply = model.invoke(messages)
+        except Exception as error:
+            if not is_quota_exhausted(error):
+                raise
+            # An exception that left the graph would cut the run: the conversation would keep steps
+            # left and every later `get` would finish it by calling the model again. So the turn
+            # ends here, like the call limit, with a final answer.
+            logger.warning("OpenAI says the budget is spent (429); ending the turn")
+            deps.on_quota_exhausted()
+            return AIMessage(content=QUOTA_EXHAUSTED_TEXT), ModelStep(
+                turn=turn,
+                duration_ms=elapsed_ms(started),
+                input_tokens=0,
+                output_tokens=0,
+                tool_calls=[],
+                limited=True,
+            )
+        duration_ms = elapsed_ms(started)
+        metadata = reply.usage_metadata or {}
+        asked = [call["name"] for call in reply.tool_calls]
+        asked += [call["name"] or "" for call in reply.invalid_tool_calls]
+        return reply, ModelStep(
+            turn=turn,
+            duration_ms=duration_ms,
+            input_tokens=metadata.get("input_tokens", 0),
+            output_tokens=metadata.get("output_tokens", 0),
+            tool_calls=asked,
+            limited=False,
+        )
+
     def agent(state: AgentState, config: RunnableConfig) -> dict[str, Any]:
         # A refusal needs no model: it is said even past the deadline or with the credit gone.
         refusal = _refusal_answer(state)
@@ -524,45 +653,30 @@ def make_nodes(deps: Deps) -> dict[str, Node]:
                 limited=True,
             )
             return {"messages": [AIMessage(content=TURN_LIMIT_TEXT)], "steps": dump(limited)}
-        system = SystemMessage(content=build_system_prompt(state["booking"]["code"]))
-        started = time.perf_counter()
-        try:
-            reply = model.invoke([system, *state["messages"]])
-        except Exception as error:
-            if not is_quota_exhausted(error):
-                raise
-            # An exception that left the graph would cut the run: the conversation would keep steps
-            # left and every later `get` would finish it by calling the model again. So the turn
-            # ends here, like the call limit, with a final answer.
-            logger.warning("OpenAI says the budget is spent (429); ending the turn")
-            deps.on_quota_exhausted()
-            ended = ModelStep(
-                turn=turn,
-                duration_ms=elapsed_ms(started),
-                input_tokens=0,
-                output_tokens=0,
-                tool_calls=[],
-                limited=True,
-            )
-            return {"messages": [AIMessage(content=QUOTA_EXHAUSTED_TEXT)], "steps": dump(ended)}
-        model_ms = elapsed_ms(started)
-        metadata = reply.usage_metadata or {}
+        history = [
+            SystemMessage(content=build_system_prompt(state["booking"]["code"])),
+            *state["messages"],
+        ]
+        reply, model_step = ask(history, turn)
+        steps: list[Any] = [model_step]
+        if (
+            not reply.invalid_tool_calls
+            and _promise_to_keep(reply, state, turn)
+            and not _past_deadline(deps, config)
+        ):
+            # The dropped message is not kept in the state: the passenger never reads it. Its step
+            # stays, because its tokens were paid.
+            promise = AIMessage(content=reply.text)
+            order = SystemMessage(content=ACT_OR_ASK_ORDER)
+            reply, model_step = ask([*history, promise, order], turn)
+            steps.append(model_step)
         usage = {
-            "input_tokens": metadata.get("input_tokens", 0),
-            "output_tokens": metadata.get("output_tokens", 0),
-            "model_ms": model_ms,
+            "input_tokens": sum(step.input_tokens for step in steps),
+            "output_tokens": sum(step.output_tokens for step in steps),
+            "model_ms": sum(step.duration_ms for step in steps),
         }
-        asked = [call["name"] for call in reply.tool_calls]
-        asked += [call["name"] or "" for call in reply.invalid_tool_calls]
-        model_step = ModelStep(
-            turn=turn,
-            duration_ms=model_ms,
-            input_tokens=usage["input_tokens"],
-            output_tokens=usage["output_tokens"],
-            tool_calls=asked,
-            limited=False,
-        )
-        steps: list[BaseModel] = [model_step]
+        if model_step.limited:
+            return {"messages": [reply], "usage": usage, "steps": dump(*steps)}
         if reply.invalid_tool_calls:
             answers = _broken_call_answers(reply)
             # The node answered every call of the reply itself, so it is the node of their steps:

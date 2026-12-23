@@ -112,7 +112,29 @@ counts the `AIMessage`s since the last `HumanMessage`; at the limit it does not 
 answers with a fixed Portuguese sentence, with no tool call, so the run ends normally and the next
 message starts a new count. A model that keeps calling tools therefore cannot loop (or spend) forever.
 The sentence apologizes, says the service was interrupted and asks the passenger to write again; it
-never says the request failed, because the tenth call may have been a refund that was paid.
+never says the request failed, because the tenth call may have been a refund that was paid. The extra call
+of a dropped promise (below) is the only one outside this count, and a turn has at most one.
+
+### A promise is not an answer
+
+With reasoning off the model either writes or calls a tool, almost never both. So when it wrote "Como você
+pediu o reembolso, vou solicitar agora." the message had no tool call, the turn ended, and no request existed. It
+happened in 4 of 62 runs of the first line of `delay-5h` (2026-12-23), always with that announcement, although the
+prompt forbids it.
+
+The `agent` node now drops such a message and calls the model once more, with an order to act or to ask
+(`ACT_OR_ASK_ORDER`). The passenger never reads the dropped text. Its `model` step stays in the record, because its
+tokens were paid, and the panel shows it as a promise the code dropped. All of these must be true:
+
+- the message announces the refund (`announces_refund`: not a question, not a condition, not a refusal);
+- **the passenger's own message asks for it** (`asks_for_refund`: "quero o reembolso", "quero cancelar");
+- no request was checked in this turn, none was refused by a human in this conversation, and the deadline has not passed.
+
+The second condition is there because of a test, not of caution in the abstract. With the promise put in the history
+on purpose, the extra call opened the request in 30 of 30 runs when the passenger had asked. It also paid a refund in 10
+of 10 when the passenger had only asked about their rights, although the order said not to: the model believes its own
+promise, and below the limit no human stands in between. The check is strict: when it misses a request, the turn ends as it
+did before.
 
 The `get_booking` result also gives the model the current time (from `Deps.clock`, in Brasília time)
 and, for a delayed flight, both the scheduled and the expected departure, so it never has to guess
