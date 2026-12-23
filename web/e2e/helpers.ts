@@ -8,7 +8,7 @@ const API_URL = process.env.E2E_API_URL ?? "http://localhost:8000";
  * two refund cases the first line already is the request (the real model solves them there), so the
  * refund pauses (`refund`) or is paid (`withdrawal`) on line 1, and line 2 asks to be paid again. Line 2
  * is not on offer from the start: it shows once the refund is paid (the two refund cases; after a refusal
- * it never shows) or once the flights were listed (`cancelled`).
+ * it never shows) or right after line 1, while the booking is open (`cancelled`).
  */
 export const SCENARIOS = {
   refund: {
@@ -20,7 +20,7 @@ export const SCENARIOS = {
   },
   cancelled: {
     title: "Voo cancelado",
-    lines: ["Cancelaram meu voo, preciso chegar a Porto Alegre.", "Pode ser o primeiro voo."],
+    lines: ["Cancelaram meu voo, preciso chegar a Porto Alegre.", "Quero o primeiro voo disponível."],
   },
   withdrawal: {
     title: "Arrependimento em 24 horas",
@@ -74,8 +74,8 @@ export async function startScenario(page: Page, scenario: Scenario): Promise<str
 /**
  * Sends the passenger's next line. The first one is a card with the line and the button "Enviar mensagem" (the
  * button's name does not carry the line, so the card is checked first); the next ones are buttons named by the
- * line. A line is not on the page while the agent works on the message before it, nor before its moment (the
- * flights listed, the refund paid), so waiting for it to be visible makes one line go after the answer to the one before.
+ * line. A line is not on the page while the agent works on the message before it, nor before its moment
+ * (the refund paid), so waiting for it to be visible makes one line go after the answer to the one before.
  */
 export async function say(page: Page, line: string): Promise<void> {
   const first = page.getByRole("button", { name: "Enviar mensagem" });

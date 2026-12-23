@@ -12,7 +12,6 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any
 
-from langchain_core.messages import ToolMessage
 from pydantic import BaseModel, ConfigDict, Field
 
 from layover.agent.deps import Deps
@@ -21,9 +20,12 @@ from layover.agent.steps import Passage
 from layover.citations import extract_articles
 from layover.domain.models import Booking, BookingStatus, Flight, FlightStatus
 from layover.domain.policy import (
+    ART_ASSISTANCE,
     ART_DELAY,
     BOARDING_DATE_TZ,
     DELAY_RIGHT_THRESHOLD_MINUTES,
+    FOOD_THRESHOLD_MINUTES,
+    LODGING_THRESHOLD_MINUTES,
     Denial,
     RefundBasis,
     apply_rebooking,
@@ -49,6 +51,12 @@ REBOOKED = "REBOOKED"
 REFUND_REFUSED_SENTENCE = (
     "A refund for this booking was refused by our team in this conversation: do not offer it "
     "again. Rebooking is still possible."
+)
+# What only the model reads when the delay gives no right yet (`_nothing_due_yet`): it used to open
+# the answer with "Sim" and then say there was none.
+NOTHING_DUE_ORDER = (
+    'If the passenger asks whether they have a right to anything, open with "Ainda não", never '
+    'with "Sim", and name what is not due yet: food, lodging and refund.'
 )
 # What follows `REFUND_REJECTED: ` when the human wrote no note.
 NO_REASON_GIVEN = "no reason given"
@@ -247,14 +255,6 @@ def notice_passages(deps: Deps, state: AgentState, notice: str) -> list[Passage]
     return found or None
 
 
-def flights_were_listed(messages: list) -> bool:
-    """Whether a tool result in `messages` is a list of alternative flights (`FLIGHTS_OFFERED`)."""
-    return any(
-        isinstance(message, ToolMessage) and message.text.startswith(FLIGHTS_OFFERED)
-        for message in messages
-    )
-
-
 def refund_was_refused(state: AgentState) -> bool:
     """Whether a human refused a refund in this conversation, in any turn."""
     return any(
@@ -291,18 +291,42 @@ def _choice_sentence(booking: Booking, state: AgentState) -> str | None:
     return None
 
 
+def _nothing_due_yet(booking: Booking) -> bool:
+    """Whether the flight is delayed so little that not even the first right (food) exists.
+
+    Said here, for these bookings only, and not in the system prompt: as a rule of the prompt it
+    was read in every conversation and the citations of unrelated cases got worse.
+    """
+    return (
+        booking.status == BookingStatus.CONFIRMED
+        and booking.flight.status == FlightStatus.DELAYED
+        and booking.flight.delay_minutes <= FOOD_THRESHOLD_MINUTES
+    )
+
+
 def get_booking(state: AgentState, args: GetBookingArgs, deps: Deps) -> ToolOutcome:
     booking = booking_for(state, args.booking_code)
     if booking is None:
         return not_found(args.booking_code)
-    choice = _choice_sentence(booking, state)
-    passages = None if choice is None else notice_passages(deps, state, choice)
-    return ToolOutcome(
+    notice = _choice_sentence(booking, state)
+    nothing_due = _nothing_due_yet(booking)
+    if nothing_due:
+        notice = (
+            f"{notice} Nothing is due yet under {ART_ASSISTANCE} either: food requires a wait of "
+            f"more than {FOOD_THRESHOLD_MINUTES // 60} hours, and lodging more than "
+            f"{LODGING_THRESHOLD_MINUTES // 60} hours with an overnight stay."
+        )
+    passages = None if notice is None else notice_passages(deps, state, notice)
+    content = (
         f"Booking {booking.code}, passenger {booking.passenger_name}, status {booking.status}. "
         f"Flight {_describe_flight(booking.flight)}. "
-        + (f"{choice} " if choice else "")
+        + (f"{notice} " if notice else "")
         + f"Fare {format_brl(booking.fare_cents)}, purchased {_local_time(booking.purchased_at)}. "
-        f"Current time: {_local_time(deps.clock())}. Times are Brasília time.",
+        f"Current time: {_local_time(deps.clock())}. Times are Brasília time."
+    )
+    return ToolOutcome(
+        content,
+        for_model=f"{content} {NOTHING_DUE_ORDER}" if nothing_due else None,
         detail=None if passages is None else {"passages": [p.model_dump() for p in passages]},
     )
 

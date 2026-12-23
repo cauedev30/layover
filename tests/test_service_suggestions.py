@@ -74,14 +74,14 @@ def test_every_scenario_offers_its_opening_line_first():
         assert service.start(scenario_id, None).suggested_messages == [lines[0]]
 
 
-def test_cancelled_offers_the_first_flight_only_after_the_flights_were_listed():
-    # A model that says hello and lists nothing: the line "Pode ser o primeiro voo." makes no sense.
-    service = _service({"LAY002": [say("Olá! Como posso ajudar?")]})
+def test_cancelled_offers_the_first_flight_with_or_without_a_list_of_flights():
+    # The real model gives the three options and asks which one before it lists any flight.
+    service = _service({"LAY002": [say("Reacomodação, reembolso ou outro transporte?")]})
     conversation_id = service.start("cancelled", None).id
 
     view = service.send(conversation_id, LINES["cancelled"][0])
 
-    assert view.suggested_messages == []
+    assert view.suggested_messages == [LINES["cancelled"][1]]
 
     listed = _service()
     conversation_id = listed.start("cancelled", None).id
@@ -155,7 +155,7 @@ def test_delay_40min_offers_the_second_line_right_after_the_first_and_then_none(
     assert second.suggested_messages == []
 
 
-def test_cancelled_still_offers_the_first_flight_after_a_free_text_turn_before_the_list():
+def test_cancelled_still_offers_the_first_flight_after_a_free_text_turn():
     # The model asks first and lists the flights only after the passenger's own words.
     script = [
         say("Posso ver os voos para você?"),
@@ -168,7 +168,7 @@ def test_cancelled_still_offers_the_first_flight_after_a_free_text_turn_before_t
     asked = service.send(conversation_id, LINES["cancelled"][0])
     listed = service.send(conversation_id, "Sim, mostre os voos, por favor.")
 
-    assert asked.suggested_messages == []
+    assert asked.suggested_messages == [LINES["cancelled"][1]]
     assert listed.booking.status == "CONFIRMED"
     assert listed.suggested_messages == [LINES["cancelled"][1]]
 

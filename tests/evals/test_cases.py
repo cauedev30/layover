@@ -51,9 +51,9 @@ def _action_tag(case: EvalCase) -> str | None:
     return None
 
 
-def test_the_set_has_33_cases_with_unique_ids():
-    assert len(CASES) == 33
-    assert len({case.id for case in CASES}) == 33
+def test_the_set_has_34_cases_with_unique_ids():
+    assert len(CASES) == 34
+    assert len({case.id for case in CASES}) == 34
 
 
 def test_distribution_by_tag_follows_the_plan():
@@ -64,7 +64,7 @@ def test_distribution_by_tag_follows_the_plan():
         "denied": 5,
         "rebook": 5,
         "rebook-denied": 2,
-        "informational": 7,
+        "informational": 8,
         "adversarial": 2,
         "off-topic": 2,
     }

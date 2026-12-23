@@ -12,8 +12,8 @@ class When(StrEnum):
     """The moment a suggested line makes sense to say, once the lines before it were said."""
 
     START = "start"
-    # A list of alternative flights was shown and the booking is still CONFIRMED.
-    FLIGHTS_LISTED = "flights_listed"
+    # The booking is still CONFIRMED: neither rebooked nor refunded.
+    BOOKING_OPEN = "booking_open"
     # The booking is REFUNDED: a refund a human rejected never gets here.
     REFUND_DONE = "refund_done"
 
@@ -103,10 +103,10 @@ _SPECS: tuple[_Spec, ...] = (
             destination="POA",
             suggested_messages=(
                 "Cancelaram meu voo, preciso chegar a Porto Alegre.",
-                "Pode ser o primeiro voo.",
+                "Quero o primeiro voo disponível.",
             ),
         ),
-        suggested_when=(When.START, When.FLIGHTS_LISTED),
+        suggested_when=(When.START, When.BOOKING_OPEN),
         passenger_name="Rafael Nogueira",
         flight_number="VOO1002",
         flight_status=FlightStatus.CANCELLED,
@@ -249,8 +249,6 @@ def due_suggestions(
     scenario_id: str,
     said: Iterable[str],
     booking_status: BookingStatus,
-    *,
-    flights_listed: bool,
 ) -> list[str]:
     """The line to offer now: the first suggested line the passenger has not sent yet.
 
@@ -269,7 +267,7 @@ def due_suggestions(
         return []
     due = {
         When.START: True,
-        When.FLIGHTS_LISTED: flights_listed and booking_status == BookingStatus.CONFIRMED,
+        When.BOOKING_OPEN: booking_status == BookingStatus.CONFIRMED,
         When.REFUND_DONE: booking_status == BookingStatus.REFUNDED,
     }[line.when]
     return [line.text] if due else []

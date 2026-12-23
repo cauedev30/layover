@@ -121,7 +121,10 @@ what "now" is.
 It also states the art. 21 choice, written by the code from `choice_article`: for a still-CONFIRMED
 booking on a cancelled flight or a delay over 4 hours, "the passenger chooses between rebooking, a
 refund and another means of transport"; for a shorter delay, that it gives no Art. 21 choice (it
-requires more than 4 hours). Once a human has refused a refund in the conversation, the sentence says
+requires more than 4 hours). A delay of up to 2 hours gives no right at all, so the sentence adds that food and
+lodging (Art. 27) are not due yet either, and the model alone reads an order (`NOTHING_DUE_ORDER`, in `for_model`) to
+open the answer with "Ainda não" and not "Sim". This lives in the result and not in the system prompt because a rule
+of the prompt is read in every conversation: there, it lowered the citations of unrelated cases. Once a human has refused a refund in the conversation, the sentence says
 instead that the refund was refused by our team, not to offer it again, and that rebooking is still
 possible. The passage of
 the article is fetched by number and travels with the tool step (`notice_passages`), so the article
@@ -269,10 +272,11 @@ cannot be paid again, with the deadline of Art. 29 (its passage came with the fi
 while the refund waits is a `409 awaiting_approval`, so a client (or `scripts/kill_test.py`) sends only the first
 line to reach the pause.
 
-Each suggested line also has a moment (`When` in `domain/scenarios.py`): `start`, `flights_listed` (a flight list was
-shown and the booking is still `CONFIRMED`) or `refund_done` (the booking is `REFUNDED`). The conversation view's
-`suggested_messages` holds only the next line, and only when its moment has come, so "Pode ser o primeiro voo." waits
-for the list, and after a refund a human rejected the second line never shows (`demo.py` skips it too).
+Each suggested line also has a moment (`When` in `domain/scenarios.py`): `start`, `booking_open` (the booking is
+still `CONFIRMED`, neither rebooked nor refunded) or `refund_done` (the booking is `REFUNDED`). The conversation view's
+`suggested_messages` holds only the next line, and only when its moment has come, so "Quero o primeiro voo
+disponível." goes away once the passenger is rebooked (it makes sense with or without the flights on screen, because the
+real model may ask which option first and list them later), and after a refund a human rejected the second line never shows (`demo.py` skips it too).
 "Next" means the first suggested line whose text the passenger has not sent yet (trimmed), not a count of
 messages: in `live` mode the model may ask first, and the passenger's own words before the moment of a line
 do not use it up (`due_suggestions` takes the texts the passenger sent; the demo does the same). The opener counts as said

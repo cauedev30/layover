@@ -16,9 +16,9 @@ function byTime(a: string, b: string): number {
   return new Date(a).getTime() - new Date(b).getTime();
 }
 
-/** Waiting requests, the one that has waited longest first. */
-export function oldestFirst(requests: readonly ApprovalView[]): ApprovalView[] {
-  return [...requests].sort((a, b) => byTime(a.created_at, b.created_at));
+/** Waiting requests, the latest first: a visitor of the demo finds the request they just made on top. */
+export function newestFirst(requests: readonly ApprovalView[]): ApprovalView[] {
+  return [...requests].sort((a, b) => byTime(b.created_at, a.created_at));
 }
 
 /**

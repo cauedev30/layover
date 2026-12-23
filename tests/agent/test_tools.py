@@ -13,7 +13,6 @@ from layover.agent.scripted import ScriptedChatModel, call, say
 from layover.agent.steps import ApprovalStep, dump
 from layover.agent.tools import (
     DENIAL_TEXT,
-    FLIGHTS_OFFERED,
     HANDLERS,
     REFUND_DENIED,
     REFUND_EXECUTED,
@@ -25,7 +24,6 @@ from layover.agent.tools import (
     ListRebookingOptionsArgs,
     RebookArgs,
     SearchRulesArgs,
-    flights_were_listed,
     for_the_model,
     format_brl,
 )
@@ -169,6 +167,38 @@ def test_get_booking_says_a_delay_up_to_4_hours_gives_no_choice(minutes):
         "(it requires more than 4 hours)." in outcome.content
     )
     assert "the passenger chooses" not in outcome.content
+
+
+_NOT_DUE = (
+    "Nothing is due yet under Art. 27 either: food requires a wait of more than 2 hours, and "
+    "lodging more than 4 hours with an overnight stay."
+)
+
+
+@pytest.mark.parametrize("minutes", [40, 120])
+def test_get_booking_says_nothing_is_due_yet_for_a_delay_up_to_2_hours(minutes):
+    outcome = _lookup(_delayed(minutes))
+
+    assert _NOT_DUE in outcome.content
+    # How to open the answer is an order to the model: the panel shows only the facts.
+    assert "Ainda não" not in outcome.content
+    assert outcome.model_text.startswith(outcome.content)
+    assert 'open with "Ainda não", never with "Sim"' in outcome.model_text
+
+
+@pytest.mark.parametrize("minutes", [121, 180, 240, 300])
+def test_get_booking_does_not_deny_the_assistance_once_the_delay_passes_2_hours(minutes):
+    outcome = _lookup(_delayed(minutes))
+
+    assert "Art. 27" not in outcome.model_text
+    assert outcome.for_model is None
+
+
+def test_the_notice_that_nothing_is_due_yet_asks_for_both_passages():
+    retriever = _OneArticle()
+    _lookup(_delayed(40), replace(_deps(), retriever=retriever))
+
+    assert retriever.asked == ["21", "27"]
 
 
 def test_get_booking_says_nothing_about_the_choice_for_a_flight_on_time():
@@ -610,15 +640,3 @@ def test_the_label_is_not_repeated_when_the_text_opens_with_an_ordinal():
     outcome = _run("search_rules", _state(), SearchRulesArgs(query="condições"), deps)
 
     assert outcome.content == "Art. 1º Estabelecer as condições."
-
-
-def test_flights_were_listed_looks_for_the_list_in_the_tool_messages_only():
-    listed = ToolMessage(
-        content=f"{FLIGHTS_OFFERED} (Brasília time):\n1. VOO7001", tool_call_id="1"
-    )
-    other = ToolMessage(content="Booking LAY002, status CONFIRMED.", tool_call_id="2")
-    said = AIMessage(content=f"{FLIGHTS_OFFERED}: ...")
-
-    assert flights_were_listed([HumanMessage("oi"), other, listed])
-    assert not flights_were_listed([HumanMessage("oi"), other, said])
-    assert not flights_were_listed([])
