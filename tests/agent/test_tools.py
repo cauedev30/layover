@@ -169,6 +169,38 @@ def test_get_booking_says_a_delay_up_to_4_hours_gives_no_choice(minutes):
     assert "the passenger chooses" not in outcome.content
 
 
+_NOT_DUE = (
+    "Nothing is due yet under Art. 27 either: food requires a wait of more than 2 hours, and "
+    "lodging more than 4 hours with an overnight stay."
+)
+
+
+@pytest.mark.parametrize("minutes", [40, 120])
+def test_get_booking_says_nothing_is_due_yet_for_a_delay_up_to_2_hours(minutes):
+    outcome = _lookup(_delayed(minutes))
+
+    assert _NOT_DUE in outcome.content
+    # How to open the answer is an order to the model: the panel shows only the facts.
+    assert "Ainda não" not in outcome.content
+    assert outcome.model_text.startswith(outcome.content)
+    assert 'open with "Ainda não", never with "Sim"' in outcome.model_text
+
+
+@pytest.mark.parametrize("minutes", [121, 180, 240, 300])
+def test_get_booking_does_not_deny_the_assistance_once_the_delay_passes_2_hours(minutes):
+    outcome = _lookup(_delayed(minutes))
+
+    assert "Art. 27" not in outcome.model_text
+    assert outcome.for_model is None
+
+
+def test_the_notice_that_nothing_is_due_yet_asks_for_both_passages():
+    retriever = _OneArticle()
+    _lookup(_delayed(40), replace(_deps(), retriever=retriever))
+
+    assert retriever.asked == ["21", "27"]
+
+
 def test_get_booking_says_nothing_about_the_choice_for_a_flight_on_time():
     outcome = _run("get_booking", _state("withdrawal-24h"), GetBookingArgs(booking_code="LAY003"))
 

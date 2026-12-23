@@ -18,10 +18,15 @@ ART_CANCELLATION = "Art. 21, II"
 ART_DISRUPTION = "Art. 21"
 ART_WITHDRAWAL = "Art. 11"
 ART_WITHDRAWAL_ADVANCE = "Art. 11, parágrafo único"
+ART_ASSISTANCE = "Art. 27"
 ART_REBOOKING = "Art. 28"
 
 # Art. 21, I: "mais de quatro horas", so exactly 240 minutes gives no right.
 DELAY_RIGHT_THRESHOLD_MINUTES = 240
+# Art. 27, II and III: "espera superior a 2 (duas) horas" (food) and "a 4 (quatro) horas" (lodging,
+# and only with an overnight stay), so exactly 120 and 240 minutes give none.
+FOOD_THRESHOLD_MINUTES = 120
+LODGING_THRESHOLD_MINUTES = 240
 # Art. 11: "até 24 horas", so exactly 24 h is still inside the window.
 WITHDRAWAL_WINDOW = timedelta(hours=24)
 # Art. 11, parágrafo único: "antecedência igual ou superior a 7 dias".

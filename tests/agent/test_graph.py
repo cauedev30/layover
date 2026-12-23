@@ -668,15 +668,6 @@ def test_the_system_prompt_names_the_next_right_on_a_short_delay():
     assert "revogada" in prompt
 
 
-def test_the_system_prompt_does_not_open_with_yes_when_the_right_does_not_exist_yet():
-    prompt = build_system_prompt("LAY001")
-
-    assert '"Sim" é só para o direito que já existe agora' in prompt
-    assert 'comece por "Ainda não" e diga o que falta' in prompt
-    # Without this, the answer about a hotel left out the wait of more than 4 hours.
-    assert "diga sempre a condição inteira dele" in prompt
-
-
 def test_the_system_prompt_corrects_a_claim_the_booking_contradicts_calmly():
     prompt = build_system_prompt("LAY001")
 

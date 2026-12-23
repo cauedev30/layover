@@ -121,7 +121,10 @@ what "now" is.
 It also states the art. 21 choice, written by the code from `choice_article`: for a still-CONFIRMED
 booking on a cancelled flight or a delay over 4 hours, "the passenger chooses between rebooking, a
 refund and another means of transport"; for a shorter delay, that it gives no Art. 21 choice (it
-requires more than 4 hours). Once a human has refused a refund in the conversation, the sentence says
+requires more than 4 hours). A delay of up to 2 hours gives no right at all, so the sentence adds that food and
+lodging (Art. 27) are not due yet either, and the model alone reads an order (`NOTHING_DUE_ORDER`, in `for_model`) to
+open the answer with "Ainda não" and not "Sim". This lives in the result and not in the system prompt because a rule
+of the prompt is read in every conversation: there, it lowered the citations of unrelated cases. Once a human has refused a refund in the conversation, the sentence says
 instead that the refund was refused by our team, not to offer it again, and that rebooking is still
 possible. The passage of
 the article is fetched by number and travels with the tool step (`notice_passages`), so the article
