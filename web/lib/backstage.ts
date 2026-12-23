@@ -381,7 +381,7 @@ export function rowsOf(turn: Turn, status: ConversationStatus): StepRow[] {
     return call;
   };
 
-  for (const step of turn.steps) {
+  for (const [position, step] of turn.steps.entries()) {
     switch (step.kind) {
       case "model":
         if (step.limited) {
@@ -391,6 +391,18 @@ export function rowsOf(turn: Turn, status: ConversationStatus): StepRow[] {
             title: "Parou no limite",
             caption: "Chegou ao limite de chamadas, tempo ou crédito.",
             tag: null,
+            step,
+            model: null,
+          });
+        } else if (step.tool_calls.length === 0 && turn.steps[position + 1]?.kind === "model") {
+          // Only a message that announced the refund without asking for it is followed by another model call:
+          // the API dropped it (`_promise_to_keep`) and the passenger never read it.
+          rows.push({
+            kind: "answer",
+            node: step.node,
+            title: "Prometeu o pedido sem fazê-lo",
+            caption: "O código descartou a mensagem e chamou o modelo de novo, para ele agir ou perguntar.",
+            tag: CODE,
             step,
             model: null,
           });
