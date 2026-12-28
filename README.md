@@ -118,7 +118,7 @@ uv run python -m layover.evals run   # a new run: needs a database and a key, co
 ## What this is not
 
 - **Not an airline.** Layover Linhas Aéreas, its passengers, flights and bookings are invented, and the payments are entries in a table. There is no integration with any real system.
-- **Not secure for real use.** There is no login: whoever opens the demo plays the passenger and the approver. It checks the booking, not who is asking, and it does not detect fraud.
+- **Not secure for real use.** There is no login: whoever opens the demo plays the passenger and the approver, and can read the conversations that asked for a refund (the chat asks visitors not to type personal data). It checks the booking, not who is asking, and it does not detect fraud.
 - **Not legal advice.** It is a study project, and an answer can be wrong.
 - **Not all the rules.** It knows Resolution 400 and nothing else: not the consumer code, other ANAC rules or international treaties.
 
