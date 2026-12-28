@@ -38,6 +38,16 @@ describe("Composer", () => {
     expect(input.placeholder).toBe("Esperando a sua decisão");
   });
 
+  it("tells the visitor, next to the field, that the conversation is public", () => {
+    setup();
+    const notice = screen.getByText(
+      "Demonstração pública: qualquer pessoa pode ler esta conversa. Não digite dados pessoais.",
+    );
+
+    // Tied to the field, so a screen reader says it too.
+    expect(screen.getByLabelText("Mensagem").getAttribute("aria-describedby")).toBe(notice.id);
+  });
+
   it("sends what was typed", () => {
     const { onSend } = setup();
     fireEvent.change(screen.getByLabelText("Mensagem"), { target: { value: "  Oi  " } });

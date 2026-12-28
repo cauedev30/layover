@@ -26,6 +26,7 @@ export function Composer({
   const [text, setText] = useState("");
   const input = useRef<HTMLInputElement>(null);
   const inputId = useId();
+  const noticeId = useId();
   const disabled = waiting || sending;
 
   // After an answer arrives the input is enabled again: put the cursor back in it.
@@ -82,6 +83,7 @@ export function Composer({
           value={text}
           maxLength={MAX_LENGTH}
           disabled={disabled}
+          aria-describedby={noticeId}
           autoComplete="off"
           placeholder={waiting ? "Esperando a sua decisão" : sending ? "O agente está trabalhando" : placeholder}
           onChange={(event) => setText(event.target.value)}
@@ -96,6 +98,10 @@ export function Composer({
           <SendIcon />
         </button>
       </form>
+      {/* There is no login: the approvals page links to every conversation that asked for a refund. */}
+      <p id={noticeId} className="mt-2 px-1 text-[13px] text-tinta-2">
+        Demonstração pública: qualquer pessoa pode ler esta conversa. Não digite dados pessoais.
+      </p>
     </div>
   );
 }
